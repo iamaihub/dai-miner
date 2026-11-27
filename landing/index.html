@@ -3,29 +3,15 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <script>
-    /* First visit lands on the GPU benchmark — desktop only (same breakpoint
-       as .nav-links switching to the full nav, 1024px). Mobile and tablet
-       visitors go straight to this real landing page. Start Earning sets
-       the flag below; afterwards this page stays, until the browser's site
-       data is cleared. Viewport meta must precede this script so
-       innerWidth already reflects the device width, not a desktop default. */
-    try {
-      const isDesktop = window.innerWidth >= 1024;
-      if (isDesktop && localStorage.getItem('dai_real_landing') !== '1') {
-        location.replace('gpu-benchmark/index.html');
-      }
-    } catch (e) {}
-  </script>
-  <title>DAI (Decentralized Artificial Intelligence) • Modular AI Network, Owned by Its Community</title>
-  <meta name="description" content="DAI — Decentralized Artificial Intelligence. A sovereign network you govern. Influence what AI does at the protocol — not through a corporation.">
+  <title>DAI (Decentralized Artificial Intelligence) • The Coin That Pays for AI Compute</title>
+  <meta name="description" content="DAI is the native token of Decentralized Artificial Intelligence. Earn it by running a node, spend it on real AI compute.">
+  <!-- First-visit redirect to gpu-benchmark was removed so this download page is what opens. -->
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Iceland&family=Noto+Sans:wght@400;600&family=Noto+Sans+SC:wght@400;600&family=Noto+Sans+HK:wght@400;600&family=Noto+Sans+Arabic:wght@400;600&family=Noto+Sans+Bengali:wght@400;600&family=Noto+Sans+Ethiopic:wght@400;600&family=Noto+Serif+Tibetan:wght@400;600&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="dai-miner-on-light.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
   <link rel="shortcut icon" href="favicon.ico">
   <script src="i18n.js" defer></script>
-  <script src="buy-dai.js" defer></script>
   <style>
     :root { --bg: #f5f6f2; --ink: #171717; --muted: #525252; --accent: #16a34a; --card: #ffffff; --line: #e4e6e0; }
 
@@ -34,21 +20,13 @@
 
     .glass { background: rgba(255,255,255,0.86); border: 1px solid var(--line); backdrop-filter: blur(20px); }
     .neon { color: #16a34a; }
-    .hero-bg { background: radial-gradient(circle at 50% 25%, rgba(22,163,74,0.10) 0%, transparent 65%); }
     .muted { color: var(--muted); }
     .section-alt { background: #eceee8; }
+    .hero-bg { background: radial-gradient(circle at 50% 25%, rgba(22,163,74,0.10) 0%, transparent 65%); }
 
     html { font-size: 150%; }
-    /* Widest-first: both match on a phone, and the later rule wins, so the
-       narrower breakpoint has to come last or it never applies. */
-    @media (max-width: 767px)  { html { font-size: 110%; } }
-    @media (max-width: 639px)  { html { font-size: 100%; } }
-    /* Iceland has no non-Latin glyphs. Without a real fallback font those
-       scripts render in the browser's generic sans-serif — a different,
-       visibly larger typeface next to Latin text like "DAI SICI" in the nav.
-       Give each script group its own Noto fallback (loaded above) at a
-       matched weight, for both the root text and the headings, which set
-       their own font-family explicitly and so don't inherit from html. */
+    @media (max-width: 767px) { html { font-size: 110%; } }
+    @media (max-width: 639px) { html { font-size: 100%; } }
     html:lang(ru), html:lang(ky) { font-family: 'Iceland', 'Noto Sans', sans-serif; }
     html:lang(zh) { font-family: 'Iceland', 'Noto Sans SC', 'Noto Sans HK', sans-serif; }
     html:lang(ar), html:lang(fa), html:lang(ur) { font-family: 'Iceland', 'Noto Sans Arabic', sans-serif; }
@@ -76,9 +54,6 @@
     html:lang(dz) h1, html:lang(dz) h2, html:lang(dz) h3, html:lang(dz) .font-display {
       font-family: 'Iceland', 'Noto Serif Tibetan', sans-serif; font-weight: 600;
     }
-    /* Iceland's chunky geometric forms don't exist for these scripts, so a
-       fallback font at the same font-size reads visibly larger — scale down
-       to compensate. */
     html:lang(ru), html:lang(ky), html:lang(zh), html:lang(ar), html:lang(fa),
     html:lang(bn), html:lang(ur), html:lang(am), html:lang(dz) { font-size: 135%; }
     @media (max-width: 767px) {
@@ -90,11 +65,17 @@
       html:lang(bn), html:lang(ur), html:lang(am), html:lang(dz) { font-size: 91%; }
     }
     .text-xs, .text-\[10px\], .text-\[15px\] { font-size: 0.92rem !important; }
-    .footer-text { font-size: 1.25rem !important; }
+    .footer-text { font-size: 15px !important; }
+    .section-full {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: safe center;
+    }
 
     .nav-links { display: none; }
     @media (min-width: 1024px) { .nav-links { display: flex; } }
-    .hamburger { display: flex; flex-direction: column; gap: 5px; cursor: pointer; padding: 4px; }
+    .hamburger { display: flex; flex-direction: column; gap: 5px; cursor: pointer; padding: 4px; background: none; border: 0; }
     .hamburger span { display: block; width: 22px; height: 2px; background: #171717; border-radius: 2px; transition: 0.25s; }
     .hamburger.open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
     .hamburger.open span:nth-child(2) { opacity: 0; }
@@ -111,32 +92,40 @@
     .mobile-drawer a:last-child { border-bottom: none; }
     @media (min-width: 1024px) { .mobile-drawer { display: none !important; } }
 
-    .chip { border: 1px solid var(--line); background: rgba(255,255,255,0.7); border-radius: 999px; }
     .ico { width: 40px; height: 40px; stroke: #16a34a; stroke-width: 1.6; fill: none; }
     .card-hover { transition: transform .25s, border-color .25s; }
     .card-hover:hover { transform: translateY(-4px); border-color: rgba(22,163,74,0.55); }
     .reveal { opacity: 0; transform: translateY(24px); transition: opacity .7s ease, transform .7s ease; }
     .reveal.in { opacity: 1; transform: none; }
-
-    .section-full { min-height: 100dvh; display: flex; flex-direction: column; justify-content: center; }
+    #downloads, #start { scroll-margin-top: 5rem; }
 
     .dai-lang-select {
-    background: #00000000 !important;
-    color: #ffffff !important;
-    border: 1px solid #00000000 !important;
-}
+      background: var(--card) !important;
+      color: var(--ink) !important;
+      border-color: var(--line) !important;
+    }
+    .dai-lang-list li {
+      background: var(--card) !important;
+      color: var(--ink) !important;
+    }
   </style>
   <link rel="stylesheet" href="visuals.css">
+  <style>
+    .home-band { min-height: 100dvh; grid-template-rows: repeat(3, minmax(0, 1fr)); }
+    .home-band .place { height: auto; min-height: 0; }
+    @media (min-width: 900px) {
+      .home-band { grid-template-rows: none; grid-template-columns: 1.15fr 1fr 0.92fr; }
+      .home-band .place { height: 100dvh; min-height: 100dvh; }
+    }
+  </style>
 </head>
 <body class="overflow-x-hidden">
-  <!-- Nav -->
-  <nav style="color:#fff" class="border-b border-black/10 bg-[#000]/0 backdrop-blur-xl fixed w-full z-50">
+  <nav class="border-b border-black/10 bg-[#f5f6f2]/85 backdrop-blur-xl fixed w-full z-50">
     <div class="max-w-7xl mx-auto px-4 sm:px-8 h-16 sm:h-20 flex items-center justify-between">
       <a href="index.html" class="flex items-center gap-x-2 sm:gap-x-3">
-        <img src="dai-miner-on-light.svg" alt="DAI Logo" width="36" height="36" class="sm:w-[48px] sm:h-[48px]" style="vertical-align: middle;" />
+        <img src="dai-miner-on-light.svg" alt="DAI" width="36" height="36" class="sm:w-[48px] sm:h-[48px]" style="vertical-align: middle;" />
       </a>
       <div class="nav-links items-center gap-x-6 xl:gap-x-9 text-[17px] xl:text-[20px]">
-        <a href="dai.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.dai">DAI</a>
         <a href="/sici/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.sici">SICI</a>
         <a href="framework.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.framework">Framework</a>
         <a href="wallet/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.wallet">Wallet</a>
@@ -150,9 +139,7 @@
     </div>
   </nav>
 
-  <!-- Mobile nav drawer -->
   <div class="mobile-drawer" id="mobile-drawer">
-    <a href="dai.html" data-i18n="nav.dai">DAI</a>
     <a href="/sici/" data-i18n="nav.sici">SICI</a>
     <a href="framework.html" data-i18n="nav.framework">Framework</a>
     <a href="wallet/" data-i18n="nav.wallet">Wallet</a>
@@ -161,184 +148,643 @@
     <div data-i18n-switch style="padding:14px 0"></div>
   </div>
 
-  <!-- Hero -->
-  <div class="access-hero">
-    <div class="access-hero-photo" role="img" aria-label="A winter city of cooling towers and apartment blocks, windows glowing green"></div>
-    <div class="access-hero-scrim"></div>
-    <div class="access-hero-copy">
-      <h1 class="font-display text-[48px] sm:text-[76px] md:text-[130px] leading-[0.9]" data-i18n-html="b2b.hero">
-        <span class="neon">Decentralized.</span><br>
-        Sovereign.
+  <div class="section-full hero-bg px-6 pt-24 pb-10">
+    <div class="relative z-10 max-w-5xl mx-auto px-6 text-center">
+      <h1 class="font-display text-[52px] sm:text-[80px] md:text-[120px] leading-[0.9]" data-i18n-html="idx.hero">
+        <span class="neon">AI</span> Works <br>
+        You <span class="neon">Earn</span>
       </h1>
+      <div class="mt-8 flex flex-col sm:flex-row gap-4 justify-center">
+        <a id="hero-dl"
+           href="https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-linux-x64.AppImage"
+           download="dai-miner-linux-x64.AppImage"
+           data-i18n="mnr.dl.linux.btn1"
+           class="inline-flex items-center justify-center px-8 py-3 bg-[#16a34a] text-white text-[18px] sm:text-[24px] md:text-[28px] rounded-[4px] hover:bg-black transition">
+          Download AppImage (x64)
+        </a>
+        <a id="hero-apk"
+           href="binaries/dai-miner-wallet.apk?v=0.5.0.14"
+           download="dai-miner-wallet.apk"
+           data-i18n="mnr.wal.cta2"
+           class="inline-flex items-center justify-center px-8 py-3 border border-black/20 hover:bg-black/5 text-[18px] sm:text-[24px] md:text-[28px] rounded-[4px] transition">
+          Download Android (.apk)
+        </a>
+      </div>
+      <a href="#downloads" class="inline-block mt-5 neon text-[18px] sm:text-[22px] hover:underline" data-i18n="idx.final.cta1">Download &amp; start mining</a>
     </div>
   </div>
 
-  
-
-  <!-- Why decentralized -->
-  <div class="section-full border-t border-black/10 section-alt">
-    <div class="w-full max-w-6xl mx-auto px-4 sm:px-8 py-16 md:py-32">
-      <div class="text-center mb-16 md:mb-24 reveal">
-        <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="b2b.trust.eyebrow">GOVERNANCE, NOT GATEKEEPERS</div>
-        <h2 class="font-display text-[40px] sm:text-[60px] md:text-[80px] leading-none" data-i18n="b2b.trust.title">You steer what AI does.</h2>
-      </div>
-
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-8 md:gap-10">
-        <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
-          <svg class="ico mb-4" viewBox="0 0 24 24"><path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
-          <h3 class="text-[26px] md:text-[34px] tracking-tight mb-2" data-i18n="b2b.trust.1t">Influence decisions</h3>
-          <p class="muted text-[15px] md:text-[17px]" data-i18n="b2b.trust.1d">Every node has a voice. Shape what the network runs — models, skills, and rules — through the protocol, not a boardroom.</p>
-        </div>
-        <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
-          <svg class="ico mb-4" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.4"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.6 7.2 10 10.4M17.4 7.2 14 10.4M6.6 16.8 10 13.6M17.4 16.8 14 13.6"/></svg>
-          <h3 class="text-[26px] md:text-[34px] tracking-tight mb-2" data-i18n="b2b.trust.2t">Decentralized by design</h3>
-          <p class="muted text-[15px] md:text-[17px]" data-i18n="b2b.trust.2d">Independent nodes, peer-to-peer. No corporation owns the mesh. No central switch to flip.</p>
-        </div>
-        <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
-          <svg class="ico mb-4" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></svg>
-          <h3 class="text-[26px] md:text-[34px] tracking-tight mb-2" data-i18n="b2b.trust.3t">Sovereign control</h3>
-          <p class="muted text-[15px] md:text-[17px]" data-i18n="b2b.trust.3d">You choose the models, the skills, and the data. You keep the keys. You set the terms.</p>
-        </div>
-        <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
-          <svg class="ico mb-4" viewBox="0 0 24 24"><path d="M3 10h18M7 15h4"/><rect x="2" y="5" width="20" height="14" rx="2"/></svg>
-          <h3 class="text-[26px] md:text-[34px] tracking-tight mb-2" data-i18n="b2b.trust.4t">Earn from your contribution</h3>
-          <p class="muted text-[15px] md:text-[17px]" data-i18n="b2b.trust.4d">Every completed job pays the nodes that made it happen. Your infrastructure becomes an asset.</p>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div class="place-band" aria-hidden="true">
+  <div class="place-band home-band" aria-hidden="true">
     <div class="place shot-desk"></div>
     <div class="place shot-rig"></div>
     <div class="place shot-phone"></div>
   </div>
 
-  <!-- Buy DAI -->
-  <div class="section-full border-t border-black/10">
-    <div class="w-full max-w-3xl mx-auto px-4 sm:px-8 py-16 md:py-32 text-center">
-      <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6 reveal" data-i18n="b2b.buy.eyebrow">TESTNET</div>
-      <h2 class="font-display text-[40px] sm:text-[56px] md:text-[76px] leading-none mb-10 reveal" data-i18n="b2b.buy.title">Buy DAI.</h2>
-      <div class="glass card-hover p-8 md:p-10 rounded-[6px] reveal" data-buy-dai>
-        <div class="mint mint-sm" aria-hidden="true">
-          <div class="mint-spin">
-            <div class="mint-slab"></div>
-            <div class="mint-face">
-              <img src="dai-miner-on-light.svg" alt="">
-              <span class="mint-word">DAI</span>
-            </div>
+  <div id="downloads" class="section-full border-t border-black/10">
+    <div id="start"></div>
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-16 w-full">
+    <div class="text-center mb-10">
+      <h2 data-i18n="mnr.dl.title" class="font-display text-[40px] sm:text-[56px] md:text-[72px] leading-none">Ready to contribute real compute?</h2>
+      <p data-i18n="mnr.dl.desc" class="mt-4 text-[16px] sm:text-[20px] md:text-[26px] text-[#525252] max-w-2xl mx-auto">Download the pre-built binary for your system. Double-click to install — no terminal, no coding required for non-technical users.</p>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div class="glass p-6 rounded-[4px] flex flex-col">
+        <div class="flex items-center gap-x-3 mb-3">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true" class="flex-shrink-0">
+            <rect x="3" y="4" width="18" height="13" rx="2" stroke="#171717" stroke-width="1.6"/>
+            <path d="M8 20h8M12 17v3" stroke="#171717" stroke-width="1.6" stroke-linecap="round"/>
+            <path d="M7 9h5M7 12h8" stroke="#16a34a" stroke-width="1.6" stroke-linecap="round"/>
+          </svg>
+          <div>
+            <div class="font-semibold text-[30px]">Linux</div>
+            <div data-i18n="mnr.dl.linux.os" class="text-xs text-[#737373]">Ubuntu • Debian • Fedora • Any distro</div>
           </div>
         </div>
-        <div class="font-display text-[44px] sm:text-[62px] md:text-[80px] leading-none"><span data-buy-dai-price>…</span></div>
-        <p class="mt-4 text-[15px] sm:text-[18px] text-[#525252]" data-buy-dai-sub>Reading the testnet pool…</p>
-        <button type="button" data-buy-dai-cta
-           class="inline-flex items-center justify-center mt-8 px-8 py-3 bg-[#16a34a] text-white text-[18px] sm:text-[22px] rounded-[4px] hover:bg-black transition">
-          Buy
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- What you can build -->
-  <div class="text-center py-16 md:py-24 px-4 border-t border-black/10 section-alt reveal">
-    <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="b2b.build.eyebrow">BUILT FOR BUILDERS</div>
-    <h2 class="font-display text-[40px] sm:text-[56px] md:text-[76px] leading-none" data-i18n="b2b.build.title">Run what your product needs.</h2>
-  </div>
-  
-  <div class="build-scene">
-    <div class="build-scene-photo build-pay" role="img" aria-label="A precise beam of green light measuring the level in a glass"></div>
-    <div class="build-scene-scrim"></div>
-    <div class="build-scene-copy reveal">
-      <h3 class="font-display text-[36px] md:text-[58px] tracking-tight mb-4" data-i18n="b2b.build.4t">Pay per token</h3>
-      <p class="muted text-[17px] md:text-[21px]" data-i18n="b2b.build.4d">Metered per AI compute token with a hard budget per job. Unused budget is refunded — no idle GPUs on your bill.</p>
-    </div>
-  </div>
-
-  <div class="build-scene">
-    <div class="build-scene-photo build-skills" role="img" aria-label="A workstation wired to live market prices, web search, video and image generation, and blockchain data"></div>
-    <div class="build-scene-scrim"></div>
-    <div class="build-scene-copy reveal">
-      <h3 class="font-display text-[36px] md:text-[58px] tracking-tight mb-4" data-i18n="b2b.build.2t">Agents &amp; skills</h3>
-      <p class="muted text-[17px] md:text-[21px]" data-i18n="b2b.build.2d">Host your data, datasets, and knowledge. Wire tools via MCP. You decide what your instances see.</p>
-      <a href="docs/" class="inline-block mt-6 neon text-[18px] md:text-[22px] hover:underline" data-i18n="b2b.build.3cta">Read the docs →</a>
-    </div>
-  </div>
-
-  <div class="build-scene">
-    <div class="build-scene-photo build-api" role="img" aria-label="A stream of data packets flowing off a desk into the dark"></div>
-    <div class="build-scene-scrim"></div>
-    <div class="build-scene-copy reveal">
-      <h3 class="font-display text-[36px] md:text-[58px] tracking-tight mb-4" data-i18n="b2b.build.3t">Earn passively</h3>
-      <p class="muted text-[17px] md:text-[21px]" data-i18n="b2b.build.3d">Every answer or task that AI completes by using your device pays you.</p>
-    </div>
-  </div>
-
-  <div class="build-scene">
-    <div class="build-scene-photo build-models" role="img" aria-label="Glowing green model instances spread across a night city skyline"></div>
-    <div class="build-scene-scrim"></div>
-    <div class="build-scene-copy reveal">
-      <h3 class="font-display text-[36px] md:text-[58px] tracking-tight mb-4" data-i18n="b2b.build.1t">Your own models</h3>
-      <p class="muted text-[17px] md:text-[21px]" data-i18n="b2b.build.1d">Bring a custom LLM or pick per job. Mount private datasets or pull from Hugging Face — the network runs it where you say it runs.</p>
-    </div>
-  </div>
-
-  <!-- How it works -->
-  <div id="how" class="section-full border-t border-black/10 section-alt">
-    <div class="w-full max-w-5xl mx-auto px-4 sm:px-8 py-16 md:py-32">
-      <div class="text-center mb-16 md:mb-24 reveal">
-        <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="b2b.how.eyebrow">HOW IT WORKS</div>
-        <h2 class="font-display text-[40px] sm:text-[56px] md:text-[76px] leading-none" data-i18n="b2b.how.title">Peer-to-peer, bottom-up.</h2>
+        <div data-i18n="mnr.dl.linux.desc" class="text-sm text-[#525252] mb-4 flex-1">Portable AppImage — one file, runs on any distro. Download → chmod +x → double-click or run from anywhere. No root install.</div>
+        <div class="flex flex-col gap-2">
+          <a href="https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-linux-x64.AppImage" download="dai-miner-linux-x64.AppImage" data-i18n="mnr.dl.linux.btn1"
+             class="block w-full text-center bg-[#16a34a] text-white hover:bg-black transition py-3 rounded-[4px] text-sm font-medium">
+            Download AppImage (x64)
+          </a>
+          <a href="https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-linux-arm64.AppImage" download="dai-miner-linux-arm64.AppImage" data-i18n="mnr.dl.linux.btn2"
+             class="block w-full text-center border border-black/20 hover:bg-black/5 text-[#171717] py-3 rounded-[4px] text-sm font-medium transition">
+            Download AppImage (ARM64)
+          </a>
+        </div>
       </div>
 
-      <div class="flow-track" aria-hidden="true"><span></span></div>
-      <div class="grid md:grid-cols-3 gap-8 md:gap-10 text-center">
-        <div class="glass card-hover p-8 rounded-[6px] reveal">
+      <div class="glass p-6 rounded-[4px] flex flex-col">
+        <div class="flex items-center gap-x-3 mb-3">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="#171717" aria-hidden="true" class="flex-shrink-0"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>
+          <div>
+            <div class="font-semibold text-[30px]">macOS</div>
+            <div class="text-xs text-[#737373]">Mac Mini, MacBook, iMAC</div>
+          </div>
+        </div>
+        <div data-i18n="mnr.dl.mac.desc" class="text-sm text-[#525252] mb-3 flex-1">Open .dmg → drag to Applications • may need “Open Anyway” in Security &amp; Privacy</div>
+        <div class="flex flex-col gap-2">
+          <a href="https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-macos-amd.dmg" download="dai-miner-macos-amd.dmg" data-i18n="mnr.dl.mac.btn1"
+             class="block w-full text-center bg-[#16a34a] text-white hover:bg-black transition py-3 rounded-[4px] text-sm font-medium">
+            Download Apple Silicon .dmg
+          </a>
+          <a href="https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-macos-intel.dmg" download="dai-miner-macos-intel.dmg" data-i18n="mnr.dl.mac.btn2"
+             class="block w-full text-center border border-black/20 hover:bg-black/5 text-[#171717] py-3 rounded-[4px] text-sm font-medium transition">
+            Download Intel .dmg installer
+          </a>
+        </div>
+      </div>
+
+      <div class="glass p-6 rounded-[4px] flex flex-col">
+        <div class="flex items-center gap-x-3 mb-3">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="#171717" aria-hidden="true" class="flex-shrink-0"><path d="M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"/></svg>
+          <div>
+            <div class="font-semibold text-[30px]">Windows</div>
+            <div class="text-xs text-[#737373]">Windows 10 / 11 (x64)</div>
+          </div>
+        </div>
+        <div data-i18n="mnr.dl.win.desc" class="text-sm text-[#525252] mb-4 flex-1">Standard .exe installer with shortcuts, Start Menu entry, and clean uninstaller. Built with NSIS.</div>
+        <a href="https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-windows-x64.exe" download="dai-miner-windows-x64.exe" data-i18n="mnr.dl.win.btn"
+           class="block w-full text-center bg-[#16a34a] text-white hover:bg-black transition py-3 rounded-[4px] text-sm font-medium">
+          Download Windows Installer
+        </a>
+      </div>
+    </div>
+
+    <div class="mt-8 text-center">
+      <div data-i18n="mnr.dl.power.title" class="text-[18px] uppercase tracking-[1.5px] text-[#737373] mb-2">Power users &amp; one-liner install</div>
+      <div class="inline-flex flex-col sm:flex-row items-center gap-2 bg-white border border-black/10 rounded-[4px] px-5 py-3 text-sm font-mono max-w-full overflow-x-auto text-[#171717]">
+        curl -fsSL https://miner.iamai.kg/scripts/easy-start.sh | bash
+      </div>
+      <div class="mt-3 flex flex-wrap justify-center gap-x-4 text-xs">
+        <a href="scripts/easy-start.sh" download="easy-start.sh" data-i18n="mnr.dl.power.link1" class="text-[#16a34a] hover:underline">Download easy-start.sh</a>
+        <span class="text-[#a3a3a3]">•</span>
+        <a href="scripts/download-latest.sh" download="download-latest.sh" data-i18n="mnr.dl.power.link2" class="text-[#16a34a] hover:underline">download-latest.sh (picks binary)</a>
+        <span class="text-[#a3a3a3]">•</span>
+        <a href="https://github.com/iamaihub/dai-miner" target="_blank" rel="noopener" data-i18n="mnr.dl.power.link3" class="text-[#525252] hover:text-[#171717]">View build scripts + source</a>
+      </div>
+    </div>
+    </div>
+  </div>
+
+  <div class="section-full border-t border-black/10 section-alt">
+    <div class="w-full max-w-5xl mx-auto px-4 sm:px-8 py-14 md:py-20">
+      <div class="text-center mb-10 reveal">
+        <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="idx.steps.eyebrow">GET STARTED IN MINUTES</div>
+        <h2 class="font-display text-[40px] sm:text-[56px] md:text-[72px] leading-none" data-i18n="idx.steps.title">Three steps to your first DAI.</h2>
+      </div>
+      <div class="grid md:grid-cols-3 gap-6 md:gap-8">
+        <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
           <div class="text-[#16a34a] text-[40px] md:text-[56px] font-display leading-none mb-3">01</div>
-          <h3 class="text-[28px] md:text-[38px] tracking-tight mb-2" data-i18n="b2b.how.1t">Request work</h3>
-          <p class="muted text-[16px] md:text-[19px]" data-i18n="b2b.how.1d">Post a job to the network with your budget and what you need: a model, skill, or combination.</p>
+          <h3 class="text-[26px] md:text-[36px] tracking-tight mb-2" data-i18n="idx.steps.1t">Install</h3>
+          <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="idx.steps.1d">Download the app. Double-click. No terminal.</p>
         </div>
-        <div class="glass card-hover p-8 rounded-[6px] reveal">
+        <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
           <div class="text-[#16a34a] text-[40px] md:text-[56px] font-display leading-none mb-3">02</div>
-          <h3 class="text-[28px] md:text-[38px] tracking-tight mb-2" data-i18n="b2b.how.2t">Nodes compete</h3>
-          <p class="muted text-[16px] md:text-[19px]" data-i18n="b2b.how.2d">Independent nodes with matching skills bid and execute. The fastest one wins; you pay only what's used.</p>
+          <h3 class="text-[26px] md:text-[36px] tracking-tight mb-2" data-i18n="idx.steps.2t">Run</h3>
+          <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="idx.steps.2d">Your node joins the mesh and starts solving tasks.</p>
         </div>
-        <div class="glass card-hover p-8 rounded-[6px] reveal">
+        <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
           <div class="text-[#16a34a] text-[40px] md:text-[56px] font-display leading-none mb-3">03</div>
-          <h3 class="text-[28px] md:text-[38px] tracking-tight mb-2" data-i18n="b2b.how.3t">Settle on-chain</h3>
-          <p class="muted text-[16px] md:text-[19px]" data-i18n="b2b.how.3d">Work is verified on-chain. Nodes get paid directly. No middleman, full transparency.</p>
+          <h3 class="text-[26px] md:text-[36px] tracking-tight mb-2" data-i18n="idx.steps.3t">Earn</h3>
+          <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="idx.steps.3d">DAI lands in your wallet, block after block.</p>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Footer -->
-  <footer class="border-t border-black/10 py-10">
-    <div class="max-w-6xl mx-auto px-4 sm:px-8 flex flex-col md:flex-row items-center justify-between gap-4 muted footer-text">
-      <span data-i18n="idx.foot.tag">DAI — Modular AI network. Each node. Each skill. Each contribution.</span>
-      <div class="flex flex-wrap justify-center items-center gap-x-6 gap-y-2">
-        <a href="miner.html" class="hover:text-[#16a34a] transition" data-i18n="idx.foot.miner">DAI Miner</a>
-        <a href="wallet/" class="hover:text-[#16a34a] transition" data-i18n="nav.wallet">Wallet</a>
-        <a href="explorer/" class="hover:text-[#16a34a] transition" data-i18n="nav.explorer">Explorer</a>
-        <a href="blog/" class="hover:text-[#16a34a] transition" data-i18n="nav.blog">Blog</a>
-        <a href="https://aist.exchange" target="_blank" rel="noopener" class="hover:text-[#16a34a] transition" data-i18n="nav.p2p">P2P</a>
-        <a href="docs/" class="hover:text-[#16a34a] transition" data-i18n="idx.foot.docs">Docs</a>
-        <a href="https://t.me/iamaihub" target="_blank" rel="noopener" class="hover:text-[#16a34a] transition">Telegram</a>
-        <a href="https://x.com/iamaihub" target="_blank" rel="noopener" class="hover:text-[#16a34a] transition">X</a>
+  <div class="section-full border-t border-black/10 py-16">
+    <div class="w-full mx-auto px-4 sm:px-8">
+      <div class="flex items-end justify-between mb-6 gap-4 flex-wrap">
+        <div>
+          <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-2 flex items-center gap-2"><span class="live-pip" aria-hidden="true"></span><span data-i18n="idx.chart.eyebrow">LIVE NETWORK</span></div>
+          <h2 class="font-display text-[32px] sm:text-[42px] leading-none" data-i18n="idx.chart.title">Compute &amp; nodes over time</h2>
+        </div>
+        <div class="flex items-center gap-6 text-sm">
+          <span class="flex items-center gap-2"><span class="inline-block w-3 h-3 rounded-full bg-[#16a34a]"></span><span class="text-[#525252]">TFLOPS</span></span>
+          <span class="flex items-center gap-2"><span class="inline-block w-3 h-3 rounded-full bg-[#ea580c]"></span><span class="text-[#525252]" data-i18n="idx.chart.nodes">Nodes</span></span>
+          <span id="chart-last-updated" class="text-[#737373] tabular-nums text-xs"></span>
+        </div>
+      </div>
+      <div id="net-chart-wrap" class="relative bg-white border border-black/10" style="height:clamp(320px, 52vh, 640px)">
+        <canvas id="net-chart" class="absolute inset-0 w-full h-full cursor-crosshair"></canvas>
+        <div id="chart-tooltip" class="pointer-events-none absolute z-20 hidden rounded-md border border-black/10 bg-white/95 text-[#171717] px-3 py-2 text-xs shadow-lg backdrop-blur-sm tabular-nums"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-full border-t border-black/10 section-alt">
+    <div class="max-w-5xl mx-auto px-4 sm:px-8 py-14 md:py-20 w-full">
+      <div class="grid md:grid-cols-3 gap-8">
+        <div class="reveal">
+          <h3 class="text-[28px] md:text-[36px] tracking-tight mb-3" data-i18n="idx.es.earn.title">Run a node, earn DAI</h3>
+          <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="mnr.app.desc">One native app. Your node joins the network, your local LLM solves incoming AI tasks, and you earn DAI each time.</p>
+        </div>
+        <div class="reveal">
+          <h3 class="text-[28px] md:text-[36px] tracking-tight mb-3" data-i18n="mnr.net.eyebrow">THE INFRASTRUCTURE</h3>
+          <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="mnr.net.desc">Nodes running local LLMs form a decentralized AI compute network. When tasks arrive, your machine processes them and earns — no data center required.</p>
+        </div>
+        <div class="reveal">
+          <h3 class="text-[28px] md:text-[36px] tracking-tight mb-3" data-i18n="idx.steps.3t">Earn</h3>
+          <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="idx.steps.3d">DAI lands in your wallet, block after block.</p>
+          <div class="mt-5 flex flex-col gap-3">
+            <a href="binaries/dai-miner-wallet.apk?v=0.5.0.14" download="dai-miner-wallet.apk" data-i18n="mnr.wal.cta2"
+               class="inline-flex items-center justify-center px-6 py-3 bg-[#16a34a] text-white hover:bg-black transition text-[18px] rounded-[4px]">
+              Download Android (.apk)
+            </a>
+            <a href="wallet/" data-i18n="mnr.wal.cta1" class="neon text-[18px] hover:underline">See Wallet →</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="border-t border-black/10 py-8 footer-text text-[#525252]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-8 flex flex-col sm:flex-row gap-2 sm:justify-between">
+      <div data-i18n="idx.foot.tag">DAI — Decentralized AI compute, powered by local LLMs</div>
+      <div class="flex gap-x-4 gap-y-2 flex-wrap">
+        <a href="#downloads" class="hover:text-[#171717]" data-i18n="idx.foot.miner">DAI Miner</a>
+        <a href="wallet/" class="hover:text-[#171717]" data-i18n="nav.wallet">Wallet</a>
+        <a href="explorer/" class="hover:text-[#171717]" data-i18n="nav.explorer">Explorer</a>
+        <a href="blog/" class="hover:text-[#171717]" data-i18n="nav.blog">Blog</a>
+        <a href="docs/" class="hover:text-[#171717]" data-i18n="idx.foot.docs">Docs</a>
+        <a href="framework.html" class="hover:text-[#171717]" data-i18n="nav.framework">Framework</a>
+        <a href="/sici/" class="hover:text-[#171717]" data-i18n="nav.sici">SICI</a>
+        <a href="https://iamai.kg" class="hover:text-[#171717]" data-i18n="idx.foot.scanner">Scanner</a>
+        <a href="https://t.me/iamaihub" target="_blank" rel="noopener" class="hover:text-[#171717]">Telegram</a>
+        <a href="https://x.com/iamaihub" target="_blank" rel="noopener" class="hover:text-[#171717]">X</a>
       </div>
     </div>
   </footer>
 
   <script>
-    const obs = new IntersectionObserver(entries => {
-      entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); obs.unobserve(e.target); } });
-    }, { threshold: 0.15 });
-    document.querySelectorAll('.reveal').forEach(el => obs.observe(el));
+    function pickDownload() {
+      var ua = navigator.userAgent || '';
+      var platform = navigator.platform || '';
+      var uaPlatform = (navigator.userAgentData && navigator.userAgentData.platform) || '';
+      var href, key, filename;
+      var android = /Android/i.test(ua);
+      var win = /Win/i.test(platform) || /Win/i.test(uaPlatform);
+      var mac = /Mac/i.test(platform) || /Mac/i.test(uaPlatform);
+      if (android) {
+        href = 'binaries/dai-miner-wallet.apk?v=0.5.0.14';
+        key = 'mnr.wal.cta2';
+        filename = 'dai-miner-wallet.apk';
+      } else if (win) {
+        href = 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-windows-x64.exe';
+        key = 'mnr.dl.win.btn';
+        filename = 'dai-miner-windows-x64.exe';
+      } else if (mac) {
+        var arm = /arm|aarch64/i.test(ua);
+        href = arm
+          ? 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-macos-amd.dmg'
+          : 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-macos-intel.dmg';
+        key = arm ? 'mnr.dl.mac.btn1' : 'mnr.dl.mac.btn2';
+        filename = arm ? 'dai-miner-macos-amd.dmg' : 'dai-miner-macos-intel.dmg';
+      } else {
+        var armL = /aarch64|arm64|armv8/i.test(ua + ' ' + platform + ' ' + uaPlatform);
+        href = armL
+          ? 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-linux-arm64.AppImage'
+          : 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-linux-x64.AppImage';
+        key = armL ? 'mnr.dl.linux.btn2' : 'mnr.dl.linux.btn1';
+        filename = armL ? 'dai-miner-linux-arm64.AppImage' : 'dai-miner-linux-x64.AppImage';
+      }
+      var a = document.getElementById('hero-dl');
+      if (!a) return;
+      a.href = href;
+      a.setAttribute('download', filename);
+      a.setAttribute('data-i18n', key);
+      if (window.daiI18n) a.textContent = window.daiI18n.t(key);
+      var apk = document.getElementById('hero-apk');
+      if (apk) apk.classList.toggle('hidden', key === 'mnr.wal.cta2');
+    }
 
-    const hamburger = document.getElementById('hamburger');
-    const drawer = document.getElementById('mobile-drawer');
+    function bootHero() {
+      pickDownload();
+      if (window.daiI18n && window.daiI18n.onChange) window.daiI18n.onChange(pickDownload);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootHero);
+    else bootHero();
+
+    function initReveal() {
+      var els = document.querySelectorAll('.reveal');
+      if (!('IntersectionObserver' in window)) {
+        for (var i = 0; i < els.length; i++) els[i].classList.add('in');
+        return;
+      }
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) {
+          if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+        });
+      }, { threshold: 0.15 });
+      els.forEach(function (el) { io.observe(el); });
+    }
+
+    function fmtV(v) {
+      return v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v % 1 === 0 ? String(v) : v.toFixed(1);
+    }
+
+    function fmtChartTime(t, spanMs) {
+      var d = new Date(t);
+      if (spanMs > 7 * 86400000) return (d.getMonth() + 1) + '/' + d.getDate() + '/' + String(d.getFullYear()).slice(2);
+      if (spanMs > 86400000) return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.getHours().toString().padStart(2, '0') + ':00';
+      return d.getHours().toString().padStart(2, '0') + ':' + d.getMinutes().toString().padStart(2, '0');
+    }
+
+    var MINER_API = 'https://miner.iamai.kg';
+    var CHART_MAX_POINTS = 1440;
+    var chartData = { points: [], updatedAt: null };
+    var chartHoverIdx = null;
+    var chartLayout = null;
+
+    function chartLabel(key, fallback) {
+      return (window.daiI18n && window.daiI18n.t) ? window.daiI18n.t(key, fallback) : fallback;
+    }
+
+    function stampChartUpdated() {
+      var el = document.getElementById('chart-last-updated');
+      if (!el || !chartData.updatedAt) return;
+      var d = chartData.updatedAt;
+      el.textContent = chartLabel('idx.chart.updated', 'updated') + ' ' +
+        d.getHours().toString().padStart(2, '0') + ':' +
+        d.getMinutes().toString().padStart(2, '0') + ':' +
+        d.getSeconds().toString().padStart(2, '0');
+    }
+
+    function fetchMinerApi(path) {
+      var controller = new AbortController();
+      var timer = setTimeout(function () { controller.abort(); }, 6000);
+      return fetch(MINER_API + path, { cache: 'no-store', signal: controller.signal }).then(function (res) {
+        clearTimeout(timer);
+        return res.ok ? res : null;
+      }).catch(function () {
+        clearTimeout(timer);
+        return null;
+      });
+    }
+
+    function splinePath(ctx, pts, toX, toY) {
+      if (pts.length < 2) return;
+      ctx.moveTo(toX(0), toY(pts[0].v));
+      for (var i = 0; i < pts.length - 1; i++) {
+        var p0 = pts[Math.max(0, i - 1)];
+        var p1 = pts[i];
+        var p2 = pts[i + 1];
+        var p3 = pts[Math.min(pts.length - 1, i + 2)];
+        var cp1x = toX(i) + (toX(i + 1) - toX(Math.max(0, i - 1))) / 6;
+        var cp1y = toY(p1.v) + (toY(p2.v) - toY(p0.v)) / 6;
+        var cp2x = toX(i + 1) - (toX(Math.min(pts.length - 1, i + 2)) - toX(i)) / 6;
+        var cp2y = toY(p2.v) - (toY(p3.v) - toY(p1.v)) / 6;
+        ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, toX(i + 1), toY(p2.v));
+      }
+    }
+
+    function setChartPoints(rows) {
+      chartData.points = rows
+        .map(function (p) { return { t: p.t, tflops: p.tflops || 0, nodes: p.nodes || 0 }; })
+        .sort(function (a, b) { return a.t - b.t; });
+    }
+
+    function appendLiveChartPoint(count, tflops) {
+      var t = Date.now();
+      var pts = chartData.points;
+      var nodes = count || 0;
+      var flops = tflops || 0;
+      if (pts.length && t - pts[pts.length - 1].t < 30000) {
+        pts[pts.length - 1] = { t: t, nodes: nodes, tflops: flops };
+      } else {
+        pts.push({ t: t, nodes: nodes, tflops: flops });
+      }
+      if (pts.length > CHART_MAX_POINTS) pts.shift();
+    }
+
+    function nearestChartPoint(mouseX) {
+      if (!chartLayout || !chartLayout.points || !chartLayout.points.length) return null;
+      var points = chartLayout.points;
+      var PAD = chartLayout.PAD;
+      var cW = chartLayout.cW;
+      var tMin = chartLayout.tMin;
+      var tMax = chartLayout.tMax;
+      var span = tMax - tMin || 1;
+      var clampedX = Math.max(PAD.left, Math.min(PAD.left + cW, mouseX));
+      var targetT = tMin + ((clampedX - PAD.left) / cW) * span;
+      var best = 0, bestDist = Infinity;
+      for (var i = 0; i < points.length; i++) {
+        var dist = Math.abs(points[i].t - targetT);
+        if (dist < bestDist) { bestDist = dist; best = i; }
+      }
+      return best;
+    }
+
+    function hideChartTooltip() {
+      var tip = document.getElementById('chart-tooltip');
+      if (tip) tip.classList.add('hidden');
+      chartHoverIdx = null;
+      drawNetChart();
+    }
+
+    function showChartTooltip(idx, clientX, clientY) {
+      var tip = document.getElementById('chart-tooltip');
+      var wrap = document.getElementById('net-chart-wrap');
+      var p = chartData.points[idx];
+      if (!tip || !wrap || !p || !chartLayout) return;
+      var spanMs = chartLayout.tMax - chartLayout.tMin;
+      tip.innerHTML =
+        '<div class="text-[#737373] mb-1">' + fmtChartTime(p.t, spanMs) + '</div>' +
+        '<div class="text-[#ea580c]">' + fmtV(p.nodes) + ' ' + chartLabel('idx.chart.nodes', 'Nodes') + '</div>' +
+        '<div class="text-[#16a34a]">' + fmtV(p.tflops) + ' TFLOPS</div>';
+      var rect = wrap.getBoundingClientRect();
+      var tipW = 132, tipH = 68;
+      var left = clientX - rect.left + 14;
+      var top = clientY - rect.top - tipH - 10;
+      if (left + tipW > rect.width - 8) left = clientX - rect.left - tipW - 14;
+      if (top < 8) top = clientY - rect.top + 14;
+      tip.style.left = left + 'px';
+      tip.style.top = top + 'px';
+      tip.classList.remove('hidden');
+    }
+
+    function drawNetChart() {
+      var canvas = document.getElementById('net-chart');
+      if (!canvas) return;
+      var dpr = window.devicePixelRatio || 1;
+      var W = canvas.offsetWidth, H = canvas.offsetHeight;
+      if (!W || !H) return;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      var ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, W, H);
+
+      var PAD = { top: 18, right: 52, bottom: 30, left: 52 };
+      var cW = W - PAD.left - PAD.right;
+      var cH = H - PAD.top - PAD.bottom;
+      var points = chartData.points;
+
+      for (var i = 0; i <= 4; i++) {
+        var y = PAD.top + (cH / 4) * i;
+        ctx.strokeStyle = 'rgba(0,0,0,0.06)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(PAD.left, y);
+        ctx.lineTo(PAD.left + cW, y);
+        ctx.stroke();
+      }
+
+      if (points.length < 2) {
+        chartLayout = null;
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.font = '13px system-ui,sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(chartLabel('idx.chart.collecting', 'Collecting data…'), PAD.left + cW / 2, PAD.top + cH / 2 + 5);
+        return;
+      }
+
+      var tMin = points[0].t;
+      var tMax = points[points.length - 1].t;
+      var spanMs = tMax - tMin || 1;
+      function toX(i) { return PAD.left + ((points[i].t - tMin) / spanMs) * cW; }
+      chartLayout = { points: points, PAD: PAD, cW: cW, cH: cH, W: W, H: H, tMin: tMin, tMax: tMax, toX: toX };
+
+      ctx.fillStyle = 'rgba(0,0,0,0.40)';
+      ctx.font = '10px monospace';
+      ctx.textAlign = 'center';
+      var ticks = 6;
+      for (var k = 0; k < ticks; k++) {
+        var frac = ticks === 1 ? 0 : k / (ticks - 1);
+        var t = tMin + frac * spanMs;
+        var x = PAD.left + frac * cW;
+        ctx.fillText(fmtChartTime(t, spanMs), x, H - 8);
+      }
+
+      function drawSeries(key, color, side, unit, sharedMn, sharedMx) {
+        var series = points.map(function (p) { return { t: p.t, v: p[key] }; });
+        if (series.length < 2) return;
+        var sn = series.length;
+        var mn = sharedMn, mx = sharedMx, range = mx - mn || 1;
+        function toY(v) { return PAD.top + cH - ((v - mn) / range) * cH; }
+
+        ctx.fillStyle = color + 'cc';
+        ctx.font = '10px monospace';
+        ctx.textAlign = side === 'left' ? 'right' : 'left';
+        var xLbl = side === 'left' ? PAD.left - 6 : PAD.left + cW + 6;
+        var vals = series.map(function (p) { return p.v; });
+        var sMin = Math.min.apply(null, vals);
+        var sMax = Math.max.apply(null, vals);
+        [sMin, (sMin + sMax) / 2, sMax].forEach(function (v) {
+          ctx.fillText(fmtV(v), xLbl, toY(v) + 3);
+        });
+        ctx.font = '9px monospace';
+        ctx.fillStyle = color + '88';
+        ctx.fillText(unit, xLbl, PAD.top - 5);
+
+        var rgb = color === '#16a34a' ? '22,163,74' : '234,88,12';
+        var grad = ctx.createLinearGradient(0, PAD.top, 0, PAD.top + cH);
+        grad.addColorStop(0, 'rgba(' + rgb + ',0.25)');
+        grad.addColorStop(0.55, 'rgba(' + rgb + ',0.07)');
+        grad.addColorStop(1, 'rgba(' + rgb + ',0.0)');
+        ctx.beginPath();
+        splinePath(ctx, series, toX, toY);
+        ctx.lineTo(toX(sn - 1), PAD.top + cH);
+        ctx.lineTo(toX(0), PAD.top + cH);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        ctx.beginPath();
+        splinePath(ctx, series, toX, toY);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.lineJoin = 'round';
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+
+        var lx = toX(sn - 1), ly = toY(series[sn - 1].v);
+        ctx.beginPath();
+        ctx.arc(lx, ly, 4, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+
+      var allVals = [];
+      points.forEach(function (p) { allVals.push(p.tflops, p.nodes); });
+      var rawMin = Math.max(0, Math.min.apply(null, allVals));
+      var rawMax = Math.max.apply(null, allVals);
+      var pad = (rawMax - rawMin) * 0.12 || 1;
+      var sharedMn = Math.max(0, rawMin - pad);
+      var sharedMx = rawMax + pad;
+
+      drawSeries('tflops', '#16a34a', 'left', 'TFLOPS', sharedMn, sharedMx);
+      drawSeries('nodes', '#ea580c', 'right', chartLabel('idx.chart.nodes', 'Nodes'), sharedMn, sharedMx);
+
+      if (chartHoverIdx != null && points[chartHoverIdx]) {
+        var hx = toX(chartHoverIdx);
+        var hp = points[chartHoverIdx];
+        ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(hx, PAD.top);
+        ctx.lineTo(hx, PAD.top + cH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        function toYh(v) { return PAD.top + cH - ((v - sharedMn) / (sharedMx - sharedMn || 1)) * cH; }
+        ctx.beginPath();
+        ctx.arc(hx, toYh(hp.tflops), 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#16a34a';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(hx, toYh(hp.nodes), 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ea580c';
+        ctx.fill();
+      }
+    }
+
+    function mergeAndAggregate(daily, hourly, minutely) {
+      var map = new Map();
+      function add(pts) {
+        (pts || []).forEach(function (p) { map.set(Math.round(p.t / 60000), p); });
+      }
+      add(daily);
+      add(hourly);
+      add(minutely);
+      var sorted = Array.from(map.values()).sort(function (a, b) { return a.t - b.t; });
+      if (!sorted.length) return [];
+      var TARGET = 300;
+      if (sorted.length <= TARGET) return sorted;
+      var span = sorted[sorted.length - 1].t - sorted[0].t;
+      var bucket = Math.ceil(span / TARGET);
+      var buckets = new Map();
+      sorted.forEach(function (p) {
+        var key = Math.floor(p.t / bucket);
+        if (!buckets.has(key)) buckets.set(key, []);
+        buckets.get(key).push(p);
+      });
+      return Array.from(buckets.values()).map(function (pts) {
+        return {
+          t: pts[0].t,
+          nodes: Math.round(pts.reduce(function (s, p) { return s + p.nodes; }, 0) / pts.length),
+          tflops: Math.round(pts.reduce(function (s, p) { return s + p.tflops; }, 0) / pts.length * 10) / 10
+        };
+      }).sort(function (a, b) { return a.t - b.t; });
+    }
+
+    function loadChartHistory() {
+      return fetchMinerApi('/network/history').then(function (res) {
+        if (!res) return;
+        return res.json().then(function (data) {
+          var merged = (data.minutely || data.hourly || data.daily)
+            ? mergeAndAggregate(data.daily || [], data.hourly || [], data.minutely || [])
+            : (data.history || []);
+          if (!merged.length) return;
+          setChartPoints(merged);
+          drawNetChart();
+        });
+      }).catch(function () {});
+    }
+
+    function tickChart() {
+      return fetchMinerApi('/peers').then(function (res) {
+        if (!res) { drawNetChart(); return; }
+        return res.json().then(function (data) {
+          var count = data.count != null ? data.count : (Array.isArray(data.peers) ? data.peers.length : null);
+          var tflops = data.totalTflops;
+          if (tflops == null && Array.isArray(data.peers)) {
+            tflops = Math.round(data.peers.reduce(function (s, p) { return s + (p.tflops || 0); }, 0) * 10) / 10;
+          }
+          if (count != null || tflops != null) {
+            var last = chartData.points.length ? chartData.points[chartData.points.length - 1] : null;
+            appendLiveChartPoint(count != null ? count : (last ? last.nodes : 0), tflops != null ? tflops : (last ? last.tflops : 0));
+          }
+          drawNetChart();
+          chartData.updatedAt = new Date();
+          stampChartUpdated();
+        });
+      }).catch(function () {});
+    }
+
+    function initChartHover() {
+      var canvas = document.getElementById('net-chart');
+      if (!canvas) return;
+      canvas.addEventListener('mousemove', function (e) {
+        var rect = canvas.getBoundingClientRect();
+        var idx = nearestChartPoint(e.clientX - rect.left);
+        if (idx == null) return hideChartTooltip();
+        if (idx !== chartHoverIdx) {
+          chartHoverIdx = idx;
+          drawNetChart();
+        }
+        showChartTooltip(idx, e.clientX, e.clientY);
+      });
+      canvas.addEventListener('mouseleave', hideChartTooltip);
+    }
+
+    window.addEventListener('load', function () {
+      initReveal();
+      initChartHover();
+      loadChartHistory().then(function () { tickChart(); });
+      setInterval(tickChart, 15000);
+      setInterval(loadChartHistory, 10 * 60 * 1000);
+      window.addEventListener('resize', function () { drawNetChart(); });
+      if (window.daiI18n && window.daiI18n.onChange) {
+        window.daiI18n.onChange(function () { drawNetChart(); stampChartUpdated(); });
+      }
+    });
+
+    var hamburger = document.getElementById('hamburger');
+    var drawer = document.getElementById('mobile-drawer');
     if (hamburger && drawer) {
-      hamburger.addEventListener('click', () => { hamburger.classList.toggle('open'); drawer.classList.toggle('open'); });
-      drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => { hamburger.classList.remove('open'); drawer.classList.remove('open'); }));
+      hamburger.addEventListener('click', function () {
+        hamburger.classList.toggle('open');
+        drawer.classList.toggle('open');
+      });
+      drawer.querySelectorAll('a').forEach(function (a) {
+        a.addEventListener('click', function () {
+          hamburger.classList.remove('open');
+          drawer.classList.remove('open');
+        });
+      });
     }
   </script>
 </body>

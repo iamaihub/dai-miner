@@ -96,10 +96,27 @@
     .toc a:hover { color: #16a34a; }
     .toc a.active { color: #16a34a; }
     .dai-lang-select {
-    background: #00000000 !important;
-    color: #ffffff !important;
-    border: 1px solid #00000000 !important;
-}
+      background: #fff !important;
+      color: #171717 !important;
+      border: 1px solid var(--line) !important;
+    }
+    .nav-links { display: none; }
+    @media (min-width: 1024px) { .nav-links { display: flex; } }
+    .hamburger { display: flex; flex-direction: column; gap: 5px; cursor: pointer; padding: 4px; background: none; border: 0; }
+    .hamburger span { display: block; width: 22px; height: 2px; background: #171717; border-radius: 2px; transition: 0.25s; }
+    .hamburger.open span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+    .hamburger.open span:nth-child(2) { opacity: 0; }
+    .hamburger.open span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+    @media (min-width: 1024px) { .hamburger { display: none; } }
+    .mobile-drawer {
+      display: none; position: fixed; top: 64px; left: 0; right: 0; z-index: 49;
+      background: #f5f6f2; border-bottom: 1px solid var(--line);
+      flex-direction: column; padding: 16px 24px 24px;
+    }
+    @media (min-width: 640px) { .mobile-drawer { top: 80px; } }
+    .mobile-drawer.open { display: flex; }
+    .mobile-drawer a { padding: 14px 0; font-size: 22px; color: #171717; border-bottom: 1px solid var(--line); text-decoration: none; }
+    @media (min-width: 1024px) { .mobile-drawer { display: none !important; } }
     html { scroll-behavior: smooth; }
     @media (min-width: 1024px) {
       .toc { position: sticky; top: 6rem; max-height: calc(100vh - 8rem); overflow-y: auto; }
@@ -110,18 +127,28 @@
 
   <nav class="border-b border-black/10 bg-[#f5f6f2]/85 backdrop-blur-xl fixed w-full z-50">
     <div class="max-w-7xl mx-auto px-4 sm:px-8 h-16 sm:h-20 flex items-center justify-between">
-      <a href="../" class="flex items-center gap-3 hover:opacity-80 transition">
-        <img src="../dai-miner-on-light.svg" alt="DAI" width="36" height="36" class="sm:w-12 sm:h-12" />
-        <span class="text-[28px] sm:text-[40px] leading-none">Miner API</span>
+      <a href="../index.html" class="flex items-center gap-2">
+        <img src="../dai-miner-on-light.svg" alt="DAI" width="36" height="36" class="sm:w-[48px] sm:h-[48px]" />
       </a>
-      <div class="flex items-center gap-6 text-[18px] sm:text-[20px]">
-        <a href="upgrade-guide.html" class="text-[#525252] hover:text-[#171717] transition" data-i18n="doc.nav.upgrade">Upgrade Guide</a>
-        <a href="../" class="text-[#525252] hover:text-[#171717] transition" data-i18n-html="doc.nav.landing">← Landing</a>
-        <a href="https://github.com/iamaihub/dai-miner" target="_blank" class="text-[#525252] hover:text-[#171717] transition">GitHub</a>
+      <div class="nav-links items-center gap-x-6 xl:gap-x-9 text-[17px] xl:text-[20px]">
+        <a href="/sici/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.sici">SICI</a>
+        <a href="../framework.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.framework">Framework</a>
+        <a href="../wallet/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.wallet">Wallet</a>
+        <a href="../explorer/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.explorer">Explorer</a>
+        <a href="../blog/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.blog">Blog</a>
         <div data-i18n-switch></div>
       </div>
+      <button class="hamburger" id="hamburger" aria-label="Open menu"><span></span><span></span><span></span></button>
     </div>
   </nav>
+  <div class="mobile-drawer" id="mobile-drawer">
+    <a href="/sici/" data-i18n="nav.sici">SICI</a>
+    <a href="../framework.html" data-i18n="nav.framework">Framework</a>
+    <a href="../wallet/" data-i18n="nav.wallet">Wallet</a>
+    <a href="../explorer/" data-i18n="nav.explorer">Explorer</a>
+    <a href="../blog/" data-i18n="nav.blog">Blog</a>
+    <div data-i18n-switch style="padding:14px 0"></div>
+  </div>
 
   <main class="max-w-7xl mx-auto px-4 sm:px-8 pt-28 sm:pt-32 pb-20">
     <div class="lg:grid lg:grid-cols-[220px_1fr] lg:gap-12">
@@ -920,6 +947,13 @@ run();</div>
     const base = document.getElementById('base-url');
     if (location.hostname && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
       base.textContent = location.origin.replace(/:\d+$/, ':3456');
+    }
+
+    const hamburger = document.getElementById('hamburger');
+    const drawer = document.getElementById('mobile-drawer');
+    if (hamburger && drawer) {
+      hamburger.addEventListener('click', () => { hamburger.classList.toggle('open'); drawer.classList.toggle('open'); });
+      drawer.querySelectorAll('a').forEach(a => a.addEventListener('click', () => { hamburger.classList.remove('open'); drawer.classList.remove('open'); }));
     }
   </script>
 </body>

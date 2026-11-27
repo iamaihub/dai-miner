@@ -113,21 +113,15 @@
   <!-- Nav -->
   <nav class="border-b border-black/10 bg-[#f5f6f2]/85 backdrop-blur-xl fixed w-full z-50">
     <div class="max-w-7xl mx-auto px-4 sm:px-8 h-16 sm:h-20 flex items-center justify-between">
-      <div class="flex items-center gap-x-3 sm:gap-x-6">
-        <a href="../" class="flex items-center gap-x-2 sm:gap-x-3 hover:opacity-70 transition">
-          <img src="../dai-miner-on-light.svg" alt="DAI" width="32" height="32" class="sm:w-[40px] sm:h-[40px]"/>
-          <span class="font-display text-[24px] sm:text-[32px] text-[#737373]">Miner</span>
-        </a>
-        <span class="text-[#a3a3a3] text-lg sm:text-xl">/</span>
-        <span class="font-display text-[24px] sm:text-[32px]">Wallet</span>
-      </div>
-      <div class="nav-links items-center gap-x-4 sm:gap-x-5 text-[16px] sm:text-[18px]">
-        <a href="#balance" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="wal.nav.balance">Balance</a>
-        <a href="#chat" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="wal.nav.chat">Chat</a>
-        <a href="#send" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="wal.nav.send">Send</a>
+      <a href="../index.html" class="flex items-center gap-2">
+        <img src="../dai-miner-on-light.svg" alt="DAI" width="36" height="36" class="sm:w-[48px] sm:h-[48px]"/>
+      </a>
+      <div class="nav-links items-center gap-x-6 xl:gap-x-9 text-[17px] xl:text-[20px]">
+        <a href="/sici/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.sici">SICI</a>
+        <a href="../framework.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.framework">Framework</a>
+        <a href="./" class="text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.wallet">Wallet</a>
         <a href="../explorer/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.explorer">Explorer</a>
         <a href="../blog/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.blog">Blog</a>
-        <a href="#download" class="px-3 sm:px-4 py-2 rounded-[4px] bg-[#16a34a] text-white hover:bg-black transition whitespace-nowrap" data-i18n="wal.nav.download">Download</a>
         <div data-i18n-switch></div>
       </div>
       <button class="hamburger" id="hamburger" aria-label="Open menu">
@@ -138,11 +132,11 @@
 
   <!-- Mobile nav drawer -->
   <div class="mobile-drawer" id="mobile-drawer">
-    <a href="#balance" data-i18n="wal.nav.balance">Balance</a>
-    <a href="#chat" data-i18n="wal.nav.chat">Chat</a>
-    <a href="#send" data-i18n="wal.nav.send">Send</a>
+    <a href="/sici/" data-i18n="nav.sici">SICI</a>
+    <a href="../framework.html" data-i18n="nav.framework">Framework</a>
+    <a href="./" data-i18n="nav.wallet">Wallet</a>
+    <a href="../explorer/" data-i18n="nav.explorer">Explorer</a>
     <a href="../blog/" data-i18n="nav.blog">Blog</a>
-    <a href="#download" data-i18n="wal.nav.download">Download</a>
     <div data-i18n-switch style="padding:14px 0"></div>
   </div>
 
