@@ -2979,13 +2979,19 @@ window.installChatModel = async function(model = null) {
 // ── File upload (text + images, 1 MB) ──────────────────────────────────────────
 
 window._chatAttachedFile = null;
+window._chatAttachedFiles = [];
 const MAX_CHAT_FILE_BYTES = 1 * 1024 * 1024; // 1 MB — matches server MAX_ATTACHMENT_BYTES
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+const AUDIO_EXT_RE = /\.(wav|mp3|flac|ogg|m4a|aac|webm)$/i;
 const TEXT_EXT_RE = /\.(txt|md|markdown|json|csv|log|js|jsx|ts|tsx|py|html?|css|ya?ml|xml|sh|bash|sql|rs|go|java|c|cpp|h|rb|php|swift|kt|toml|ini|conf)$/i;
 
 function _isImageFile(file) {
   if (file.type && file.type.startsWith('image/')) return true;
   return IMAGE_EXT_RE.test(file.name || '');
+}
+function _isAudioFile(file) {
+  if (file.type && file.type.startsWith('audio/')) return true;
+  return AUDIO_EXT_RE.test(file.name || '');
 }
 function _isTextFile(file) {
   if (file.type && (file.type.startsWith('text/') || /json|xml|javascript|yaml/.test(file.type))) return true;
@@ -3000,8 +3006,8 @@ window.handleChatFileUpload = function(event) {
     alert(`File too large (max 1 MB). "${file.name}" is ${(file.size / 1024).toFixed(0)} KB.`);
     return;
   }
-  if (!_isImageFile(file) && !_isTextFile(file)) {
-    alert(`Unsupported file type for "${file.name}".\nAttach text (txt/md/json/csv/code) or images (png/jpg/webp/gif).`);
+  if (!_isImageFile(file) && !_isAudioFile(file) && !_isTextFile(file)) {
+    alert(`Unsupported file type for "${file.name}".\nAttach text, an image, or audio (wav/mp3/ogg/flac/m4a).`);
     return;
   }
 
@@ -3017,28 +3023,39 @@ window.handleChatFileUpload = function(event) {
     }
   };
 
-  if (_isImageFile(file)) {
+  if (_isImageFile(file) || _isAudioFile(file)) {
+    const kind = _isAudioFile(file) ? 'audio' : 'image';
     reader.onload = () => {
-      // data URL → server materializes to a real path for QVAC multimodal
-      window._chatAttachedFile = {
+      const entry = {
         name: file.name,
-        mime: file.type || 'image/png',
-        kind: 'image',
+        mime: file.type || (kind === 'audio' ? 'audio/wav' : 'image/png'),
+        kind,
         dataUrl: String(reader.result),
         size: file.size,
       };
-      showChip(`🖼️ ${file.name} (${(file.size / 1024).toFixed(0)} KB)`);
+      const prev = window._chatAttachedFiles || [];
+      // A second image is the right view for /stereo. Anything else replaces.
+      if (kind === 'image' && prev.length === 1 && prev[0].kind === 'image') {
+        window._chatAttachedFiles = [prev[0], entry];
+      } else {
+        window._chatAttachedFiles = [entry];
+      }
+      window._chatAttachedFile = window._chatAttachedFiles[0];
+      const label = window._chatAttachedFiles.map(f => `${f.kind === 'audio' ? '🔊' : '🖼️'} ${f.name}`).join(' + ');
+      showChip(`${label} (${(file.size / 1024).toFixed(0)} KB)`);
     };
     reader.readAsDataURL(file);
   } else {
     reader.onload = () => {
-      window._chatAttachedFile = {
+      const entry = {
         name: file.name,
         mime: file.type || 'text/plain',
         kind: 'text',
         content: String(reader.result).slice(0, 200_000),
         size: file.size,
       };
+      window._chatAttachedFiles = [entry];
+      window._chatAttachedFile = entry;
       showChip(`📎 ${file.name} (${(file.size / 1024).toFixed(0)} KB)`);
     };
     reader.readAsText(file);
@@ -3047,6 +3064,7 @@ window.handleChatFileUpload = function(event) {
 
 window.removeChatFile = function() {
   window._chatAttachedFile = null;
+  window._chatAttachedFiles = [];
   const chip = document.getElementById('chat-file-chip');
   if (chip) chip.style.display = 'none';
 };
@@ -3333,7 +3351,10 @@ async function sendChatMessage() {
   if (isPrivate && chatStreaming) return;
   const input = document.getElementById('chat-input');
   const text  = input.value.trim();
-  const attachedFile = window._chatAttachedFile;
+  const attachedFiles = (window._chatAttachedFiles && window._chatAttachedFiles.length)
+    ? window._chatAttachedFiles
+    : (window._chatAttachedFile ? [window._chatAttachedFile] : []);
+  const attachedFile = attachedFiles[0] || null;
   if (!text && !attachedFile) return;
 
   if (isPrivate && window._activeModelIsNetwork) {
@@ -3372,29 +3393,26 @@ async function sendChatMessage() {
   // so the miner can materialize a path for QVAC multimodal.
   let llmText = text;
   let apiAttachments = null;
-  if (attachedFile) {
-    if (attachedFile.kind === 'image' || attachedFile.dataUrl) {
-      apiAttachments = [{
-        name: attachedFile.name,
-        mime: attachedFile.mime,
-        dataUrl: attachedFile.dataUrl,
-      }];
-      llmText = text || 'Please describe and analyze the attached image.';
-    } else {
-      const body = attachedFile.content || '';
-      llmText = `${text}\n\n[Attached file: ${attachedFile.name}]\n\`\`\`\n${body}\n\`\`\``;
-      // Also send structured attachment so jobs API can re-materialize if needed
-      apiAttachments = [{
-        name: attachedFile.name,
-        mime: attachedFile.mime || 'text/plain',
-        content: body,
-      }];
+  if (attachedFiles.length) {
+    const audio = attachedFiles.filter(f => f.kind === 'audio');
+    const images = attachedFiles.filter(f => f.kind === 'image');
+    const texts = attachedFiles.filter(f => f.kind === 'text');
+    apiAttachments = [
+      ...images.map(f => ({ name: f.name, mime: f.mime, dataUrl: f.dataUrl })),
+      ...audio.map(f => ({ name: f.name, mime: f.mime, dataUrl: f.dataUrl })),
+      ...texts.map(f => ({ name: f.name, mime: f.mime || 'text/plain', content: f.content || '' })),
+    ];
+    if (audio.length && !text) llmText = 'Please analyze the attached file(s).';
+    else if (images.length && !text) llmText = 'Please describe and analyze the attached image.';
+    else llmText = text;
+    if (texts.length) {
+      llmText += texts.map(f => `\n\n[Attached file: ${f.name}]\n\`\`\`\n${f.content || ''}\n\`\`\``).join('');
     }
   }
 
   chatHistory.push({ role: 'user', content: llmText });
-  const userLabel = attachedFile
-    ? `${text || ''}${text ? '\n\n' : ''}${attachedFile.kind === 'image' ? '🖼️' : '📎'} ${attachedFile.name}`
+  const userLabel = attachedFiles.length
+    ? `${text || ''}${text ? '\n\n' : ''}${attachedFiles.map(f => `${f.kind === 'image' ? '🖼️' : f.kind === 'audio' ? '🔊' : '📎'} ${f.name}`).join('  ')}`
     : text;
   renderMessage('user', userLabel);
   if (attachedFile) window.removeChatFile();
@@ -4076,7 +4094,7 @@ function clearChat() {
     <div class="chat-empty" id="chat-empty">
       <div class="chat-empty-icon">◈</div>
       <div>Chat with your Artificial Intelligence</div>
-      <div style="font-size:11px;color:#2a2a2a">Powered by local, free to use inference and community skills.</div>
+      <div style="font-size:11px;color:#2a2a2a">Ask in a sentence. Attach a photo to read it, or audio to transcribe it. Draw a picture, translate, or read text aloud.</div>
     </div>`;
 }
 

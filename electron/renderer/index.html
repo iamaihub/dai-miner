@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="tailwind.css">
   <!-- print media so a hung fonts request cannot block first paint offline.
        onload promotes it once the file actually arrives. -->
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;display=swap" media="print" onload="this.media='all'">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;family=Noto+Sans+Thai:wght@400;600&amp;display=swap" media="print" onload="this.media='all'">
   <script src="i18n.js"></script>
   <!-- Markdown + Math rendering for chat -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
@@ -25,6 +25,11 @@
 
     body {
       font-family: 'Inter', system_ui, sans-serif;
+    }
+    html:lang(th) body,
+    html:lang(th) [data-i18n],
+    html:lang(th) [data-i18n-placeholder] {
+      font-family: 'Noto Sans Thai', 'Inter', system-ui, sans-serif;
     }
 
     .font-display {
@@ -1520,7 +1525,7 @@
           <div class="chat-empty" id="chat-empty">
             <div class="chat-empty-icon">◈</div>
             <div data-i18n="chat.empty_title">Chat with your Artificial Intelligence</div>
-            <div style="font-size:11px;color:#2a2a2a" data-i18n="chat.empty_sub">Powered by local, free to use inference and community skills.</div>
+            <div style="font-size:11px;color:#2a2a2a" data-i18n="chat.empty_sub">Ask in a sentence. Attach a photo to read it, or audio to transcribe it. Draw a picture, translate, or read text aloud.</div>
           </div>
         </div>
         <div class="budget-row" id="chat-budget-row" style="padding:0 4px 4px;flex-direction:column;align-items:stretch;gap:6px;">
@@ -1547,10 +1552,10 @@
         <div id="chat-history-banner"></div>
         <div class="chat-input-row">
           <input type="file" id="chat-file-input" style="display:none"
-                 accept=".txt,.md,.json,.csv,.log,.js,.jsx,.ts,.tsx,.py,.html,.css,.yaml,.yml,.xml,.sh,.png,.jpg,.jpeg,.webp,.gif,.bmp,image/*,text/*"
+                 accept=".txt,.md,.json,.csv,.log,.js,.jsx,.ts,.tsx,.py,.html,.css,.yaml,.yml,.xml,.sh,.png,.jpg,.jpeg,.webp,.gif,.bmp,.wav,.mp3,.ogg,.flac,.m4a,.aac,image/*,audio/*,text/*"
                  onchange="handleChatFileUpload(event)" />
           <button id="chat-upload-btn" onclick="document.getElementById('chat-file-input').click()"
-                  title="Attach a text file (max 100KB)" data-i18n="chat.attach">📎</button>
+                  title="Attach a photo to read it, or audio to transcribe it. Max 1 MB." data-i18n="chat.attach">📎</button>
           <div id="chat-suggest-wrap">
             <div id="chat-suggest-box"></div>
             <textarea id="chat-input" rows="1" placeholder="Message the AI…"

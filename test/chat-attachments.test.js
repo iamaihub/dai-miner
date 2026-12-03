@@ -21,6 +21,8 @@ describe('chat-attachments', () => {
     expect(classifyAttachment('notes.txt', 'text/plain')).toBe('text');
     expect(classifyAttachment('photo.PNG', '')).toBe('image');
     expect(classifyAttachment('x.bin', 'application/octet-stream')).toBe('unsupported');
+    expect(classifyAttachment('clip.wav', '')).toBe('audio');
+    expect(classifyAttachment('clip.bin', 'audio/mpeg')).toBe('audio');
   });
 
   it('materializes text content', () => {
@@ -64,5 +66,25 @@ describe('chat-attachments', () => {
     expect(user.content).toMatch(/secret sauce/);
     expect(user.attachments?.length).toBe(1);
     expect(user.attachments[0].path).toBeTruthy();
+  });
+
+  it('keeps audio off the vision attachment list', () => {
+    const dataUrl = `data:audio/wav;base64,${Buffer.from('RIFFfake').toString('base64')}`;
+    const { files } = materializeAttachments([{ name: 'clip.wav', mime: 'audio/wav', dataUrl }]);
+    expect(files).toHaveLength(1);
+    expect(files[0].kind).toBe('audio');
+    expect(files[0].path).toMatch(/\.wav$/);
+    created.push(files[0].path);
+
+    const { messages, hasImages, hasAudio } = applyAttachmentsToMessages(
+      [{ role: 'user', content: 'what was said?' }],
+      files,
+    );
+    const user = messages.find(m => m.role === 'user');
+    expect(hasImages).toBe(false);
+    expect(hasAudio).toBe(true);
+    expect(user.attachments).toBeUndefined();
+    expect(user.mediaFiles?.[0]?.kind).toBe('audio');
+    expect(user.content).toBe('what was said?');
   });
 });

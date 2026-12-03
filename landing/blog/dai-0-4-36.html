@@ -9,7 +9,7 @@
   <meta property="og:description" content="One constant pointed at an address with no private key, so 161 stablecoins were minted unspendable. Here is the fix, the cost, and what changed about how we work.">
   <meta property="og:type" content="article">
   <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Iceland&family=Noto+Sans:wght@400;600&family=Noto+Sans+SC:wght@400;600&family=Noto+Sans+HK:wght@400;600&family=Noto+Sans+Arabic:wght@400;600&family=Noto+Sans+Bengali:wght@400;600&family=Noto+Sans+Ethiopic:wght@400;600&family=Noto+Serif+Tibetan:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Iceland&family=Noto+Sans:wght@400;600&family=Noto+Sans+SC:wght@400;600&family=Noto+Sans+HK:wght@400;600&family=Noto+Sans+Arabic:wght@400;600&family=Noto+Sans+Bengali:wght@400;600&family=Noto+Sans+Ethiopic:wght@400;600&family=Noto+Serif+Tibetan:wght@400;600&family=Noto+Sans+Thai:wght@400;600&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="../dai-miner-on-light.svg">
   <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
   <link rel="shortcut icon" href="../favicon.ico">
@@ -33,6 +33,7 @@
     html:lang(zh) { font-family: 'Iceland', 'Noto Sans SC', 'Noto Sans HK', sans-serif; }
     html:lang(ar), html:lang(fa), html:lang(ur) { font-family: 'Iceland', 'Noto Sans Arabic', sans-serif; }
     html:lang(bn) { font-family: 'Iceland', 'Noto Sans Bengali', sans-serif; }
+    html:lang(th) { font-family: 'Iceland', 'Noto Sans Thai', 'Noto Sans', sans-serif; }
     html:lang(am) { font-family: 'Iceland', 'Noto Sans Ethiopic', sans-serif; }
     html:lang(dz) { font-family: 'Iceland', 'Noto Serif Tibetan', sans-serif; }
     html:lang(ru) h1, html:lang(ru) h2, html:lang(ru) h3, html:lang(ru) .font-display,
@@ -50,6 +51,9 @@
     html:lang(bn) h1, html:lang(bn) h2, html:lang(bn) h3, html:lang(bn) .font-display {
       font-family: 'Iceland', 'Noto Sans Bengali', sans-serif; font-weight: 600;
     }
+    html:lang(th) h1, html:lang(th) h2, html:lang(th) h3, html:lang(th) .font-display {
+      font-family: 'Iceland', 'Noto Sans Thai', 'Noto Sans', sans-serif; font-weight: 600;
+    }
     html:lang(am) h1, html:lang(am) h2, html:lang(am) h3, html:lang(am) .font-display {
       font-family: 'Iceland', 'Noto Sans Ethiopic', sans-serif; font-weight: 600;
     }
@@ -60,14 +64,14 @@
        fallback font at the same font-size reads visibly larger — scale down
        to compensate. */
     html:lang(ru), html:lang(ky), html:lang(zh), html:lang(ar), html:lang(fa),
-    html:lang(bn), html:lang(ur), html:lang(am), html:lang(dz) { font-size: 135%; }
+    html:lang(bn), html:lang(ur), html:lang(am), html:lang(dz), html:lang(th) { font-size: 135%; }
     @media (max-width: 767px) {
       html:lang(ru), html:lang(ky), html:lang(zh), html:lang(ar), html:lang(fa),
-      html:lang(bn), html:lang(ur), html:lang(am), html:lang(dz) { font-size: 100%; }
+      html:lang(bn), html:lang(ur), html:lang(am), html:lang(dz), html:lang(th) { font-size: 100%; }
     }
     @media (max-width: 639px) {
       html:lang(ru), html:lang(ky), html:lang(zh), html:lang(ar), html:lang(fa),
-      html:lang(bn), html:lang(ur), html:lang(am), html:lang(dz) { font-size: 91%; }
+      html:lang(bn), html:lang(ur), html:lang(am), html:lang(dz), html:lang(th) { font-size: 91%; }
     }
     .footer-text { font-size: 1.25rem !important; }
 

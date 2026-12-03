@@ -2,7 +2,8 @@
  * Chat / job file attachments.
  *
  * Text files are inlined into the prompt. Images are written to a temp path and
- * passed to QVAC as multimodal `attachments: [{ path }]` (llama.cpp media type).
+ * passed to QVAC as ordered media content parts. Audio is written to a temp
+ * path for transcription (it is not sent to the vision model).
  * Cap is 1 MB per file — matches the product requirement for chat + jobs API.
  */
 
@@ -34,6 +35,13 @@ const IMAGE_MIME = new Set([
 
 const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
 
+const AUDIO_MIME = new Set([
+  'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/mpeg', 'audio/mp3',
+  'audio/flac', 'audio/ogg', 'audio/webm', 'audio/mp4', 'audio/aac', 'audio/x-m4a',
+]);
+
+const AUDIO_EXT = new Set(['.wav', '.mp3', '.flac', '.ogg', '.webm', '.m4a', '.aac']);
+
 function extOf(name = '') {
   const i = name.lastIndexOf('.');
   return i >= 0 ? name.slice(i).toLowerCase() : '';
@@ -43,11 +51,13 @@ export function classifyAttachment(name, mime) {
   const m = (mime || '').toLowerCase().split(';')[0].trim();
   const ext = extOf(name);
   if (IMAGE_MIME.has(m) || IMAGE_EXT.has(ext)) return 'image';
+  if (AUDIO_MIME.has(m) || AUDIO_EXT.has(ext) || m.startsWith('audio/')) return 'audio';
   if (TEXT_MIME.has(m) || TEXT_EXT.has(ext) || m.startsWith('text/')) return 'text';
   // Unknown mime with no extension → treat as binary text attempt only if small text-like
   if (!m || m === 'application/octet-stream') {
     if (TEXT_EXT.has(ext)) return 'text';
     if (IMAGE_EXT.has(ext)) return 'image';
+    if (AUDIO_EXT.has(ext)) return 'audio';
   }
   return 'unsupported';
 }
@@ -90,7 +100,7 @@ function decodeAttachment(raw, { maxBytes = MAX_ATTACHMENT_BYTES } = {}) {
 
   const kind = classifyAttachment(name, mime);
   if (kind === 'unsupported') {
-    throw new Error(`Unsupported file type for "${name}". Attach text (txt/md/json/csv/code) or images (png/jpg/webp/gif).`);
+    throw new Error(`Unsupported file type for "${name}". Attach text (txt/md/json/csv/code), images (png/jpg/webp/gif), or audio (wav/mp3/flac/ogg/m4a).`);
   }
 
   if (kind === 'text') {
@@ -98,7 +108,7 @@ function decodeAttachment(raw, { maxBytes = MAX_ATTACHMENT_BYTES } = {}) {
     if (text.length > MAX_TEXT_INLINE_CHARS) text = text.slice(0, MAX_TEXT_INLINE_CHARS);
     return { kind: 'text', name, mime: mime || 'text/plain', text, buf };
   }
-  return { kind: 'image', name, mime, buf };
+  return { kind, name, mime, buf };
 }
 
 /**
@@ -116,19 +126,22 @@ export function materializeAttachment(raw, { maxBytes = MAX_ATTACHMENT_BYTES } =
   const d = decodeAttachment(raw, { maxBytes });
   if (d.kind === 'text') return { kind: 'text', name: d.name, mime: d.mime, text: d.text, bytes: d.buf.length };
 
-  // Image → real file path for QVAC multimodal attachments.
-  const { name, mime, buf } = d;
+  // Image or audio → real file path. Images become multimodal media parts.
+  // Audio is transcribed; it is not handed to the vision model.
+  const { name, mime, buf, kind } = d;
   const id = crypto.randomBytes(8).toString('hex');
-  const safeExt = IMAGE_EXT.has(extOf(name)) ? extOf(name) : '.png';
+  const table = kind === 'audio' ? AUDIO_EXT : IMAGE_EXT;
+  const fallback = kind === 'audio' ? '.wav' : '.png';
+  const safeExt = table.has(extOf(name)) ? extOf(name) : fallback;
   const filePath = path.join(attachmentsDir(), `${Date.now()}-${id}${safeExt}`);
   fs.writeFileSync(filePath, buf);
   // Best-effort cleanup after 1 hour.
   setTimeout(() => { try { fs.unlinkSync(filePath); } catch { /* */ } }, 60 * 60 * 1000).unref?.();
 
   return {
-    kind: 'image',
+    kind,
     name,
-    mime: mime || 'image/png',
+    mime: mime || (kind === 'audio' ? 'audio/wav' : 'image/png'),
     path: filePath,
     bytes: buf.length,
   };
@@ -143,7 +156,7 @@ export function materializeAttachment(raw, { maxBytes = MAX_ATTACHMENT_BYTES } =
 export function measureAttachment(raw, { maxBytes = MAX_ATTACHMENT_BYTES } = {}) {
   const d = decodeAttachment(raw, { maxBytes });
   if (d.kind === 'text') return { kind: 'text', name: d.name, mime: d.mime, text: d.text, bytes: d.buf.length };
-  return { kind: 'image', name: d.name, mime: d.mime || 'image/png', path: null, bytes: d.buf.length };
+  return { kind: d.kind, name: d.name, mime: d.mime || (d.kind === 'audio' ? 'audio/wav' : 'image/png'), path: null, bytes: d.buf.length };
 }
 
 /** measureAttachment over a list; same soft-fail contract as materializeAttachments. */
@@ -179,12 +192,13 @@ export function materializeAttachments(list, opts = {}) {
  * Fold attachments into chat messages for QVAC.
  * - Text → append fenced block to last user message content
  * - Image → set `attachments: [{ path }]` on last user message (multimodal)
+ * - Audio → `mediaFiles` on that message (transcription). Not a vision attachment.
  *
- * Returns { messages, hasImages, notes }.
+ * Returns { messages, hasImages, hasAudio, notes }.
  */
 export function applyAttachmentsToMessages(messages, files) {
   const notes = [];
-  if (!files?.length) return { messages, hasImages: false, notes };
+  if (!files?.length) return { messages, hasImages: false, hasAudio: false, notes };
 
   const out = (messages || []).map(m => ({ ...m, content: m.content != null ? String(m.content) : '' }));
   // Ensure there is a user message to attach to.
@@ -199,6 +213,7 @@ export function applyAttachmentsToMessages(messages, files) {
 
   const textBlocks = [];
   const imagePaths = [];
+  const audioFiles = [];
   for (const f of files) {
     if (f.kind === 'text') {
       textBlocks.push(`[Attached file: ${f.name}]\n\`\`\`\n${f.text}\n\`\`\``);
@@ -206,6 +221,9 @@ export function applyAttachmentsToMessages(messages, files) {
     } else if (f.kind === 'image') {
       imagePaths.push({ path: f.path });
       notes.push(`image:${f.name}(${f.bytes}B)`);
+    } else if (f.kind === 'audio' && f.path) {
+      audioFiles.push({ kind: 'audio', path: f.path, name: f.name, mime: f.mime });
+      notes.push(`audio:${f.name}(${f.bytes}B)`);
     }
   }
 
@@ -222,8 +240,12 @@ export function applyAttachmentsToMessages(messages, files) {
       attachments: [...existing, ...imagePaths],
     };
   }
+  if (audioFiles.length) {
+    const existing = Array.isArray(out[userIdx].mediaFiles) ? out[userIdx].mediaFiles : [];
+    out[userIdx] = { ...out[userIdx], mediaFiles: [...existing, ...audioFiles] };
+  }
 
-  return { messages: out, hasImages: imagePaths.length > 0, notes };
+  return { messages: out, hasImages: imagePaths.length > 0, hasAudio: audioFiles.length > 0, notes };
 }
 
 /** Friendly model id for image understanding when the active model is text-only. */

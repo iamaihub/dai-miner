@@ -93,6 +93,7 @@ import { assignMcpToPeers, callPeerMcp } from './ai/mcp-disperse.js';
 import { searchCards } from './ai/mcp-catalog.js';
 import { executeTaskCascade, runOneTask } from './ai/task-cascade.js';
 import { presentChatReply, presentProfile, jobPrompt } from './ai/chat-reply.js';
+import { resolveQvacTask, taskCatalog } from './ai/qvac-tasks.js';
 import { planCatalogCascade } from './ai/mcp-planner.js';
 import {
   materializeAttachments, applyAttachmentsToMessages, MAX_ATTACHMENT_BYTES,
@@ -2188,9 +2189,10 @@ export class DAIMinerNode {
               }));
             }
 
+            // Wallet chat posts a compute job with no model field. Use this
+            // node's configured chat model so that client keeps working.
             if (job.type === 'compute' && !job.skillId && !job.model) {
-              res.statusCode = 400;
-              return res.end(JSON.stringify({ error: 'model is required for compute jobs' }));
+              job.model = this.config.model || 'qwen3-1.7b';
             }
 
             // Use maxBudget as fee when no explicit fee provided (budget slider → job priority)
@@ -3011,7 +3013,7 @@ export class DAIMinerNode {
       // Ollama-compatible response shapes so existing clients keep working, but
       // inference runs in-process on QVAC. Restricted: localhost-only by default;
       // set config.llmApiKey to allow external access via "Authorization: Bearer".
-      const llmPaths = ['/api/chat', '/api/generate', '/api/embeddings', '/api/models', '/api/models/download', '/api/models/status'];
+      const llmPaths = ['/api/chat', '/api/generate', '/api/embeddings', '/api/models', '/api/models/download', '/api/models/status', '/api/qvac/tasks'];
       if (llmPaths.includes(url.pathname)) {
         const llmApiKey = this.config.llmApiKey;
         if (!isTrulyLocalRequest(req)) {
@@ -3030,6 +3032,11 @@ export class DAIMinerNode {
         }
 
         const sendJson = (code, obj) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); };
+
+        // GET /api/qvac/tasks — slash commands and payload.task values this node runs.
+        if (req.method === 'GET' && url.pathname === '/api/qvac/tasks') {
+          return sendJson(200, { tasks: taskCatalog() });
+        }
 
         // GET /api/models — built-in + loaded + registry models (Ollama /api/tags shape).
         if (url.pathname === '/api/models') {
@@ -3075,6 +3082,7 @@ export class DAIMinerNode {
             // Accept payload.attachments or messages[].attachments (client-side).
             let chatMessages = Array.isArray(payload.messages) ? payload.messages : [];
             let hasImages = false;
+            let attachFiles = [];
             const attachList = Array.isArray(payload.attachments) ? payload.attachments : [];
             // Also pull attachments embedded on the last user message (base64 form)
             const lastUser = [...chatMessages].reverse().find(m => m?.role === 'user');
@@ -3083,6 +3091,7 @@ export class DAIMinerNode {
             }
             if (attachList.length) {
               const { files, errors } = materializeAttachments(attachList, { maxBytes: MAX_ATTACHMENT_BYTES });
+              attachFiles = files;
               if (errors.length && !files.length) {
                 return sendJson(400, { error: errors.join('; '), code: 'ATTACHMENT_ERROR' });
               }
@@ -3096,6 +3105,11 @@ export class DAIMinerNode {
             }
 
             const model = this._resolveRequestModel(payload.model, { hasImages });
+            const chatUser = [...chatMessages].reverse().find(m => m?.role === 'user');
+            const chatPrompt = typeof chatUser?.content === 'string' ? chatUser.content : '';
+            const taskSpec = url.pathname === '/api/chat'
+              ? resolveQvacTask({ task: payload.task, prompt: chatPrompt, payload, files: attachFiles })
+              : { task: 'chat' };
 
             // POST /api/models/download {model?} — manual model download/retry.
             // This is the recovery path when the first-start download failed: no
@@ -3116,17 +3130,51 @@ export class DAIMinerNode {
             }
 
             if (url.pathname === '/api/embeddings') {
-              return sendJson(501, { error: 'Embeddings are not available in QVAC-only mode' });
+              const raw = payload.input ?? payload.prompt ?? payload.text ?? '';
+              const inputs = (Array.isArray(raw) ? raw : [raw]).map(item => String(item ?? ''));
+              if (!inputs.some(item => item.trim())) return sendJson(400, { error: 'input text is required' });
+              const embedModel = payload.model || 'embeddinggemma-300m';
+              const embeddings = [];
+              for (const item of inputs) {
+                const vec = await qvac.embed(item, { model: embedModel });
+                if (!vec) return sendJson(503, { error: 'Embeddings are unavailable (QVAC could not run the embedding model)' });
+                embeddings.push(vec);
+              }
+              return sendJson(200, { model: embedModel, embeddings });
             }
 
             // Distinguish "not downloaded" from "backend can't run it" up front, so
             // the user gets an actionable message instead of "produced no output".
-            if (qvac.isInstalled && !(await qvac.isInstalled(model))) {
+            // A non-chat task loads its own model, so a missing chat model must not block it.
+            const skipInstallCheck = url.pathname === '/api/embeddings'
+              || (url.pathname === '/api/chat' && taskSpec.task !== 'chat');
+            if (!skipInstallCheck && qvac.isInstalled && !(await qvac.isInstalled(model))) {
               return sendJson(503, { error: `Model "${model}" is not installed on this device. Download it first, or pick an installed model.`, code: 'MODEL_NOT_INSTALLED' });
             }
 
             if (url.pathname === '/api/chat') {
               const messages = chatMessages;
+              const taskHit = await this._runExplicitQvacTask({
+                prompt: chatPrompt,
+                files: attachFiles,
+                payload,
+                model,
+              });
+              if (taskHit?.inject && chatUser && typeof chatUser.content === 'string') {
+                chatUser.content = taskHit.inject + chatUser.content;
+              }
+              if (taskHit?.reply) {
+                const shown = presentChatReply(chatPrompt, taskHit.reply);
+                const usedModel = taskHit.model || model;
+                if (payload.stream) {
+                  res.statusCode = 200;
+                  res.setHeader('Content-Type', 'application/x-ndjson');
+                  res.write(JSON.stringify({ model: usedModel, message: { role: 'assistant', content: shown }, done: false }) + '\n');
+                  res.write(JSON.stringify({ model: usedModel, created_at: new Date().toISOString(), message: { role: 'assistant', content: '' }, done: true, task: taskHit.task }) + '\n');
+                  return res.end();
+                }
+                return sendJson(200, { model: usedModel, created_at: new Date().toISOString(), message: { role: 'assistant', content: shown }, done: true, task: taskHit.task });
+              }
 
               // Route through the tool/skill matcher before falling back to a
               // bare model call.
@@ -8778,6 +8826,41 @@ export class DAIMinerNode {
     return null;
   }
 
+  /**
+   * Non-chat QVAC work (embed, image, speech, OCR, …) shared by /api/chat and
+   * compute jobs. A normal prompt returns null and the caller keeps chatting.
+   * Audio plus a real question returns { inject } so the transcript is prepended.
+   * The chat model is not passed in: spec.model comes only from payload.model.
+   */
+  async _runExplicitQvacTask({ prompt, files, payload, model }) {
+    const spec = resolveQvacTask({
+      task: payload?.task,
+      prompt,
+      payload,
+      files,
+    });
+    const qvac = await getQvacModels();
+    if (spec.task === 'chat' && spec.injectTranscript) {
+      if (!qvac?.runTask) return null;
+      const heard = await qvac.runTask(
+        { task: 'transcribe', files: (files || []).filter(f => f && f.kind === 'audio') },
+        { timeLimit: 180000 },
+      );
+      if (heard?.text) return { inject: `Transcript of the attached audio:\n${heard.text}\n\n` };
+      return null;
+    }
+    if (spec.task === 'chat') return null;
+    if (!qvac?.runTask) throw new Error('QVAC task runner is not available');
+    const out = await qvac.runTask(spec, { timeLimit: 180000 });
+    if (!out?.text) throw new Error(`QVAC task "${spec.task}" produced no output`);
+    return {
+      reply: out.text,
+      model: out.model || model,
+      tokensUsed: out.tokensUsed || Math.max(1, Math.ceil(out.text.length / 4)),
+      task: spec.task,
+    };
+  }
+
   async _computeBoardJob(job) {
     const start = Date.now();
     job = prepareJob(job) || job;
@@ -8801,15 +8884,49 @@ export class DAIMinerNode {
 
         let boardMessages = null;
         let hasImages = false;
+        let boardFiles = [];
         if (Array.isArray(job.payload?.attachments) && job.payload.attachments.length) {
           const { files, errors } = materializeAttachments(job.payload.attachments, { maxBytes: MAX_ATTACHMENT_BYTES });
+          boardFiles = files;
           if (errors.length && !files.length) throw new Error(errors.join('; '));
           const applied = applyAttachmentsToMessages([{ role: 'user', content: prompt }], files);
           boardMessages = applied.messages;
           hasImages = applied.hasImages;
           prompt = applied.messages.find(m => m.role === 'user')?.content || prompt;
         }
-        const model = this._resolveRequestModel(job.model || this.config.model, { hasImages });
+        let model = this._resolveRequestModel(job.model || this.config.model, { hasImages });
+        const boardTask = await this._runExplicitQvacTask({
+          prompt, files: boardFiles, payload: job.payload, model,
+        });
+        if (boardTask?.inject) {
+          prompt = boardTask.inject + prompt;
+          if (boardMessages?.[0] && typeof boardMessages[0].content === 'string') {
+            boardMessages[0].content = boardTask.inject + boardMessages[0].content;
+          }
+        }
+        if (boardTask?.reply) {
+          const shown = presentChatReply(prompt, boardTask.reply);
+          const usedModel = boardTask.model || model;
+          const { encrypt: encReply, encPub: replyEncPub } = this._chatVisibility(job);
+          const profile = encReply
+            ? { computeOutput: null, replyCipher: sealChat(replyEncPub, shown), encrypted: true, model: usedModel, task: boardTask.task }
+            : { computeOutput: shown, model: usedModel, task: boardTask.task };
+          return {
+            type: 'compute',
+            verdict: 'COMPUTE_RESULT',
+            address: job.payload?.address || 'compute-job',
+            confidence: 1,
+            reasoning: `Compute job ran QVAC task ${boardTask.task}`,
+            profile,
+            modelUsed: usedModel,
+            tokensUsed: boardTask.tokensUsed,
+            signalsUsed: [],
+            methodsHash: this.methodsManager?.getStatus().hash || 'compute',
+            methodsCount: 0,
+            realDAIUsed: false,
+            computationTimeMs: Date.now() - start,
+          };
+        }
         // Computed once, up front, so the same price bounds both cascade
         // token spend (below) and raw-LLM output length (outputTokenCap,
         // further down) — this.config.gasPrice alone ignores job.currency.
@@ -9136,8 +9253,10 @@ export class DAIMinerNode {
         // Materialize attachments (same 1 MB limit as chat)
         let jobMessages = null;
         let hasImages = false;
+        let jobFiles = [];
         if (Array.isArray(job.payload?.attachments) && job.payload.attachments.length) {
           const { files, errors } = materializeAttachments(job.payload.attachments, { maxBytes: MAX_ATTACHMENT_BYTES });
+          jobFiles = files;
           if (errors.length && !files.length) throw new Error(errors.join('; '));
           const applied = applyAttachmentsToMessages([{ role: 'user', content: prompt }], files);
           jobMessages = applied.messages;
@@ -9146,14 +9265,29 @@ export class DAIMinerNode {
           prompt = applied.messages.find(m => m.role === 'user')?.content || prompt;
         }
 
-        const model = this._resolveRequestModel(job.model || this.config.model, { hasImages });
+        let model = this._resolveRequestModel(job.model || this.config.model, { hasImages });
+        const jobTask = await this._runExplicitQvacTask({
+          prompt, files: jobFiles, payload: job.payload, model,
+        });
+        if (jobTask?.inject) {
+          prompt = jobTask.inject + prompt;
+          if (jobMessages?.[0] && typeof jobMessages[0].content === 'string') {
+            jobMessages[0].content = jobTask.inject + jobMessages[0].content;
+          }
+        }
 
         const gasPrice = this.config.gasPrice || GAS.DEFAULT_GAS_PRICE;
-        let reply = null, tokensUsed = null, routedSkillId = null, datasetUsed = null, routedContributions = null;
+        let reply = jobTask?.reply || null;
+        let tokensUsed = jobTask?.reply ? jobTask.tokensUsed : null;
+        let routedSkillId = null;
+        let datasetUsed = null;
+        let routedContributions = null;
+        if (jobTask?.reply) model = jobTask.model || model;
 
         // Auto-route through task cascade / skills (unless a dataset is pinned or route:false),
         // so "search the web: …" and multi-step cascades work via the jobs API too.
-        if (!dataset && job.route !== false && job.payload?.route !== false && !hasImages) {
+        // A QVAC task reply is already the answer — do not send /image through skills.
+        if (reply == null && !dataset && job.route !== false && job.payload?.route !== false && !hasImages) {
           const routed = await this._routeComputePrompt(prompt, model, { maxBudget: job.maxBudget, gasPrice });
           if (routed) {
             reply = routed.reply; tokensUsed = routed.tokensUsed; routedSkillId = routed.skillId;

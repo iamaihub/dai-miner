@@ -33,7 +33,24 @@ const RESIDENT_CAPS = {
   'llm':                Math.max(1, MAX_RESIDENT),
   'llamacpp-embedding': Math.max(1, parseInt(process.env.QVAC_MAX_RESIDENT_EMBEDDING || '1', 10)),
   'llamacpp-decision':  Math.max(1, parseInt(process.env.QVAC_MAX_RESIDENT_DECISION || '1', 10)),
+  'llamacpp-rerank':    1,
+  'whispercpp-transcription': 1,
+  'parakeet-transcription': 1,
+  'nmtcpp-translation': 1,
+  'tts-ggml':           1,
+  'ggml-ocr':           1,
+  'sdcpp-generation':   1,
+  'audiogen-ggml':      1,
+  'ggml-classification': 1,
+  'ggml-image-embedding': 1,
+  'ggml-stereo-depth': 1,
 };
+// These engines are large. Loading one drops the others so a chat model can
+// stay resident while image, video, speech, and music take turns.
+const HEAVY_TYPES = new Set([
+  'sdcpp-generation', 'audiogen-ggml', 'tts-ggml',
+  'whispercpp-transcription', 'parakeet-transcription',
+]);
 function residentCapFor(type) {
   return RESIDENT_CAPS[type] ?? 1;
 }
@@ -159,6 +176,19 @@ const ALIASES = {
   // Non-completion engines (llamacpp-embedding / llamacpp-decision plugins)
   'embeddinggemma-300m': 'EMBEDDINGGEMMA_300M_Q8_0',
   'laya-decision-322m':  'LAYA_MULTILINGUAL_322M_Q8_0',
+  'whisper-tiny':        'WHISPER_TINY',
+  'parakeet-tdt':        'PARAKEET_TDT_0_6B_V3_Q8_0',
+  'ocr-latin':           'OCR_LATIN',
+  'tts-supertonic':      'TTS_MULTILINGUAL_SUPERTONIC3_Q8_0',
+  'bergamot-en-fr':      'BERGAMOT_EN_FR',
+  'sd-2.1':              'SD_V2_1_1B_Q8_0',
+  'flux-klein-4b':       'FLUX_2_KLEIN_4B_Q4_0',
+  'wan-t2v-1.3b':        'WAN2_1_T2V_1_3B_FP16',
+  'realesrgan-x4':       'REALESRGAN_X4PLUS_ANIME_6B',
+  'mobilenet-3class':    'MOBILENETV3_3CLASS_V3_FP16',
+  'megaloc':             'MEGALOC_F16',
+  'music-acestep':       'AUDIOGEN_ACESTEP_V15_TURBO_Q4_K_M',
+  'jina-reranker':       'https://huggingface.co/ggml-org/models/resolve/499bc8821c6b12b4e53c5bffcb21ec206f212d81/jina-reranker-v1-tiny-en/ggml-model-f16.gguf',
   // legacy Ollama names → default so old configs keep working
   'qwen2.5:1.5b': DEFAULT_MODEL,
   'qwen2.5':      DEFAULT_MODEL,
@@ -205,13 +235,86 @@ const BUILTIN_MODELS = [
   // (see RESIDENT_CAPS); omitted type defaults to 'llm' (llamacpp-completion).
   { name: 'embeddinggemma-300m', label: 'EmbeddingGemma 300M (embeddings)', constant: 'EMBEDDINGGEMMA_300M_Q8_0', type: 'llamacpp-embedding' },
   { name: 'laya-decision-322m',  label: 'LAYA 322M (decisions)',           constant: 'LAYA_MULTILINGUAL_322M_Q8_0', type: 'llamacpp-decision' },
+  { name: 'jina-reranker',    label: 'Jina reranker tiny',        constant: 'jina-reranker', type: 'llamacpp-rerank' },
+  { name: 'whisper-tiny',     label: 'Whisper Tiny (speech)',     constant: 'WHISPER_TINY', type: 'whispercpp-transcription' },
+  { name: 'parakeet-tdt',     label: 'Parakeet TDT (speech)',     constant: 'PARAKEET_TDT_0_6B_V3_Q8_0', type: 'parakeet-transcription' },
+  { name: 'ocr-latin',        label: 'OCR Latin',                 constant: 'OCR_LATIN', type: 'ggml-ocr' },
+  { name: 'tts-supertonic',   label: 'Supertonic TTS',            constant: 'TTS_MULTILINGUAL_SUPERTONIC3_Q8_0', type: 'tts-ggml' },
+  { name: 'bergamot-en-fr',   label: 'Bergamot EN→FR',            constant: 'BERGAMOT_EN_FR', type: 'nmtcpp-translation' },
+  { name: 'sd-2.1',           label: 'Stable Diffusion 2.1',      constant: 'SD_V2_1_1B_Q8_0', type: 'sdcpp-generation' },
+  { name: 'flux-klein-4b',    label: 'FLUX.2 Klein 4B',           constant: 'FLUX_2_KLEIN_4B_Q4_0', type: 'sdcpp-generation' },
+  { name: 'wan-t2v-1.3b',     label: 'Wan 2.1 text-to-video',     constant: 'WAN2_1_T2V_1_3B_FP16', type: 'sdcpp-generation' },
+  { name: 'realesrgan-x4',    label: 'Real-ESRGAN x4 (upscale)',  constant: 'REALESRGAN_X4PLUS_ANIME_6B', type: 'sdcpp-generation' },
+  { name: 'mobilenet-3class', label: 'MobileNet classifier',      constant: 'MOBILENETV3_3CLASS_V3_FP16', type: 'ggml-classification' },
+  { name: 'megaloc',          label: 'MegaLoc (image embeddings)', constant: 'MEGALOC_F16', type: 'ggml-image-embedding' },
+  { name: 'music-acestep',    label: 'ACE-Step music',            constant: 'AUDIOGEN_ACESTEP_V15_TURBO_Q4_K_M', type: 'audiogen-ggml' },
 ];
+
+// Extra loadModel config for engines that need a companion file or a mode.
+// Values are SDK export names, resolved when the SDK is loaded.
+const LOAD_CONFIG = {
+  'tts-supertonic': () => ({ ttsEngine: 'supertonic', language: 'en', voice: 'F1', ttsSpeed: 1.05 }),
+  'TTS_MULTILINGUAL_SUPERTONIC3_Q8_0': () => ({ ttsEngine: 'supertonic', language: 'en', voice: 'F1', ttsSpeed: 1.05 }),
+  'bergamot-en-fr': () => ({ engine: 'Bergamot', from: 'en', to: 'fr', beamsize: 1 }),
+  'BERGAMOT_EN_FR': () => ({ engine: 'Bergamot', from: 'en', to: 'fr', beamsize: 1 }),
+  'sd-2.1': () => ({ prediction: 'v' }),
+  'SD_V2_1_1B_Q8_0': () => ({ prediction: 'v' }),
+  'flux-klein-4b': (sdk) => ({
+    device: 'gpu',
+    llmModelSrc: sdk.QWEN3_4B_Q4_K_M,
+    vaeModelSrc: sdk.FLUX_2_KLEIN_4B_VAE,
+  }),
+  'FLUX_2_KLEIN_4B_Q4_0': (sdk) => ({
+    device: 'gpu',
+    llmModelSrc: sdk.QWEN3_4B_Q4_K_M,
+    vaeModelSrc: sdk.FLUX_2_KLEIN_4B_VAE,
+  }),
+  'wan-t2v-1.3b': (sdk) => ({
+    mode: 'video',
+    device: 'gpu',
+    t5XxlModelSrc: sdk.UMT5_XXL_FP16,
+    vaeModelSrc: sdk.WAN_2_1_COMFYUI_REPACKAGED_VAE,
+    offload_to_cpu: true,
+    vae_tiling: true,
+  }),
+  'WAN2_1_T2V_1_3B_FP16': (sdk) => ({
+    mode: 'video',
+    device: 'gpu',
+    t5XxlModelSrc: sdk.UMT5_XXL_FP16,
+    vaeModelSrc: sdk.WAN_2_1_COMFYUI_REPACKAGED_VAE,
+    offload_to_cpu: true,
+    vae_tiling: true,
+  }),
+  'realesrgan-x4': () => ({ mode: 'upscale' }),
+  'REALESRGAN_X4PLUS_ANIME_6B': () => ({ mode: 'upscale' }),
+  'music-acestep': (sdk) => ({
+    textEncModelSrc: sdk.AUDIOGEN_QWEN3_EMBEDDING_0_6B_Q8_0,
+    lmModelSrc: sdk.AUDIOGEN_ACESTEP_5HZ_LM_0_6B_Q8_0,
+    ditModelSrc: sdk.AUDIOGEN_ACESTEP_V15_TURBO_Q4_K_M,
+    vaeModelSrc: sdk.AUDIOGEN_VAE_BF16,
+    useGPU: true,
+    inferenceSteps: 8,
+  }),
+  'AUDIOGEN_ACESTEP_V15_TURBO_Q4_K_M': (sdk) => ({
+    textEncModelSrc: sdk.AUDIOGEN_QWEN3_EMBEDDING_0_6B_Q8_0,
+    lmModelSrc: sdk.AUDIOGEN_ACESTEP_5HZ_LM_0_6B_Q8_0,
+    ditModelSrc: sdk.AUDIOGEN_ACESTEP_V15_TURBO_Q4_K_M,
+    vaeModelSrc: sdk.AUDIOGEN_VAE_BF16,
+    useGPU: true,
+    inferenceSteps: 8,
+  }),
+};
+function loadConfigFor(name, sdk, overlay) {
+  const fn = LOAD_CONFIG[name];
+  const base = fn ? (fn(sdk) || {}) : {};
+  return { ...base, ...(overlay || {}) };
+}
 
 // constant → type, derived from BUILTIN_MODELS so there's one place to add a
 // new model instead of two. Anything not listed here (including raw custom
 // paths resolveModel() can also return) defaults to 'llm'.
 const CONSTANT_TYPE = Object.fromEntries(
-  BUILTIN_MODELS.filter(m => m.type).map(m => [m.constant, m.type])
+  BUILTIN_MODELS.filter(m => m.type).flatMap(m => [[m.constant, m.type], [m.name, m.type]])
 );
 function typeForConstant(name) {
   return CONSTANT_TYPE[name] || 'llm';
@@ -487,8 +590,13 @@ async function getRegistryDescriptors() {
       dir = parent;
     }
     if (!root) { _registryDescriptors = {}; return _registryDescriptors; }
-    const file = path.join(root, 'dist', 'models', 'registry', 'models.js');
-    if (!fs.existsSync(file)) { _registryDescriptors = {}; return _registryDescriptors; }
+    // 0.25 moved the static registry into @qvac/inference. The SDK path is the
+    // old location; either file is plain `export const` data with no native code.
+    const file = [
+      path.join(root, 'dist', 'models', 'registry', 'models.js'),
+      path.join(root, 'node_modules', '@qvac', 'inference', 'dist', 'models', 'registry', 'models.js'),
+    ].find(candidate => fs.existsSync(candidate));
+    if (!file) { _registryDescriptors = {}; return _registryDescriptors; }
     const mod = await import(url.pathToFileURL(file).href);
     // Named exports are the constants (QWEN3_… = { modelId, … }); drop the
     // aggregate `models` array so it doesn't masquerade as a descriptor.
@@ -521,14 +629,14 @@ function resolveModel(sdk, requested) {
   const raw = (requested || '').trim() || DEFAULT_MODEL;
 
   // Raw path / URL / HuggingFace GGUF — passed straight to loadModel.
-  if (/^(https?:|pear:|\/|\.\/|~\/)/.test(raw) || raw.endsWith('.gguf')) {
+  if (/^(https?:|pear:|registry:|\/|\.\/|~\/)/.test(raw) || /\.(gguf|bin)$/i.test(raw)) {
     return { name: raw, modelSrc: raw };
   }
 
   // Alias (case-insensitive) → SDK constant name, or a GGUF URL for models
   // the SDK registry does not ship (BotPsy).
   const aliased = ALIASES[raw.toLowerCase()] || raw;
-  if (/^(https?:|pear:|\/|\.\/|~\/)/.test(aliased) || aliased.endsWith('.gguf')) {
+  if (/^(https?:|pear:|registry:|\/|\.\/|~\/)/.test(aliased) || /\.(gguf|bin)$/i.test(aliased)) {
     return { name: raw, modelSrc: aliased };
   }
 
@@ -554,6 +662,22 @@ function resolveModel(sdk, requested) {
 // Eviction is scoped to models of the SAME type as the one being loaded, so a
 // resident chat LLM is never evicted to make room for an embedding/decision
 // model and vice versa — each type has its own small pool (RESIDENT_CAPS).
+async function dropHeavyExcept(keepType) {
+  if (!HEAVY_TYPES.has(keepType)) return;
+  for (const [name, entry] of [..._loaded.entries()]) {
+    if (entry.type === keepType || !HEAVY_TYPES.has(entry.type)) continue;
+    _loaded.delete(name);
+    _loadPromises.delete(name);
+    try {
+      const sdk = await getSdk();
+      await sdk.unloadModel({ modelId: entry.modelId });
+      console.log(`[qvac] Unloaded ${name} to make room for ${keepType}`);
+    } catch (e) {
+      console.warn(`[qvac] Unload of ${name} failed: ${e.message}`);
+    }
+  }
+}
+
 async function evictIfNeeded(keepName, keepType) {
   const cap = residentCapFor(keepType);
   while ([..._loaded.values()].filter(e => e.type === keepType).length >= cap) {
@@ -576,10 +700,10 @@ async function evictIfNeeded(keepName, keepType) {
   }
 }
 
-async function getModelId(requested) {
+async function getModelId(requested, loadOpts = {}) {
   const sdk = await getSdk();
   const { name, modelSrc, fallbackSrc } = resolveModel(sdk, requested);
-  const type = typeForConstant(name);
+  const type = loadOpts.type || typeForConstant(name);
 
   const existing = _loaded.get(name);
   if (existing) { existing.lastUsed = Date.now(); return existing.modelId; }
@@ -591,12 +715,13 @@ async function getModelId(requested) {
   // bare essentials, matching the SDK's own non-completion examples.
   const loadOnce = async (src, label, clusterModelConfig) => {
     console.log(`[qvac] Loading model ${name}${label ? ` (${label})` : ''}...`);
+    const extra = loadConfigFor(name, sdk, loadOpts.modelConfig);
     return sdk.loadModel({
       modelSrc: src,
       modelType: type,
       modelConfig: type === 'llm'
-        ? { ctx_size: CTX_SIZE, verbosity: 0, ...(clusterModelConfig || {}) }
-        : { verbosity: 0 },
+        ? { ctx_size: CTX_SIZE, verbosity: 0, ...(clusterModelConfig || {}), ...extra }
+        : { verbosity: 0, ...extra },
       onProgress: (pr) => {
         const pct = pr && pr.percentage;
         if (pct == null) return;
@@ -631,6 +756,7 @@ async function getModelId(requested) {
 
   const p = (async () => {
     _trackDownload(name, { state: 'downloading', pct: null, error: null, startedAt: Date.now(), finishedAt: null, requested });
+    await dropHeavyExcept(type);
     await evictIfNeeded(name, type);
     let modelId;
     try {
@@ -675,9 +801,17 @@ async function downloadModel(requested) {
 // a tokenizer, so we approximate at ~4 chars/token (ceil) plus a small per-message
 // role overhead. Conservative for billing: it never undercounts a real prompt by
 // much, and the output side is metered exactly from the stream.
+function contentChars(content) {
+  if (typeof content === 'string') return content.length;
+  if (!Array.isArray(content)) return 0;
+  let n = 0;
+  for (const part of content) n += part?.text?.length || 0;
+  return n;
+}
+
 function estimatePromptTokens(history) {
   let chars = 0;
-  for (const m of (history || [])) chars += (m?.content?.length || 0) + 4;
+  for (const m of (history || [])) chars += contentChars(m?.content) + 4;
   return Math.ceil(chars / 4);
 }
 
@@ -710,6 +844,30 @@ function stripThinking(text) {
 
 function supportsNoThink(model) {
   return /^qwen3-/i.test(String(model || ''));
+}
+
+// QVAC 0.25 takes ordered content parts. Attachments-before-text cannot say
+// "this image" next to the picture, and the attachments field is going away.
+function historyEntry(m) {
+  const paths = (Array.isArray(m.attachments) ? m.attachments : [])
+    .filter(a => a && typeof a.path === 'string' && a.path.length)
+    .map(a => a.path);
+  const text = m.content == null ? '' : String(m.content);
+  if (!paths.length) return { role: m.role, content: text };
+  const content = [];
+  if (text) content.push({ type: 'text', text });
+  for (const p of paths) content.push({ type: 'media', path: p });
+  return { role: m.role, content };
+}
+
+function appendNoThink(content) {
+  if (typeof content === 'string') return content + '\n/no_think';
+  if (!Array.isArray(content)) return '/no_think';
+  const parts = content.map(p => ({ ...p }));
+  const text = parts.find(p => p.type === 'text');
+  if (text) text.text += '\n/no_think';
+  else parts.unshift({ type: 'text', text: '/no_think' });
+  return parts;
 }
 
 // ── Chat completion (generic messages[] interface) ──────────────────────────
@@ -763,17 +921,8 @@ async function chat(messages, opts = {}) {
       if (sys) history.push({ role: 'system', content: sys });
 
       for (const m of (messages || [])) {
-        if (m && m.role && m.content != null && ['system', 'user', 'assistant'].includes(m.role)) {
-          const entry = { role: m.role, content: String(m.content) };
-          // Multimodal: QVAC expects attachments: [{ path }] with a real filesystem path
-          // (see @qvac/sdk completion-stream transformMessage → type:'media').
-          if (Array.isArray(m.attachments) && m.attachments.length) {
-            entry.attachments = m.attachments
-              .filter(a => a && typeof a.path === 'string' && a.path.length)
-              .map(a => ({ path: a.path }));
-            if (!entry.attachments.length) delete entry.attachments;
-          }
-          history.push(entry);
+        if (m && m.role && (m.content != null || (Array.isArray(m.attachments) && m.attachments.length)) && ['system', 'user', 'assistant'].includes(m.role)) {
+          history.push(historyEntry(m));
         }
       }
       // Append /no_think to the last user turn for Qwen3 fast responses.
@@ -785,7 +934,9 @@ async function chat(messages, opts = {}) {
       // context deliberating over a switch that was meant to save tokens.
       if (noThink && supportsNoThink(model)) {
         for (let i = history.length - 1; i >= 0; i--) {
-          if (history[i].role === 'user') { history[i] = { ...history[i], content: history[i].content + '\n/no_think' }; break; }
+          if (history[i].role !== 'user') continue;
+          history[i] = { ...history[i], content: appendNoThink(history[i].content) };
+          break;
         }
       }
 
@@ -1001,13 +1152,346 @@ async function unloadResident(type) {
   return dropped;
 }
 
+const TASK_MODELS = {
+  embed: 'embeddinggemma-300m',
+  'embed-image': 'megaloc',
+  decide: 'laya-decision-322m',
+  rerank: 'jina-reranker',
+  transcribe: 'whisper-tiny',
+  translate: 'translatepsy-0.8b',
+  tts: 'tts-supertonic',
+  ocr: 'ocr-latin',
+  image: 'sd-2.1',
+  video: 'wan-t2v-1.3b',
+  upscale: 'realesrgan-x4',
+  music: 'music-acestep',
+  classify: 'mobilenet-3class',
+  // No SDK constant. The caller must pass a BridgeDepth GGUF path.
+  stereo: '',
+};
+
+const TASK_TYPES = {
+  embed: 'llamacpp-embedding',
+  'embed-image': 'ggml-image-embedding',
+  decide: 'llamacpp-decision',
+  rerank: 'llamacpp-rerank',
+  transcribe: 'whispercpp-transcription',
+  tts: 'tts-ggml',
+  ocr: 'ggml-ocr',
+  image: 'sdcpp-generation',
+  video: 'sdcpp-generation',
+  upscale: 'sdcpp-generation',
+  music: 'audiogen-ggml',
+  classify: 'ggml-classification',
+  stereo: 'ggml-stereo-depth',
+};
+
+const LONG_TASKS = new Set(['image', 'video', 'music', 'upscale']);
+
+function taskFile(files, kind) {
+  return (files || []).find(f => f && f.kind === kind && typeof f.path === 'string' && f.path) || null;
+}
+
+function readBytes(filePath) {
+  return require('fs').readFileSync(filePath);
+}
+
+function wavFromPcm(pcm, sampleRate, channels = 1, bitsPerSample = 16) {
+  const data = Buffer.isBuffer(pcm) ? pcm : Buffer.from(pcm.buffer || pcm, pcm.byteOffset || 0, pcm.byteLength || pcm.length);
+  const header = Buffer.alloc(44);
+  const blockAlign = channels * (bitsPerSample / 8);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * blockAlign, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+function saveMedia(kind, mime, buf, caption) {
+  const fs = require('fs');
+  const path = require('path');
+  const os = require('os');
+  const crypto = require('crypto');
+  const ext = mime.includes('png') ? '.png'
+    : mime.includes('wav') ? '.wav'
+    : mime.includes('avi') ? '.avi'
+    : '.bin';
+  const dir = path.join(os.homedir(), '.dai-miner', 'chat-attachments');
+  fs.mkdirSync(dir, { recursive: true });
+  const filePath = path.join(dir, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`);
+  const body = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+  fs.writeFileSync(filePath, body);
+  const cap = 900_000;
+  const dataUrl = body.length <= cap ? `data:${mime};base64,${body.toString('base64')}` : null;
+  let text = caption || '';
+  if (kind === 'image' && dataUrl) text += `\n\n![image](${dataUrl})`;
+  else if (kind === 'audio' && dataUrl) text += `\n\n[audio](${dataUrl})`;
+  else text += `\n\nSaved to ${filePath}`;
+  return {
+    text: text.trim(),
+    model: null,
+    media: [{ kind, mime, path: filePath, dataUrl }],
+    tokensUsed: Math.max(64, Math.ceil(body.length / 1024)),
+  };
+}
+
+function vectorText(label, vec) {
+  const arr = Array.from(vec || []);
+  return `${label} (${arr.length} dimensions)\n${JSON.stringify(arr)}`;
+}
+
+async function dispatchTask(sdk, modelId, spec, model) {
+  const task = spec.task;
+  const text = String(spec.text || '').trim();
+  const type = typeForConstant(model);
+
+  if (task === 'embed') {
+    if (!text) throw new Error('/embed needs text');
+    const { embedding } = await sdk.embed({ modelId, text });
+    return { text: vectorText('Embedding', embedding), model, tokensUsed: Math.ceil(text.length / 4) };
+  }
+
+  if (task === 'embed-image') {
+    const image = taskFile(spec.files, 'image');
+    if (!image) throw new Error('/embed-image needs an image attachment');
+    const { embedding } = await sdk.embedBatch({ modelId, inputs: [{ image: readBytes(image.path) }] });
+    const vec = Array.isArray(embedding?.[0]) ? embedding[0] : embedding;
+    return { text: vectorText('Image embedding', vec), model, tokensUsed: 64 };
+  }
+
+  if (task === 'decide') {
+    const state = String(spec.state || text || '').trim();
+    if (!state) throw new Error('/decide needs a question');
+    const questions = spec.questions || {
+      answer: { type: 'choice', instructions: state, criteria: ['yes', 'no'] },
+    };
+    const result = await sdk.decide({ modelId, state, questions });
+    const body = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+    return { text: `Decision\n${body}`, model, tokensUsed: Math.ceil(state.length / 4) + 32 };
+  }
+
+  if (task === 'rerank') {
+    const query = String(spec.query || text || '').trim();
+    const documents = (spec.documents || []).map(d => String(d));
+    if (!query || documents.length < 2) throw new Error('/rerank needs a query and at least two documents, separated by ||');
+    const scores = await sdk.rerank({ modelId, query, documents });
+    const ranked = documents
+      .map((document, index) => ({ score: scores[index], document }))
+      .sort((a, b) => b.score - a.score);
+    const lines = ranked.map(r => `${Number(r.score).toFixed(3)}  ${r.document}`);
+    return { text: lines.join('\n'), model, tokensUsed: Math.ceil((query.length + documents.join('').length) / 4) };
+  }
+
+  if (task === 'transcribe') {
+    const audio = taskFile(spec.files, 'audio');
+    if (!audio) throw new Error('/transcribe needs an audio attachment (wav, mp3, flac, ogg, or m4a, up to 1 MB)');
+    const heard = await sdk.transcribe({ modelId, audioChunk: audio.path });
+    const transcript = typeof heard === 'string' ? heard : (heard?.text || '');
+    return { text: transcript || '(no speech detected)', model, tokensUsed: Math.max(32, Math.ceil(String(transcript).length / 4)) };
+  }
+
+  if (task === 'translate') {
+    if (!text) throw new Error('/translate needs text. Example: /translate es Hello');
+    const to = spec.to || 'en';
+    const modelType = type === 'nmtcpp-translation' ? 'nmtcpp-translation' : 'llamacpp-completion';
+    const result = sdk.translate({
+      modelId,
+      text,
+      ...(spec.from ? { from: spec.from } : {}),
+      to,
+      modelType,
+      stream: false,
+    });
+    const translated = await result.text;
+    return { text: translated, model, tokensUsed: Math.ceil((text.length + String(translated || '').length) / 4) };
+  }
+
+  if (task === 'tts') {
+    if (!text) throw new Error('/tts needs text to speak');
+    const result = sdk.textToSpeech({ modelId, text, inputType: 'text', stream: false });
+    const samples = await result.buffer;
+    const sampleRate = (await result.sampleRate) || 44100;
+    const saved = saveMedia('audio', 'audio/wav', wavFromPcm(Int16Array.from(samples), sampleRate), 'Speech');
+    saved.model = model;
+    return saved;
+  }
+
+  if (task === 'ocr') {
+    const image = taskFile(spec.files, 'image');
+    if (!image) throw new Error('/ocr needs an image attachment');
+    const { blocks } = sdk.ocr({ modelId, image: readBytes(image.path), stream: false });
+    const list = await blocks;
+    const found = (list || []).map(b => b?.text).filter(Boolean).join('\n');
+    return { text: found || '(no text found)', model, tokensUsed: Math.max(32, Math.ceil(found.length / 4)) };
+  }
+
+  if (task === 'image') {
+    if (!text) throw new Error('/image needs a prompt');
+    const { outputs } = sdk.diffusion({
+      modelId,
+      prompt: text,
+      width: spec.width || 512,
+      height: spec.height || 512,
+      steps: 20,
+      seed: -1,
+    });
+    const buffers = await outputs;
+    if (!buffers?.[0]) throw new Error('Image generation produced no output');
+    const saved = saveMedia('image', 'image/png', buffers[0], 'Generated image.');
+    saved.model = model;
+    return saved;
+  }
+
+  if (task === 'video') {
+    if (!text) throw new Error('/video needs a prompt');
+    const { outputs } = sdk.video({
+      modelId,
+      mode: 'txt2vid',
+      prompt: text,
+      width: spec.width || 480,
+      height: spec.height || 832,
+      video_frames: 17,
+      fps: 16,
+      steps: 20,
+      cfg_scale: 6,
+      flow_shift: 3,
+      seed: -1,
+      vae_tiling: true,
+    });
+    const buffers = await outputs;
+    if (!buffers?.[0]) throw new Error('Video generation produced no output');
+    const saved = saveMedia('video', 'video/x-msvideo', buffers[0], 'Generated video.');
+    saved.model = model;
+    return saved;
+  }
+
+  if (task === 'upscale') {
+    const image = taskFile(spec.files, 'image');
+    if (!image) throw new Error('/upscale needs an image attachment');
+    const { outputs } = sdk.upscale({ modelId, image: readBytes(image.path) });
+    const buffers = await outputs;
+    if (!buffers?.[0]) throw new Error('Upscale produced no output');
+    const saved = saveMedia('image', 'image/png', buffers[0], 'Upscaled image.');
+    saved.model = model;
+    return saved;
+  }
+
+  if (task === 'music') {
+    if (!text) throw new Error('/music needs a description');
+    const run = sdk.audioGen({ modelId, caption: text, lyrics: '[Instrumental]', duration: 8 });
+    const audio = await run.audio;
+    if (!audio?.pcm) throw new Error('Music generation produced no audio');
+    const wav = wavFromPcm(audio.pcm, audio.sampleRate || 44100, audio.channels || 2, audio.bitsPerSample || 16);
+    const saved = saveMedia('audio', 'audio/wav', wav, 'Generated music.');
+    saved.model = model;
+    return saved;
+  }
+
+  if (task === 'classify') {
+    const image = taskFile(spec.files, 'image');
+    if (!image) throw new Error('/classify needs an image attachment');
+    const results = await sdk.classify({ modelId, image: readBytes(image.path) });
+    const lines = (results || []).map(r => `${r.label}  ${(Number(r.confidence) * 100).toFixed(1)}%`);
+    return { text: lines.join('\n') || '(no labels)', model, tokensUsed: 32 };
+  }
+
+  if (task === 'stereo') {
+    const images = (spec.files || []).filter(f => f && f.kind === 'image' && f.path);
+    if (images.length < 2) throw new Error('/stereo needs two images: the left view, then the right view');
+    const map = await sdk.estimateDisparity({
+      modelId,
+      left: readBytes(images[0].path),
+      right: readBytes(images[1].path),
+    });
+    const values = map?.disparity;
+    const n = values?.length || 0;
+    if (!n) throw new Error('Stereo depth produced no disparity map');
+    let min = Infinity;
+    let max = -Infinity;
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v < min) min = v;
+      if (v > max) max = v;
+      sum += v;
+    }
+    const centre = values[((map.height >> 1) * map.width) + (map.width >> 1)] || 0;
+    const saved = saveMedia(
+      'bin',
+      'application/octet-stream',
+      Buffer.from(values.buffer, values.byteOffset, values.byteLength),
+      `Disparity map ${map.width}×${map.height}. Centre ${Number(centre).toFixed(2)} px, min ${min.toFixed(2)}, max ${max.toFixed(2)}, mean ${(sum / n).toFixed(2)}. Depth is focalPx * baseline / disparity.`,
+    );
+    saved.model = model;
+    return saved;
+  }
+
+  throw new Error(`QVAC task "${task}" is not available`);
+}
+
+// Non-chat QVAC capabilities. Throws on a bad request or an engine failure
+// so the job API can show the reason. Returns null only when QVAC is disabled.
+async function runTask(spec, opts = {}) {
+  if (!ENABLED) return null;
+  if (circuitOpen()) throw new Error('QVAC is temporarily unavailable');
+  const task = spec?.task;
+  if (!task || !Object.prototype.hasOwnProperty.call(TASK_MODELS, task)) {
+    throw new Error(`Unknown QVAC task "${task}"`);
+  }
+  const model = spec?.model || TASK_MODELS[task];
+  if (!model) {
+    throw new Error('Stereo depth has no bundled model. Set model to a bridgedepth-vits-f32.gguf path.');
+  }
+  const timeLimit = Math.max(opts.timeLimit || 0, LONG_TASKS.has(task) ? 600_000 : 180_000);
+  const loadOpts = {};
+  if (TASK_TYPES[task]) loadOpts.type = TASK_TYPES[task];
+  if (task === 'tts' && spec.language) loadOpts.modelConfig = { language: spec.language };
+  if (task === 'transcribe' && /parakeet/i.test(String(model))) loadOpts.type = 'parakeet-transcription';
+
+  return enqueue(async () => {
+    try {
+      const modelId = await Promise.race([
+        getModelId(model, loadOpts),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('QVAC model load timeout')), timeLimit)),
+      ]);
+      const sdk = await getSdk();
+      const out = await dispatchTask(sdk, modelId, spec, model);
+      _failures = 0;
+      _backendFault = null;
+      return out;
+    } catch (err) {
+      noteBackendError(err);
+      _failures++;
+      if (_failures >= CIRCUIT_OPEN_AFTER) {
+        _circuitOpenAt = Date.now();
+        console.warn(`[qvac] Circuit open after ${_failures} failures — retry in 5 min`);
+      } else {
+        console.error(`[qvac] ${task} failed:`, err.message);
+      }
+      throw err;
+    }
+  });
+}
+
 module.exports = {
   chat,
   supportsNoThink,
   stripThinking,
+  historyEntry,
   complete,
   embed,
   decide,
+  runTask,
+  TASK_MODELS,
   backendFault,
   listModels,
   isInstalled,
