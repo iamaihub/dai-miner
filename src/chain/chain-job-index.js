@@ -3,9 +3,10 @@
  *
  * Public-compute jobs store their prompt/reply as sealed envelopes (promptCipher /
  * profile.replyCipher) instead of cleartext, so the chain holds no readable content.
- * The requester's own node can pass `decryptKey` (its X25519 private scalar) to the
- * extractors below to decrypt its own history for local search/context; everyone else
- * only ever sees ciphertext + public metadata.
+ * The requester's own node can pass `decryptKey` (its X25519 private scalar, or
+ * `{ privateKeyB64, mlkemSeedB64 }` so a v2 envelope opens too) to the extractors
+ * below to decrypt its own history for local search/context; everyone else only
+ * ever sees ciphertext + public metadata.
  */
 
 import { open as openSealed, isEnvelope } from '../security/chat-crypto.js';

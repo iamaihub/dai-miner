@@ -44,7 +44,7 @@ export function computeTxFieldsHash(tx) {
 }
 
 export class Wallet {
-  constructor({ address, privateKey, publicKey, createdAt = Date.now(), signingPublicKey, signingPrivateKey, encryptionPublicKey, balance = 0, nonce = 0, assets = null }) {
+  constructor({ address, privateKey, publicKey, createdAt = Date.now(), signingPublicKey, signingPrivateKey, encryptionPublicKey, mlkemPublicKey, balance = 0, nonce = 0, assets = null }) {
     this.address = address;
     this.privateKey = privateKey;
     this.publicKey = publicKey;
@@ -57,6 +57,9 @@ export class Wallet {
     // protected as the signing key. For externally-registered wallets we only hold
     // this public key (the owner registered it).
     this.encryptionPublicKey = encryptionPublicKey || null;
+    // Raw 1184-byte ML-KEM-768 encapsulation key (base64). Published beside the
+    // X25519 key. Present → miners seal chat as v2. Absent → they stay on v1.
+    this.mlkemPublicKey = mlkemPublicKey || null;
     this.balance = (typeof balance === 'number') ? balance : 0;
     // Transaction nonce — incremented each time a tx from this address is mined.
     // Prevents replay attacks: a valid tx must have nonce === account.nonce + 1.
@@ -130,6 +133,7 @@ export class Wallet {
       signingPublicKey: this.signingPublicKey,
       signingPrivateKey: this.signingPrivateKey,
       encryptionPublicKey: this.encryptionPublicKey,
+      mlkemPublicKey: this.mlkemPublicKey,
       balance: this.balance,
       nonce: this.nonce,
       // Omitted entirely when empty so legacy DAI-only wallet files are unchanged.
@@ -152,15 +156,24 @@ export class Wallet {
   }
 
   /**
-   * Ensure this wallet's X25519 encryption public key is set. Derived deterministically
-   * from the signing private key, so it's reproducible and needs no separate storage.
-   * No-op for externally-registered wallets that already carry a registered public key.
+   * Ensure this wallet's chat public keys are set. Both are derived from the signing
+   * private key, so neither needs its own stored secret. An X25519 key that was
+   * registered from outside is left as-is; the ML-KEM key is attached only when it
+   * belongs to that same secret. A watch-only wallet is a no-op.
    */
   ensureEncryptionKeys() {
-    if (this.encryptionPublicKey) return;
-    if (!this.signingPrivateKey) return; // watch-only / externally-registered wallet
+    if (!this.signingPrivateKey) return;
+    if (this.encryptionPublicKey && this.mlkemPublicKey) return;
     this.ensureSigningKeys();
-    this.encryptionPublicKey = deriveEncryptionKeypair(this.signingPrivateKey).publicKeyB64;
+    const kp = deriveEncryptionKeypair(this.signingPrivateKey);
+    if (!this.encryptionPublicKey) {
+      this.encryptionPublicKey = kp.publicKeyB64;
+      this.mlkemPublicKey = kp.mlkemPublicKeyB64;
+      return;
+    }
+    if (!this.mlkemPublicKey && this.encryptionPublicKey === kp.publicKeyB64) {
+      this.mlkemPublicKey = kp.mlkemPublicKeyB64;
+    }
   }
 
   /**
@@ -171,6 +184,16 @@ export class Wallet {
   getEncryptionPrivateKey() {
     if (!this.signingPrivateKey) return null;
     return deriveEncryptionKeypair(this.signingPrivateKey).privateKeyB64;
+  }
+
+  /**
+   * Both private halves for open(). v1 uses privateKeyB64; v2 also uses the
+   * 64-byte ML-KEM seed. Null when this node does not hold the signing key.
+   */
+  getChatDecryptKey() {
+    if (!this.signingPrivateKey) return null;
+    const kp = deriveEncryptionKeypair(this.signingPrivateKey);
+    return { privateKeyB64: kp.privateKeyB64, mlkemSeedB64: kp.mlkemSeedB64 };
   }
 
   /**
@@ -355,11 +378,14 @@ export class WalletManager {
       w.ensureSigningKeys();
       this.saveWallet(w);
     }
-    // Migrate wallets created before the X25519 encryption subkey existed. Derives from
-    // the signing private key we already hold — safe no-op for externally-registered keys.
-    if (!w.encryptionPublicKey && w.signingPrivateKey) {
+    // Migrate wallets created before the X25519 key, or before the ML-KEM-768 key.
+    // Derives from the signing private key we already hold. An externally-registered
+    // X25519 key is not replaced, and gets an ML-KEM key only when it matches.
+    if (w.signingPrivateKey && (!w.encryptionPublicKey || !w.mlkemPublicKey)) {
+      const prevEnc = w.encryptionPublicKey;
+      const prevMl = w.mlkemPublicKey;
       w.ensureEncryptionKeys();
-      this.saveWallet(w);
+      if (w.encryptionPublicKey !== prevEnc || w.mlkemPublicKey !== prevMl) this.saveWallet(w);
     }
     return this.ensureCanonicalAddress(w);
   }

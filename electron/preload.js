@@ -52,12 +52,12 @@ contextBridge.exposeInMainWorld('daiMinerAPI', {
     restart: () => ipcRenderer.invoke('app:restart'),
   },
 
-  // Public-job chat encryption (portable X25519+HKDF+AES-GCM; see CHAT-CRYPTO.md).
+  // Public-job chat encryption (v1 X25519, v2 X25519+ML-KEM-768; see CHAT-CRYPTO.md).
   // For sealing prompts / opening replies when talking to a remote node; the local
   // node already decrypts the owner's own history server-side.
   crypto: {
-    seal: (recipientPubB64, plaintext) => ipcRenderer.invoke('crypto:seal', recipientPubB64, plaintext),
-    open: (envelope, privateKeyB64) => ipcRenderer.invoke('crypto:open', envelope, privateKeyB64),
+    seal: (recipientPubB64, plaintext, mlkemPubB64) => ipcRenderer.invoke('crypto:seal', recipientPubB64, plaintext, mlkemPubB64 || null),
+    open: (envelope, privateKeyB64, mlkemSeedB64) => ipcRenderer.invoke('crypto:open', envelope, privateKeyB64, mlkemSeedB64 || null),
     deriveKeypair: (secret) => ipcRenderer.invoke('crypto:derive-keypair', secret),
   },
 

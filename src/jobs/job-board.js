@@ -290,6 +290,7 @@ export class JobBoard {
         // So the proposer can write job-submitted + the sealed reply onto the
         // chain. Workers already see this prompt via /jobboard/open.
         encPub: e.job.payload?.requesterEncryptionPublicKey || null,
+        mlkemPub: e.job.payload?.requesterMlkemPublicKey || null,
         prompt: e.job.payload?.prompt || e.job.payload?.message || e.job.payload?.question || null,
         model: e.job.model || null,
         skillId: e.job.skillId || e.result?.skillId || null,

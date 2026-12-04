@@ -1829,7 +1829,7 @@ export class DAIMinerNode {
         req.on('data', c => body += c);
         req.on('end', () => {
           try {
-            const { address, signingPublicKey, encryptionPublicKey, proof, rotationProof } = JSON.parse(body);
+            const { address, signingPublicKey, encryptionPublicKey, mlkemPublicKey, proof, rotationProof } = JSON.parse(body);
             if (!address || !signingPublicKey || !proof) {
               res.statusCode = 400;
               return res.end(JSON.stringify({ error: 'address, signingPublicKey, and proof required' }));
@@ -1864,8 +1864,18 @@ export class DAIMinerNode {
                 Buffer.from(encryptionPublicKey, 'base64').length === 32) {
               wallet.encryptionPublicKey = encryptionPublicKey;
             }
+            // Optional ML-KEM-768 encapsulation key (raw 1184 bytes). With it,
+            // miners seal this wallet's public chat as v2. Without it, v1.
+            if (mlkemPublicKey && /^[A-Za-z0-9+/=]+$/.test(mlkemPublicKey) &&
+                Buffer.from(mlkemPublicKey, 'base64').length === 1184) {
+              wallet.mlkemPublicKey = mlkemPublicKey;
+            }
             this.walletManager.saveWallet(wallet);
-            return res.end(JSON.stringify({ ok: true, encryptionPublicKey: wallet.encryptionPublicKey || null }));
+            return res.end(JSON.stringify({
+              ok: true,
+              encryptionPublicKey: wallet.encryptionPublicKey || null,
+              mlkemPublicKey: wallet.mlkemPublicKey || null,
+            }));
           } catch (e) {
             res.statusCode = 400;
             res.end(JSON.stringify({ error: e.message }));
@@ -2335,7 +2345,7 @@ export class DAIMinerNode {
             // Commit job submission to chain so all nodes have the full job history.
             // Public jobs seal the prompt to the requester's key so the chain holds no
             // cleartext; local/private jobs keep a cleartext preview for search.
-            const { encrypt: encJob, encPub: jobEncPub } = this._chatVisibility(job);
+            const { encrypt: encJob, encPub: jobEncPub, mlkemPub: jobMlkem } = this._chatVisibility(job);
             const jobPrompt = job.payload?.prompt || job.payload?.message || job.payload?.question || '';
             const jobSubmittedTransition = {
               type: 'job-submitted',
@@ -2346,7 +2356,7 @@ export class DAIMinerNode {
               requesterAddress: job.requesterAddress || null,
               maxBudget: job.maxBudget || 0,
               promptPreview: encJob ? null : promptPreviewFromJob(job),
-              promptCipher:  encJob && jobPrompt ? sealChat(jobEncPub, String(jobPrompt)) : null,
+              promptCipher:  encJob && jobPrompt ? sealChat(jobEncPub, String(jobPrompt), jobMlkem) : null,
               encrypted:     encJob,
               model: job.model || null,
               dataset: job.dataset || job.datasetId || null,
@@ -8525,7 +8535,7 @@ export class DAIMinerNode {
    * /api/wallet/jobs read after the board forgets the job.
    */
   _queueBoardJobRecord(row) {
-    const { jobId, worker, result, jobType, requesterAddress, maxBudget, encPub, prompt, model, skillId, dataset } = row || {};
+    const { jobId, worker, result, jobType, requesterAddress, maxBudget, encPub, mlkemPub, prompt, model, skillId, dataset } = row || {};
     if (!jobId || this.minedRequestIds.has(jobId)) return;
     if (!this._gossipedJobTransitions.has(`${jobId}:job-submitted`)) {
       const text = prompt ? String(prompt) : '';
@@ -8538,7 +8548,7 @@ export class DAIMinerNode {
         requesterAddress: requesterAddress || null,
         maxBudget: maxBudget || 0,
         promptPreview: encrypted ? null : (text.slice(0, PROMPT_PREVIEW_MAX) || null),
-        promptCipher: encrypted && text ? sealChat(encPub, text) : null,
+        promptCipher: encrypted && text ? sealChat(encPub, text, mlkemPub) : null,
         encrypted,
         model: model || result?.modelUsed || result?.profile?.model || null,
         dataset: dataset || null,
@@ -8907,9 +8917,9 @@ export class DAIMinerNode {
         if (boardTask?.reply) {
           const shown = presentChatReply(prompt, boardTask.reply);
           const usedModel = boardTask.model || model;
-          const { encrypt: encReply, encPub: replyEncPub } = this._chatVisibility(job);
+          const { encrypt: encReply, encPub: replyEncPub, mlkemPub: replyMlkem } = this._chatVisibility(job);
           const profile = encReply
-            ? { computeOutput: null, replyCipher: sealChat(replyEncPub, shown), encrypted: true, model: usedModel, task: boardTask.task }
+            ? { computeOutput: null, replyCipher: sealChat(replyEncPub, shown, replyMlkem), encrypted: true, model: usedModel, task: boardTask.task }
             : { computeOutput: shown, model: usedModel, task: boardTask.task };
           return {
             type: 'compute',
@@ -8936,9 +8946,9 @@ export class DAIMinerNode {
         if (!dataset && job.route !== false && job.payload?.route !== false && !hasImages) {
           const routed = await this._routeComputePrompt(prompt, model, { maxBudget: job.maxBudget, gasPrice });
           if (routed) {
-            const { encrypt: encR, encPub: encPubR } = this._chatVisibility(job);
+            const { encrypt: encR, encPub: encPubR, mlkemPub: mlkemR } = this._chatVisibility(job);
             const profileR = encR
-              ? { computeOutput: null, replyCipher: sealChat(encPubR, routed.reply), encrypted: true, model, skillId: routed.skillId }
+              ? { computeOutput: null, replyCipher: sealChat(encPubR, routed.reply, mlkemR), encrypted: true, model, skillId: routed.skillId }
               : { computeOutput: routed.reply, model, skillId: routed.skillId };
             return {
               type: 'compute',
@@ -9011,9 +9021,9 @@ export class DAIMinerNode {
         if (usage == null || usage.text == null) throw new Error(`Model "${model}" produced no output on this miner`);
         const shown = presentChatReply(prompt, usage.text);
 
-        const { encrypt: encReply, encPub: replyEncPub } = this._chatVisibility(job);
+        const { encrypt: encReply, encPub: replyEncPub, mlkemPub: replyMlkem } = this._chatVisibility(job);
         const profile = encReply
-          ? { computeOutput: null, replyCipher: sealChat(replyEncPub, shown), encrypted: true, model, dataset: datasetUsed }
+          ? { computeOutput: null, replyCipher: sealChat(replyEncPub, shown, replyMlkem), encrypted: true, model, dataset: datasetUsed }
           : { computeOutput: shown, model, dataset: datasetUsed };
 
         return {
@@ -9368,10 +9378,10 @@ export class DAIMinerNode {
 
         // Public jobs seal the reply to the requester's key; the chain stores only
         // ciphertext. Local jobs keep cleartext computeOutput so search works.
-        const { encrypt: encReply, encPub: replyEncPub } = this._chatVisibility(job);
+        const { encrypt: encReply, encPub: replyEncPub, mlkemPub: replyMlkem } = this._chatVisibility(job);
         const baseProfile = routedSkillId ? { model, skillId: routedSkillId } : { model, dataset: datasetUsed };
         const profile = encReply
-          ? { computeOutput: null, replyCipher: sealChat(replyEncPub, reply), encrypted: true, ...baseProfile }
+          ? { computeOutput: null, replyCipher: sealChat(replyEncPub, reply, replyMlkem), encrypted: true, ...baseProfile }
           : { computeOutput: reply, ...baseProfile };
 
         const result = new ScanResult({
@@ -9580,24 +9590,33 @@ export class DAIMinerNode {
    *   public         → sealed to the requester's X25519 key (raced by miners the
    *                    requester doesn't control; only the requester can decrypt)
    * A job is cleartext only when explicitly marked local/private; anything dispatched
-   * for paid/network compute defaults to public. Returns { encrypt, encPub }.
+   * for paid/network compute defaults to public. Returns { encrypt, encPub, mlkemPub }.
+   * mlkemPub is set only alongside encPub. Seal then writes v2; otherwise v1.
    */
   _chatVisibility(job) {
     const explicit = job?.visibility || job?.payload?.visibility;
-    if (explicit === 'local' || explicit === 'private') return { encrypt: false, encPub: null };
+    if (explicit === 'local' || explicit === 'private') return { encrypt: false, encPub: null, mlkemPub: null };
     // Public: prefer the requester's registered key (authoritative), else the one the
     // client supplied in the payload (they seal to themselves, so a bad key only hurts them).
     let encPub = null;
-    if (job?.requesterAddress) encPub = this.walletManager.loadWallet(job.requesterAddress)?.encryptionPublicKey || null;
+    let mlkemPub = null;
+    if (job?.requesterAddress) {
+      const w = this.walletManager.loadWallet(job.requesterAddress);
+      encPub = w?.encryptionPublicKey || null;
+      mlkemPub = w?.mlkemPublicKey || null;
+    }
     encPub = encPub || job?.payload?.requesterEncryptionPublicKey || null;
-    return { encrypt: !!encPub, encPub };
+    mlkemPub = mlkemPub || job?.payload?.requesterMlkemPublicKey || null;
+    if (!encPub) mlkemPub = null;
+    return { encrypt: !!encPub, encPub, mlkemPub };
   }
 
-  /** The requester's X25519 private scalar, if this node holds their signing key (so it
-   *  can decrypt their own encrypted history for local search/context). Else null. */
+  /** The requester's chat private key, if this node holds their signing key (so it
+   *  can decrypt their own encrypted history for local search/context). Else null.
+   *  Shape is { privateKeyB64, mlkemSeedB64 }; open() accepts that for v1 and v2. */
   _encKeyFor(address) {
     if (!address) return null;
-    try { return this.walletManager.loadWallet(address)?.getEncryptionPrivateKey?.() || null; }
+    try { return this.walletManager.loadWallet(address)?.getChatDecryptKey?.() || null; }
     catch { return null; }
   }
 

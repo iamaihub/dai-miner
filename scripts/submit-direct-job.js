@@ -59,7 +59,8 @@ if (!wallet?.signingPrivateKey) {
 // 1b. Derive this wallet's X25519 encryption keypair.
 wallet.ensureEncryptionKeys();
 const encPub  = wallet.encryptionPublicKey;
-const encPriv = wallet.getEncryptionPrivateKey();
+const mlkemPub = wallet.mlkemPublicKey;
+const encPriv = wallet.getChatDecryptKey();
 
 const base = MINER.replace(/\/$/, '');
 
@@ -86,7 +87,7 @@ const job = {
   model: 'qwen3-0.6b',
   payload: {
     prompt: PROMPT,
-    ...(PLAIN ? {} : { requesterEncryptionPublicKey: encPub }),
+    ...(PLAIN ? {} : { requesterEncryptionPublicKey: encPub, ...(mlkemPub ? { requesterMlkemPublicKey: mlkemPub } : {}) }),
   },
   requesterAddress: wallet.address,
   maxBudget: amount,
@@ -105,9 +106,9 @@ console.log(`Payment proof : ${ok ? 'verifies ✓' : 'FAILED ✗'}`);
 if (!ok) process.exit(1);
 
 if (!PLAIN) {
-  const demo = seal(encPub, PROMPT);
+  const demo = seal(encPub, PROMPT, mlkemPub);
   console.log(`\nSealed form (what lands on-chain), e.g. for the prompt:`);
-  console.log(`  ${JSON.stringify({ v: demo.v, alg: demo.alg, epk: demo.epk.slice(0, 16) + '…', iv: demo.iv, ct: demo.ct.slice(0, 24) + '…' })}`);
+  console.log(`  ${JSON.stringify({ v: demo.v, alg: demo.alg, epk: demo.epk.slice(0, 16) + '…', ...(demo.kem ? { kem: demo.kem.slice(0, 16) + '…' } : {}), iv: demo.iv, ct: demo.ct.slice(0, 24) + '…' })}`);
   console.log(`  local unseal check → "${open(demo, encPriv)}"`);
 }
 

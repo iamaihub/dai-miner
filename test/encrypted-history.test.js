@@ -55,6 +55,27 @@ describe('encrypted public-job history', () => {
     expect(publicIndex).toHaveLength(0); // public node cannot index sealed content
   });
 
+  it('a v2 envelope opens only when the decrypt key includes the ML-KEM seed', () => {
+    const chain = [{
+      height: 6, timestamp: 2000,
+      stateTransitions: [{
+        type: 'job-submitted', jobId: 'j2', jobType: 'compute', requesterAddress: REQ,
+        promptPreview: null,
+        promptCipher: seal(kp.publicKeyB64, 'hybrid question', kp.mlkemPublicKeyB64),
+        encrypted: true, timestamp: 2000,
+      }],
+      scanResults: [{
+        requestId: 'j2', verdict: 'COMPUTE_RESULT',
+        profile: { computeOutput: null, encrypted: true, replyCipher: seal(kp.publicKeyB64, 'hybrid answer', kp.mlkemPublicKeyB64) },
+      }],
+    }];
+    const key = { privateKeyB64: kp.privateKeyB64, mlkemSeedB64: kp.mlkemSeedB64 };
+    const ctx = buildWalletJobContext(chain, REQ, { decryptKey: key, chatTurnLimit: 8 });
+    expect(ctx.chatTurns.map(t => t.content)).toEqual(['hybrid question', 'hybrid answer']);
+    const scalarOnly = buildWalletJobContext(chain, REQ, { decryptKey: kp.privateKeyB64 });
+    expect(scalarOnly.chatTurns).toHaveLength(0);
+  });
+
   it('a different wallet key cannot decrypt', () => {
     const other = deriveEncryptionKeypair('someone-else');
     const ctx = buildWalletJobContext(encryptedChain(), REQ, { decryptKey: other.privateKeyB64 });

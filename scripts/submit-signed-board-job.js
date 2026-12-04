@@ -52,7 +52,8 @@ if (!wallet?.signingPrivateKey) {
 //     private scalar → we decrypt the sealed reply). Deterministic from the wallet.
 wallet.ensureEncryptionKeys();
 const encPub  = wallet.encryptionPublicKey;
-const encPriv = wallet.getEncryptionPrivateKey();
+const mlkemPub = wallet.mlkemPublicKey;
+const encPriv = wallet.getChatDecryptKey();
 
 // 2. Build the job + its signed payment proof.
 const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -70,7 +71,7 @@ const job = {
     prompt: PROMPT,
     // Enabling encryption: the miner seals the reply (and on-chain prompt) to this key.
     // Omit (or --plain) to get a cleartext reply.
-    ...(PLAIN ? {} : { requesterEncryptionPublicKey: encPub }),
+    ...(PLAIN ? {} : { requesterEncryptionPublicKey: encPub, ...(mlkemPub ? { requesterMlkemPublicKey: mlkemPub } : {}) }),
   },
   requesterAddress: wallet.address,
   maxBudget: amount,               // must equal the signed `amount`
@@ -93,9 +94,9 @@ if (!ok) process.exit(1);
 //     the envelope the chain will store for the prompt (and the reply comes back the
 //     same shape). Proves "encrypt before send" is real and reversible with our key.
 if (!PLAIN) {
-  const demo = seal(encPub, PROMPT);
+  const demo = seal(encPub, PROMPT, mlkemPub);
   console.log(`\nSealed form (what lands on-chain), e.g. for the prompt:`);
-  console.log(`  ${JSON.stringify({ v: demo.v, alg: demo.alg, epk: demo.epk.slice(0, 16) + '…', iv: demo.iv, ct: demo.ct.slice(0, 24) + '…' })}`);
+  console.log(`  ${JSON.stringify({ v: demo.v, alg: demo.alg, epk: demo.epk.slice(0, 16) + '…', ...(demo.kem ? { kem: demo.kem.slice(0, 16) + '…' } : {}), iv: demo.iv, ct: demo.ct.slice(0, 24) + '…' })}`);
   console.log(`  local unseal check → "${open(demo, encPriv)}"`);
 }
 

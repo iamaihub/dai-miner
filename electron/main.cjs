@@ -396,8 +396,8 @@ ipcMain.handle('generate-qr', async (_event, text, size = 220) => {
 async function _chatCrypto() {
   return import(pathToFileURL(path.join(__dirname, '../src/security/chat-crypto.js')).href);
 }
-ipcMain.handle('crypto:seal', async (_e, recipientPubB64, plaintext) => (await _chatCrypto()).seal(recipientPubB64, plaintext));
-ipcMain.handle('crypto:open', async (_e, envelope, privateKeyB64) => (await _chatCrypto()).open(envelope, privateKeyB64));
+ipcMain.handle('crypto:seal', async (_e, recipientPubB64, plaintext, mlkemPubB64) => (await _chatCrypto()).seal(recipientPubB64, plaintext, mlkemPubB64 || null));
+ipcMain.handle('crypto:open', async (_e, envelope, privateKeyB64, mlkemSeedB64) => (await _chatCrypto()).open(envelope, privateKeyB64, mlkemSeedB64 || null));
 ipcMain.handle('crypto:derive-keypair', async (_e, secret) => (await _chatCrypto()).deriveEncryptionKeypair(secret));
 // ── Private key reveal ────────────────────────────────────────────────────────
 // Local IPC only, never over the node's HTTP API — a key must not be reachable
