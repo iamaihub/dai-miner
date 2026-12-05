@@ -162,7 +162,7 @@ export function buildPage(c, l) {
     <span class="foot-links">
       <a href="../../index.html">iamai.kg</a>
       <a href="../../explorer/">${esc(l.navExplorer)}</a>
-      <a href="https://t.me/iamaihub" target="_blank" rel="noopener">Telegram</a>
+      <a href="https://x.com/i/chat/group_join/g2128361373520601511/6quAi6dgWw" target="_blank" rel="noopener">Telegram</a>
     </span>
   </div>
 </footer>

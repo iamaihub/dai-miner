@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DAI • White-Label Sovereign Stablecoins, Backed by AI Compute</title>
-  <meta name="description" content="DAI is a framework for white-label sovereign stablecoins whose utility is trade of AI compute. A perpetual market of compute providers — every currency pair, like Forex — with compute offers priced in national currencies.">
+  <title data-i18n="fw.meta.title">DAI • A compute market for every country</title>
+  <meta name="description" content="A national stablecoin is already on the DAI network for every country. Governments and family offices partner with DAI to open a local AI compute market in that currency.">
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Iceland&family=Noto+Sans:wght@400;600&family=Noto+Sans+SC:wght@400;600&family=Noto+Sans+HK:wght@400;600&family=Noto+Sans+Arabic:wght@400;600&family=Noto+Sans+Bengali:wght@400;600&family=Noto+Sans+Ethiopic:wght@400;600&family=Noto+Serif+Tibetan:wght@400;600&family=Noto+Sans+Thai:wght@400;600&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="dai-miner-on-light.svg">
@@ -134,6 +134,38 @@
     .flag { font-size: 26px; vertical-align: -3px; }
     .mono { font-variant-numeric: tabular-nums; }
 
+    #countries, #partner, #pairs, #offers { scroll-margin-top: 96px; }
+    .country-search {
+      width: min(640px, 100%);
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 12px 16px;
+      font: inherit;
+      font-size: 20px;
+      color: var(--ink);
+    }
+    .country-search:focus { outline: 2px solid rgba(22,163,74,0.45); }
+    .country-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    @media (min-width: 700px) { .country-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (min-width: 1024px) { .country-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    @media (min-width: 1280px) { .country-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+    .country-cell {
+      border: 1px solid var(--line);
+      background: rgba(255,255,255,0.8);
+      border-radius: 6px;
+      padding: 10px 12px;
+      min-height: 72px;
+      color: inherit;
+      text-decoration: none;
+      display: block;
+    }
+    a.country-cell:hover { border-color: rgba(22,163,74,0.55); }
+    .country-cell .name { font-size: 16px; line-height: 1.2; }
+    .country-cell .flag { font-size: 18px; vertical-align: -1px; }
+    .country-cell .coin { color: #16a34a; font-size: 15px; margin-top: 4px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
     .ticker-wrap { overflow: hidden; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: rgba(255,255,255,0.75); }
     .ticker { display: inline-flex; white-space: nowrap; animation: ticker-scroll 45s linear infinite; }
     .ticker:hover { animation-play-state: paused; }
@@ -175,19 +207,21 @@
   <!-- Hero -->
   <div class="relative min-h-[100dvh] flex items-center justify-center pt-16 sm:pt-20 hero-bg">
     <div class="relative z-10 max-w-6xl px-6 text-center">
+      <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.hero.eyebrow">Governments and family offices</div>
       <h1 class="font-display text-[44px] sm:text-[70px] md:text-[110px] leading-[0.9]" data-i18n-html="fw.hero.title">
         Every country.<br>
         <span class="neon">One compute market.</span>
       </h1>
+      <p class="mt-8 max-w-3xl mx-auto text-[17px] sm:text-[20px] md:text-[23px] text-[#525252]" data-i18n="fw.hero.desc">A national stablecoin is already on the network for every country. Partner with DAI to open the compute market in that currency.</p>
 
       <div class="mt-10 flex flex-col sm:flex-row gap-4 justify-center">
-        <a href="#pairs"
+        <a href="https://x.com/i/chat/group_join/g2128361373520601511/6quAi6dgWw" target="_blank" rel="noopener"
            class="inline-flex items-center justify-center px-8 py-3 bg-[#16a34a] text-white text-[18px] sm:text-[24px] md:text-[28px] rounded-[4px] hover:bg-black transition" data-i18n="fw.hero.cta1">
-          See the pairs
+          Partner with DAI
         </a>
-        <a href="#offers"
+        <a href="#countries"
            class="inline-flex items-center justify-center px-8 py-3 border border-black/20 hover:bg-black/5 text-[18px] sm:text-[24px] md:text-[28px] rounded-[4px] transition" data-i18n="fw.hero.cta2">
-          Browse compute offers
+          See every country
         </a>
       </div>
     </div>
@@ -198,30 +232,69 @@
     <div class="ticker" id="ticker"><!-- filled by JS, duplicated for seamless loop --></div>
   </div>
 
-  <!-- How the framework works -->
+  <!-- Who -->
   <div class="section-full max-w-6xl mx-auto px-4 sm:px-8 py-16 md:py-32">
     <div class="text-center mb-16 md:mb-24 reveal">
-      <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.how.eyebrow">WHITE-LABEL SOVEREIGN STABLECOINS</div>
-      <h2 class="font-display text-[40px] sm:text-[56px] md:text-[80px] leading-none" data-i18n-html="fw.how.title">A stablecoin factory,<br>with utility built in.</h2>
+      <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.who.eyebrow">Who this is for</div>
+      <h2 class="font-display text-[40px] sm:text-[56px] md:text-[80px] leading-none" data-i18n-html="fw.who.title">Governments<br>and family offices.</h2>
     </div>
+    <div class="grid md:grid-cols-2 gap-8 md:gap-10">
+      <div class="glass card-hover p-8 md:p-10 rounded-[6px] reveal">
+        <svg class="ico mb-5" viewBox="0 0 24 24"><path d="M4 20h16M6 20V10M10 20V10M14 20V10M18 20V10M3 10h18L12 4z"/></svg>
+        <h3 class="text-[30px] md:text-[42px] tracking-tight mb-3" data-i18n="fw.who.gov.title">Governments</h3>
+        <p class="text-[#525252] text-[17px] md:text-[20px]" data-i18n="fw.who.gov.desc">The national stablecoin is already issued. A partnership opens a compute market that settles in that coin, on machines inside the country.</p>
+      </div>
+      <div class="glass card-hover p-8 md:p-10 rounded-[6px] reveal">
+        <svg class="ico mb-5" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20H4z"/><path d="M10 20v-6h4v6"/></svg>
+        <h3 class="text-[30px] md:text-[42px] tracking-tight mb-3" data-i18n="fw.who.fo.title">Family offices</h3>
+        <p class="text-[#525252] text-[17px] md:text-[20px]" data-i18n="fw.who.fo.desc">The same market, in the currency the office already holds. Compute is priced locally and clears against every other coin on the network.</p>
+      </div>
+    </div>
+  </div>
 
-    <div class="grid md:grid-cols-3 gap-8 md:gap-10">
-      <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
-        <div class="text-[#16a34a] text-[40px] md:text-[56px] font-display leading-none mb-3">01</div>
-        <h3 class="text-[26px] md:text-[36px] tracking-tight mb-2" data-i18n="fw.how.1.title">Mint locally</h3>
-        <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="fw.how.1.desc">A licensed issuer mints a coin pegged 1:1 to the national currency. Same chain, your flag.</p>
+  <!-- How a partnership uses the coins -->
+  <div class="section-full border-t border-black/10 section-alt">
+    <div class="w-full max-w-6xl mx-auto px-4 sm:px-8 py-16 md:py-32">
+      <div class="text-center mb-16 md:mb-24 reveal">
+        <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.how.eyebrow">Already on the network</div>
+        <h2 class="font-display text-[40px] sm:text-[56px] md:text-[80px] leading-none" data-i18n-html="fw.how.title">The coin is minted.<br>The market is the partnership.</h2>
       </div>
-      <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
-        <div class="text-[#16a34a] text-[40px] md:text-[56px] font-display leading-none mb-3">02</div>
-        <h3 class="text-[26px] md:text-[36px] tracking-tight mb-2" data-i18n="fw.how.2.title">Back it with compute</h3>
-        <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="fw.how.2.desc">The coin buys AI compute from local GPUs — clubs, labs, home rigs.</p>
-      </div>
-      <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
-        <div class="text-[#16a34a] text-[40px] md:text-[56px] font-display leading-none mb-3">03</div>
-        <h3 class="text-[26px] md:text-[36px] tracking-tight mb-2" data-i18n="fw.how.3.title">Trade every pair</h3>
-        <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="fw.how.3.desc">All coins list against each other in one perpetual market.</p>
+
+      <div class="grid md:grid-cols-3 gap-8 md:gap-10">
+        <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
+          <div class="text-[#16a34a] text-[40px] md:text-[56px] font-display leading-none mb-3">01</div>
+          <h3 class="text-[26px] md:text-[36px] tracking-tight mb-2" data-i18n="fw.how.1.title">One coin per currency</h3>
+          <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="fw.how.1.desc">161 stablecoins, pegged to national currencies, already cover every country on the network.</p>
+        </div>
+        <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
+          <div class="text-[#16a34a] text-[40px] md:text-[56px] font-display leading-none mb-3">02</div>
+          <h3 class="text-[26px] md:text-[36px] tracking-tight mb-2" data-i18n="fw.how.2.title">Open the local market</h3>
+          <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="fw.how.2.desc">Clubs, labs, universities, and home rigs sell AI compute priced in that coin.</p>
+        </div>
+        <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
+          <div class="text-[#16a34a] text-[40px] md:text-[56px] font-display leading-none mb-3">03</div>
+          <h3 class="text-[26px] md:text-[36px] tracking-tight mb-2" data-i18n="fw.how.3.title">Clear every pair</h3>
+          <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="fw.how.3.desc">Each coin trades against every other. Buying compute in one currency is a forex trade with no expiry.</p>
+        </div>
       </div>
     </div>
+  </div>
+
+  <!-- Every country -->
+  <div id="countries" class="max-w-7xl mx-auto px-4 sm:px-8 py-16 md:py-28">
+    <div class="text-center mb-10 md:mb-14 reveal">
+      <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.countries.eyebrow">Every country</div>
+      <h2 class="font-display text-[40px] sm:text-[56px] md:text-[80px] leading-none" data-i18n-html="fw.countries.title">{c} stablecoins.<br><span class="neon">Every country.</span></h2>
+      <p class="mt-8 max-w-3xl mx-auto text-[17px] sm:text-[20px] md:text-[23px] text-[#525252]" data-i18n="fw.countries.desc">Each row is a country already covered by a network stablecoin. Search by country or by coin.</p>
+    </div>
+    <div class="flex flex-col items-center gap-4 mb-8 reveal">
+      <label class="sr-only" for="country-search" data-i18n="fw.countries.search">Search countries or coins</label>
+      <input id="country-search" class="country-search" type="search" autocomplete="off" data-i18n-ph="fw.countries.search" placeholder="Search countries or coins">
+      <p id="countries-meta" class="text-[#525252] text-[16px]"></p>
+    </div>
+    <p id="countries-empty" hidden class="text-center text-[#525252] text-[18px] mb-6" data-i18n="fw.countries.empty">No country matches.</p>
+    <div id="countries-grid" class="country-grid"></div>
+    <p class="mt-8 text-center text-[#737373] text-[16px]" data-i18n="fw.countries.note">Includes every country and territory a network stablecoin already names. A shared coin, such as the euro, is listed on each of them.</p>
   </div>
 
   <!-- Pairs market -->
@@ -231,8 +304,8 @@
         <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.pairs.eyebrow">THE PERP MARKET</div>
         <h2 class="font-display text-[40px] sm:text-[56px] md:text-[80px] leading-none" data-i18n-html="fw.pairs.title">Compute pairs,<br>quoted like Forex.</h2>
         <p class="mt-8 max-w-3xl mx-auto text-[17px] sm:text-[20px] md:text-[23px] text-[#525252]" data-i18n="fw.pairs.desc">
-          αιBDT/KGST, αιBTN/αιETB, αιPKR/αιEGP — every pair, no expiry.
-          Buying compute in any currency is an FX trade.
+          A sample of the cross. All 161 stablecoins list against each other, with no expiry.
+          Buying compute in any of them is an FX trade.
         </p>
       </div>
 
@@ -246,10 +319,10 @@
   <!-- Compute offers / tenders -->
   <div id="offers" class="section-full max-w-6xl mx-auto px-4 sm:px-8 py-16 md:py-32">
     <div class="text-center mb-12 md:mb-20 reveal">
-      <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.offers.eyebrow">COMPUTE OFFERS</div>
-      <h2 class="font-display text-[40px] sm:text-[56px] md:text-[80px] leading-none" data-i18n="fw.offers.title">Tenders, minus the wait.</h2>
+      <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.offers.eyebrow">Pilot markets</div>
+      <h2 class="font-display text-[40px] sm:text-[56px] md:text-[80px] leading-none" data-i18n="fw.offers.title">Where a market page is already open.</h2>
       <p class="mt-8 max-w-3xl mx-auto text-[17px] sm:text-[20px] md:text-[23px] text-[#525252]" data-i18n="fw.offers.desc">
-        Compute offers priced in national currencies. Buy like a tender — executed in seconds.
+        These countries have a published power price and a market page. Every other country above settles in its own stablecoin the same way.
       </p>
     </div>
 
@@ -286,8 +359,8 @@
   <div class="section-full border-t border-black/10 section-alt">
     <div class="w-full max-w-6xl mx-auto px-4 sm:px-8 py-16 md:py-32">
       <div class="text-center mb-16 md:mb-24 reveal">
-        <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.talent.eyebrow">PEOPLE, NOT JUST MACHINES</div>
-        <h2 class="font-display text-[40px] sm:text-[56px] md:text-[80px] leading-none" data-i18n-html="fw.talent.title">Hire the talent<br>next to the compute.</h2>
+        <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.talent.eyebrow">The local supply</div>
+        <h2 class="font-display text-[40px] sm:text-[56px] md:text-[80px] leading-none" data-i18n-html="fw.talent.title">What the partnership<br>turns on.</h2>
       </div>
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-8 md:gap-10">
         <div class="glass card-hover p-6 md:p-8 rounded-[6px] reveal">
@@ -314,104 +387,14 @@
     </div>
   </div>
 
-  <!-- Live geographies -->
-  <div class="section-full max-w-6xl mx-auto px-4 sm:px-8 py-16 md:py-32">
-    <div class="text-center mb-16 md:mb-24 reveal">
-      <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-6" data-i18n="fw.geo.eyebrow">THE MARKETS BOARD</div>
-      <h2 class="font-display text-[40px] sm:text-[56px] md:text-[80px] leading-none" data-i18n-html="fw.geo.title">Compute coins.<br>One chain.</h2>
-      <div class="mt-10 space-y-2 text-[15px] sm:text-[17px] md:text-[19px] tracking-[0.08em] text-[#525252] font-display">
-        <div>USDT / KGST / aiETB · aiBDT · aiPKR</div>
-        <div>aiEGP / aiVES / aiIQD · aiBTN · aiPYG</div>
-      </div>
-      <p class="mt-6 max-w-3xl mx-auto text-[16px] sm:text-[18px] text-[#525252]" data-i18n="fw.geo.desc">Fourteen sovereign compute coins on one chain. Each one is issued locally, priced locally, and settles against every other.</p>
-    </div>
-    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-6 md:gap-8">
-      <a href="regions/kgs/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇰🇬</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">KGST</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.kgs">Rail. $0.03 hydro.</div>
-      </a>
-      <a href="regions/etb/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇪🇹</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιETB</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.etb">Ethiopia — cheapest kWh, 1M students</div>
-      </a>
-      <a href="regions/btn/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇧🇹</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιBTN</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.btn">Bhutan — carbon-free hydro</div>
-      </a>
-      <a href="regions/ves/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇻🇪</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιVES</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.ves">Venezuela — subsidised power</div>
-      </a>
-      <a href="regions/pyg/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇵🇾</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιPYG</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.pyg">Paraguay — Itaipú hydro surplus</div>
-      </a>
-      <a href="regions/bdt/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇧🇩</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιBDT</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.bdt">Bangladesh — 170M people, dense demand</div>
-      </a>
-      <a href="regions/pkr/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇵🇰</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιPKR</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.pkr">Pakistan — large youth developer base</div>
-      </a>
-      <a href="regions/egp/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇪🇬</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιEGP</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.egp">Egypt — regional compute hub</div>
-      </a>
-      <a href="regions/iqd/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇮🇶</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιIQD</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.iqd">Iraq — subsidised grid, rebuilding</div>
-      </a>
-      <a href="regions/aoa/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇦🇴</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιAOA</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.aoa">Angola — hydro build-out</div>
-      </a>
-      <a href="regions/cup/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇨🇺</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιCUP</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.cup">Cuba — closed FX, high compute demand</div>
-      </a>
-      <a href="regions/lyd/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇱🇾</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιLYD</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.lyd">Libya — lowest-cost energy</div>
-      </a>
-      <a href="regions/sdg/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇸🇩</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιSDG</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.sdg">Sudan — parallel-market economy</div>
-      </a>
-      <a href="regions/irr/" class="glass card-hover p-6 rounded-[6px] reveal text-center block">
-        <div class="flag mb-2">🇮🇷</div>
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none">αιIRR</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.irr">Iran — cheap power, sanctioned rails</div>
-      </a>
-      <div class="glass p-6 rounded-[6px] reveal text-center">
-        <div class="text-[30px] md:text-[38px] text-[#16a34a] leading-none mt-8">USDT</div>
-        <div class="text-[15px] text-[#525252] mt-2" data-i18n="fw.geo.card.usdt">On-ramp</div>
-      </div>
-    </div>
-    <p class="mt-10 text-center text-[#737373] text-[16px] reveal" data-i18n="fw.geo.note">Your currency next? The framework is white-label.</p>
-  </div>
-
   <!-- Final CTA -->
-  <div class="section-full max-w-5xl mx-auto px-4 sm:px-6 py-20 md:py-44 text-center hero-bg">
-    <h2 class="font-display text-[44px] sm:text-[68px] md:text-[104px] leading-[0.9] reveal" data-i18n-html="fw.cta.title">Launch your currency's<br><span class="neon">compute coin.</span></h2>
-    <p class="mt-8 max-w-2xl mx-auto text-[17px] sm:text-[21px] text-[#525252] reveal" data-i18n="fw.cta.desc">One issuer, one pilot batch, 12 weeks. The coin stays yours.</p>
+  <div id="partner" class="section-full max-w-5xl mx-auto px-4 sm:px-6 py-20 md:py-44 text-center hero-bg">
+    <h2 class="font-display text-[44px] sm:text-[68px] md:text-[104px] leading-[0.9] reveal" data-i18n-html="fw.cta.title">Partner with DAI<br><span class="neon">on the local compute market.</span></h2>
+    <p class="mt-8 max-w-2xl mx-auto text-[17px] sm:text-[21px] text-[#525252] reveal" data-i18n="fw.cta.desc">The stablecoin for your country is already on the network. The partnership opens the compute market in that currency.</p>
     <div class="mt-12 flex flex-col sm:flex-row gap-4 justify-center reveal">
-      <a href="docs/"
+      <a href="https://x.com/i/chat/group_join/g2128361373520601511/6quAi6dgWw" target="_blank" rel="noopener"
          class="inline-flex items-center justify-center px-10 py-4 bg-[#16a34a] text-white text-[20px] sm:text-[26px] md:text-[30px] rounded-[4px] hover:bg-black transition" data-i18n="fw.cta.button">
-        Read the docs
+        Start a partnership
       </a>
     </div>
   </div>
@@ -427,16 +410,17 @@
         <a href="blog/" class="hover:text-[#171717]" data-i18n="nav.blog">Blog</a>
         <a href="docs/" class="hover:text-[#171717]" data-i18n="idx.foot.docs">Docs</a>
         <a href="https://iamai.kg" class="hover:text-[#171717]" data-i18n="idx.foot.scanner">Scanner</a>
-        <a href="https://t.me/iamaihub" target="_blank" rel="noopener" class="hover:text-[#171717]">Telegram</a>
+        <a href="https://x.com/i/chat/group_join/g2128361373520601511/6quAi6dgWw" target="_blank" rel="noopener" class="hover:text-[#171717]">Telegram</a>
         <a href="https://x.com/iamaihub" target="_blank" rel="noopener" class="hover:text-[#171717]">X</a>
       </div>
     </div>
   </footer>
 
+  <script src="framework-countries.js"></script>
   <script>
-    // ── Sovereign coins: FX per USD + per-country compute economics ─────
-    // Figures mirror regions/src/data.mjs (electricity + hardware amortisation,
-    // 24-month payback margin). Indicative, not audited.
+    const DATA = window.DAI_FRAMEWORK;
+
+    // Pilot markets only. Power price is published for these fourteen.
     const COINS = [
       { code: 'KGST',  slug: 'kgs', flag: '🇰🇬', country: 'Kyrgyzstan', fx: 87,      power: 0.035 },
       { code: 'αιETB', slug: 'etb', flag: '🇪🇹', country: 'Ethiopia',   fx: 128,     power: 0.02  },
@@ -454,19 +438,18 @@
       { code: 'αιIRR', slug: 'irr', flag: '🇮🇷', country: 'Iran',       fx: 1000000, power: 0.01  },
     ];
 
-    // Provider pay price per M AI tokens, USD (same model as regions/src/data.mjs)
-    function payPerM(c) {
-      const tokM = 1500 * 3600 / 1e6;                     // 5.4 M tokens per node-hour
-      const netPerHour = 1600 / (24 * 18 * 0.35 * 30);    // hardware repaid in 24 months
-      const powerPerHour = 0.55 * c.power;                // host electricity
-      return (netPerHour + powerPerHour) / tokM;
-    }
+    // The board is a sample. Every stablecoin still crosses with every other.
+    const SAMPLE_ISO = ['USD','EUR','GBP','JPY','CNY','KGS','INR','BRL','ZAR','NGN','AED','AUD','CAD','KRW','MXN','THB'];
+    const SAMPLE = SAMPLE_ISO.map(iso => {
+      const c = DATA.coins.find(x => x.iso === iso && x.fx != null);
+      if (!c) throw new Error('sample coin missing: ' + iso);
+      return { code: c.display, flag: c.flag || '', fx: c.fx };
+    });
 
-    // ── Pairs board: every unique cross, quoted base/quote ──────────────
     const PAIRS = [];
-    for (let i = 0; i < COINS.length; i++)
-      for (let j = 0; j < COINS.length; j++)
-        if (i !== j) PAIRS.push({ base: COINS[i], quote: COINS[j] });
+    for (let i = 0; i < SAMPLE.length; i++)
+      for (let j = 0; j < SAMPLE.length; j++)
+        if (i !== j) PAIRS.push({ base: SAMPLE[i], quote: SAMPLE[j] });
     const UNIQUE_PAIRS = PAIRS.filter((p, k) =>
       k === PAIRS.findIndex(q => (q.base === p.base && q.quote === p.quote) || (q.base === p.quote && q.quote === p.base)));
 
@@ -478,9 +461,7 @@
       return v.toFixed(v >= 0.01 ? 4 : 5);
     }
 
-    // 14 coins cross to 91 unique pairs — far more than the board or ticker can
-    // show legibly. Every pair still trades on-chain; the board samples the first
-    // BOARD_LIMIT so the grid stays a few rows tall.
+    // Unique crosses among the sample. The board shows the first rows only.
     const BOARD_LIMIT = 20;
     const BOARD_PAIRS = UNIQUE_PAIRS.slice(0, BOARD_LIMIT);
 
@@ -520,6 +501,39 @@
       renderTicker();
     }
 
+    // ── Country directory ───────────────────────────────────────────────
+    function esc(s) {
+      return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    }
+    function t(key, fallback) {
+      return window.daiI18n ? window.daiI18n.t(key, fallback) : fallback;
+    }
+    function renderCountries(query) {
+      const coins = DATA.coins.length;
+      const title = document.querySelector('[data-i18n-html="fw.countries.title"]');
+      if (title) title.innerHTML = t('fw.countries.title', '{c} stablecoins.<br><span class="neon">Every country.</span>').replaceAll('{c}', String(coins));
+      const q = String(query || '').trim().toLowerCase();
+      const rows = DATA.countries.filter(c => {
+        if (!q) return true;
+        if (c.name.toLowerCase().includes(q)) return true;
+        return c.coins.some(k => k.display.toLowerCase().includes(q) || k.iso.toLowerCase().includes(q) || k.ticker.toLowerCase().includes(q));
+      });
+      const total = DATA.countries.length;
+      const meta = document.getElementById('countries-meta');
+      meta.textContent = q
+        ? t('fw.countries.metaFiltered', '{n} of {total} countries').replaceAll('{n}', String(rows.length)).replaceAll('{total}', String(total))
+        : t('fw.countries.meta', '{n} countries · {c} stablecoins').replaceAll('{n}', String(total)).replaceAll('{c}', String(coins));
+      document.getElementById('countries-empty').hidden = rows.length !== 0;
+      document.getElementById('countries-grid').innerHTML = rows.map(c => {
+        const label = c.coins.map(k => k.display).join(' · ');
+        const flag = c.flag ? `<span class="flag">${c.flag}</span> ` : '';
+        const inner = `<div class="name">${flag}${esc(c.name)}</div><div class="coin">${esc(label)}</div>`;
+        return c.slug
+          ? `<a class="country-cell" href="regions/${esc(c.slug)}/">${inner}</a>`
+          : `<div class="country-cell">${inner}</div>`;
+      }).join('');
+    }
+
     // ── Offers table ────────────────────────────────────────────────────
     function fmtLocal(v) {
       return v >= 100 ? Math.round(v).toLocaleString('en-US')
@@ -550,13 +564,20 @@
       els.forEach(el => io.observe(el));
     }
 
+    const countrySearch = document.getElementById('country-search');
+    countrySearch.addEventListener('input', () => renderCountries(countrySearch.value));
+
     window.addEventListener('load', () => {
+      renderCountries(countrySearch.value);
       renderPairs();
       renderTicker();
       renderOffers();
       initReveal();
       setInterval(tickPairs, 2500);
-      if (window.daiI18n) window.daiI18n.onChange(renderOffers);
+      if (window.daiI18n) window.daiI18n.onChange(() => {
+        renderCountries(countrySearch.value);
+        renderOffers();
+      });
     });
 
     // Mobile hamburger nav
