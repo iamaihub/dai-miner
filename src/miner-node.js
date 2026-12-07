@@ -17,7 +17,8 @@ import { DAIBlock } from './core/block.js';
 import { JobQueue } from './jobs/job-queue.js';
 import { computeBoardJobPaymentHash } from './jobs/board-payment.js';
 import { RACE_REPLICAS, CLAIM_LEASE_MS } from './jobs/job-board.js';
-import { prepareJob, isIdentitySkill } from './jobs/job-kind.js';
+import { prepareJob, isIdentitySkill, isIdentityScanJob, BadIdentityJob } from './jobs/job-kind.js';
+import { unpaidModelCallRefusal } from './jobs/model-call-gate.js';
 import { P2PGossip } from './network/p2p-gossip.js';
 import { DAISwarm } from './network/swarm.js';
 import { PairingRelay, PAIRING_LIMITS } from './network/pairing-relay.js';
@@ -72,7 +73,7 @@ import { SKILL_CONTEXT_MAX, SKILL_JOB_CONTEXT_MAX } from './skills/limits.js';
 import { feeForLive } from './jobs/gas-price.js';
 import { displayRates } from './rates/display-rates.js';
 import { loadAllSkills, writeSkillFile } from './skills/loader.js';
-import { estimateTokens, estimateChatTokens, outputTokenCap, settleFee, timeoutFee, gasPriceFor, splitContributions, GAS } from './jobs/gas-estimator.js';
+import { estimateTokens, estimateChatTokens, outputTokenCap, settleFee, timeoutFee, gasPriceFor, splitContributions, GAS, setLoadedContextTokens, readMaxOutputTokens, jobOutputLimit, contextTokensError } from './jobs/gas-estimator.js';
 import { ASSETS, STABLE_TICKERS, normalizeCurrency, isKnownAsset, decimalsOf, listAssets, fromRaw as assetFromRaw, formatAmount as assetFormatAmount } from './assets.js';
 import { feedbackStore } from './jobs/feedback-store.js';
 
@@ -345,10 +346,14 @@ const DEFAULT_ENABLED_SKILLS = new Set([
 ]);
 
 // Job types that require a paid, signature-verified fee before the node will
-// run them at all. A verdict is optional-fee and only runs for a poh_identity
-// scan of an address or web3 domain (see prepareJob). Skill work is compute;
-// 'skill' stays listed so an un-normalized gossip envelope cannot run free.
+// run them at all. An identity scan is compute with skillId dai_identity, so
+// it is in this set. Skill work is compute; 'skill' stays listed so an
+// un-normalized gossip envelope cannot run free.
 const FEE_REQUIRED_JOB_TYPES = new Set(['skill', 'compute']);
+
+// The fee quote uses the same context the loader will request. Phase 3
+// replaces this with the hardware row and calls setLoadedContextTokens again.
+setLoadedContextTokens(parseInt(process.env.QVAC_CTX_SIZE || '8192', 10));
 
 // A single fanned-out cascade task (one skill/MCP/LLM-generate step of someone
 // else's cascade), gossiped free — the requester already escrowed the whole
@@ -1721,7 +1726,12 @@ export class DAIMinerNode {
           } catch (e) {
             if (e instanceof EstimateError) {
               res.statusCode = e.status;
-              return res.end(JSON.stringify({ error: e.message, code: e.code, ...(e.param ? { param: e.param } : {}) }));
+              return res.end(JSON.stringify({
+                error: e.message,
+                code: e.code,
+                ...(e.param ? { param: e.param } : {}),
+                ...(e.contextTokens != null ? { contextTokens: e.contextTokens } : {}),
+              }));
             }
             console.warn('[estimate] failed:', e.message);
             res.statusCode = 500;
@@ -1733,6 +1743,8 @@ export class DAIMinerNode {
           const input = {};
           for (const k of ['prompt', 'type', 'model', 'currency', 'skillId', 'dataset', 'requesterAddress', 'address']) if (q.has(k)) input[k] = q.get(k);
           if (q.has('maxOutputTokens')) input.maxOutputTokens = Number(q.get('maxOutputTokens'));
+          if (q.has('max_tokens')) input.max_tokens = Number(q.get('max_tokens'));
+          if (q.has('contextTokens')) input.contextTokens = Number(q.get('contextTokens'));
           if (q.has('mcp')) input.mcp = q.getAll('mcp').flatMap(v => v.split(',')).filter(Boolean);
           if (q.get('route') === 'false') input.route = false;
           return answer(input);
@@ -2190,7 +2202,7 @@ export class DAIMinerNode {
               Wallet.verifySignature(relayPeer.signingPublicKey, JSON.stringify(relayPayload), rawJob._relayProof);
             const trustedRelay = rawJob._relayed === true && !!relayPeer && relayProofOk;
 
-            // Verdict only for a poh_identity scan (address or web3 domain).
+            // An identity scan is paid compute with skillId dai_identity.
             // A skill is a compute subprocess: type becomes compute, skillId stays.
             const drafted = {
               originCountry: rawJob.originCountry || rawJob.originRegion,
@@ -2199,15 +2211,42 @@ export class DAIMinerNode {
               id: jobId, // always wins over rawJob.id (same value when caller supplied one)
             };
             if (!drafted.payload && drafted.address) drafted.payload = { address: drafted.address };
-            const job = prepareJob(drafted);
+            let job;
+            try {
+              job = prepareJob(drafted);
+            } catch (e) {
+              if (e instanceof BadIdentityJob || e?.code === 'BAD_IDENTITY_JOB') {
+                res.statusCode = 400;
+                return res.end(JSON.stringify({ error: e.message, code: 'BAD_IDENTITY_JOB' }));
+              }
+              throw e;
+            }
+
+            // Reject a bad output cap or an oversized context before any debit.
+            // A 400 after escrow would take the fee and then drop the job.
+            const maxOutField = readMaxOutputTokens(job);
+            if (maxOutField && maxOutField.invalid) {
+              res.statusCode = 400;
+              return res.end(JSON.stringify({
+                error: `maxOutputTokens must be an integer 1..${GAS.OUTPUT_HARD_MAX}`,
+                code: 'invalid_field',
+                param: 'maxOutputTokens',
+              }));
+            }
+            const ctxErr = contextTokensError(job.contextTokens ?? job.payload?.contextTokens);
+            if (ctxErr) {
+              res.statusCode = ctxErr.status;
+              return res.end(JSON.stringify({ error: ctxErr.error, code: ctxErr.code, contextTokens: ctxErr.contextTokens }));
+            }
+
             const feeRequired = FEE_REQUIRED_JOB_TYPES.has(job.type) && !trustedRelay;
 
-            // Fee-required jobs (compute, including a skill subprocess) must have a
-            // non-zero budget. An identity scan is the only free job.
+            // Fee-required jobs (compute, including an identity scan and a skill
+            // subprocess) must have a non-zero budget and a signed payment.
             if (feeRequired && !(job.maxBudget > 0)) {
               res.statusCode = 402;
               return res.end(JSON.stringify({
-                error: `${job.type} jobs require a fee (maxBudget > 0) paid in DAI. An identity scan (poh_identity on an address or web3 domain) is the only free job.`,
+                error: `${job.type} jobs require a fee (maxBudget > 0) paid in DAI.`,
                 code: 'FEE_REQUIRED',
               }));
             }
@@ -2345,8 +2384,8 @@ export class DAIMinerNode {
             }
 
             // Chain detection is for identity scans only. A compute job may carry
-            // an address field without being a poh_identity scan.
-            if (job.type === 'verdict' && job.payload?.address) {
+            // an address field without being an identity scan.
+            if (isIdentityScanJob(job) && job.payload?.address) {
               const queryLooksLikeAddress = /^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44}|(bc1|[13])[a-zA-HJ-NP-Z0-9]{25,87}|(EQ|UQ)[A-Za-z0-9+/=_-]{46}|dai[0-9a-f]{40})$/i.test(job.payload.address.trim());
               const queryLooksLikeDomain = /^[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(job.payload.address.trim()) && !queryLooksLikeAddress;
 
@@ -3109,6 +3148,13 @@ export class DAIMinerNode {
         req.on('end', async () => {
           try {
             const payload = body ? JSON.parse(body) : {};
+            // These three routes run the model. The only unpaid model call is
+            // POST /chat/ask with private:true from localhost, so a direct hit
+            // here is 402 before QVAC is touched. Listing models stays free.
+            if (url.pathname === '/api/chat' || url.pathname === '/api/generate' || url.pathname === '/api/embeddings') {
+              const refusal = unpaidModelCallRefusal({ local: isTrulyLocalRequest(req), isPrivate: false });
+              return sendJson(refusal.status, { error: refusal.error, code: refusal.code });
+            }
             const qvac = await getQvacModels();
             if (!qvac || !qvac.ENABLED) return sendJson(503, { error: 'Inference backend (QVAC) is unavailable on this device' });
             // Materialize attachments first (images need a path; text is inlined).
@@ -3285,11 +3331,9 @@ export class DAIMinerNode {
       }
 
       // ── OpenAI-compatible API (/v1/models, /v1/chat/completions) ─────────────
-      // Public compute surface. Local/private calls run free on the operator's own
-      // node; REMOTE calls must carry a signed per-request bid (dai.paymentTx) and
-      // are billed in μDAI at the tokens consumed — no refund, the whole bid is the
-      // fee (overpaying buys queue priority, see the job-board fee race). The
-      // response carries an OpenAI-shaped `usage` block metered from the real run,
+      // Public compute surface. Every completion needs a signed bid (dai.paymentTx).
+      // Desktop private chat is POST /chat/ask with private:true, not this route.
+      // The response carries an OpenAI-shaped `usage` block metered from the real run,
       // plus X-DAI-Fee / X-DAI-Model headers.
       if (url.pathname === '/v1/models') {
         const sendJson = (code, obj) => { res.statusCode = code; res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(obj)); };
@@ -3341,16 +3385,6 @@ export class DAIMinerNode {
               usage: { prompt_tokens: usage.promptTokens, completion_tokens: usage.completionTokens, total_tokens: usage.totalTokens },
             });
 
-            // Local/private operator use → free. Remote → paid.
-            if (isTrulyLocalRequest(req) && !requesterAddress) {
-              const usage = await qvac.chat(messages, { model, timeLimit: 90_000, withUsage: true });
-              if (usage == null || usage.text == null) return oaiError(503, `Model "${model}" produced no output`, 'server_error');
-              res.setHeader('X-DAI-Model', model);
-              res.setHeader('X-DAI-Fee', '0');
-              return sendJson(200, buildResponse(usage.text, usage));
-            }
-
-            // Remote → require a signed bid and bill it.
             const r = await this._runPaidCompute({ jobId, requesterAddress, maxBudget, paymentTx, messages, model });
             if (r.error) return oaiError(r.status || 402, r.error, 'payment_required', { code: r.code, minFee: r.minFee, minTokens: r.minTokens });
             res.setHeader('X-DAI-Model', r.model);
@@ -3603,7 +3637,11 @@ export class DAIMinerNode {
           try {
             const { message, budget = 0 } = JSON.parse(body);
             if (!message) { res.statusCode = 400; return res.end(JSON.stringify({ error: 'message required' })); }
-            const route = await this._routeMessage(message);
+            // Classification only. The planner model is not called.
+            const route = await this._routeMessage(message, {
+              llm: async () => { throw new Error('chat-route does not call the model'); },
+              plannerTimeoutMs: 1,
+            });
             return res.end(JSON.stringify({ ...route, budget }));
           } catch (err) {
             res.end(JSON.stringify({ type: 'chat', error: err.message }));
@@ -3612,23 +3650,33 @@ export class DAIMinerNode {
         return;
       }
 
-      // ── Free chat + skill dispatch: POST /chat/ask ────────────────────────────
-      // Routes the message; if a skill matches returns { type:'skill', skillId, input };
-      // if a dataset is referenced and no peer/local copy answers it, may return
-      // 412 { code:'HF_DATASET_DOWNLOAD_REQUIRED' } for the caller to confirm a download;
-      // otherwise calls the local LLM and returns { type:'chat', message } — no fee.
+      // ── POST /chat/ask ────────────────────────────────────────────────────────
+      // Unpaid only for private:true on a localhost socket. That path calls the
+      // local model. It does not relay to a peer and it does not call an
+      // external provider. Every other caller gets 402 before the model runs.
       if (req.method === 'POST' && url.pathname === '/chat/ask') {
         let body = '';
         req.on('data', c => body += c);
         req.on('end', async () => {
           let message = '';
+          let isPrivate = false;
           const say = (text) => presentChatReply(message, text);
           try {
+            const parsedAsk = JSON.parse(body);
+            isPrivate = parsedAsk.private === true;
+            const refusal = unpaidModelCallRefusal({
+              local: isTrulyLocalRequest(req),
+              isPrivate,
+            });
+            if (refusal) {
+              res.statusCode = refusal.status;
+              return res.end(JSON.stringify({ error: refusal.error, code: refusal.code }));
+            }
             const {
-              message: rawMessage, history = [], model: reqModel, private: isPrivate = false,
+              message: rawMessage, history = [], model: reqModel,
               datasetId: forcedDatasetId, skillMemory = null, requesterAddress: reqRequester = null,
               skipHistoryMatch = false, attachments: rawAttachments = null,
-            } = JSON.parse(body);
+            } = parsedAsk;
             // Materialize chat attachments early (text inline + image paths for vision models).
             message = (rawMessage || '').trim();
             let askAttachments = null;
@@ -3899,22 +3947,10 @@ export class DAIMinerNode {
               }
             }
 
-            // If the requested model isn't installed locally, route directly to a peer
-            // that's running it (model filtering — avoids a doomed local 404 round-trip).
-            if (reqModel) {
-              try {
-                const networkModels = await this._getNetworkModels();
-                const known = networkModels.find(m => m.name === reqModel);
-                if (known && !known.local) {
-                  const peerReply = await this._relayToPeerChat(message, history, reqModel);
-                  if (peerReply) {
-                    return res.end(JSON.stringify({ type: 'chat', message: say(peerReply), _fromPeer: true, model: reqModel }));
-                  }
-                }
-              } catch { /* fall through to local attempt */ }
-            }
+            // Private mode stays on this machine. A network-only model was already
+            // rejected above. Do not relay the prompt to a peer.
 
-            // Free LLM answer (non-streaming so any client can use it).
+            // Local LLM answer (non-streaming so any client can use it).
             // Routes through the MCP tool loop when MCP servers are connected;
             // otherwise _mcpChat falls straight through to a plain completion.
             // Image attachments force a vision-capable model when needed.
@@ -3949,24 +3985,7 @@ export class DAIMinerNode {
               || (err.message || '').toLowerCase().includes('timeout')
               || (err.message || '').toLowerCase().includes('abort')
               || (err.message || '').toLowerCase().includes('connect');
-            if (isUnavailable && !isPrivate) {
-              // Local Ollama unavailable — try a peer miner that has one
-              try {
-                const peerReply = await this._relayToPeerChat(message, history);
-                if (peerReply) {
-                  return res.end(JSON.stringify({ type: 'chat', message: say(peerReply), _fromPeer: true }));
-                }
-              } catch { /* ignore */ }
-
-              // No local/peer LLM — fall back to a configured external AI provider, if any
-              try {
-                const extMessages = [...history, { role: 'user', content: message }];
-                const ext = await tryExternalProviders(this.config, extMessages);
-                if (ext) {
-                  return res.end(JSON.stringify({ type: 'chat', message: say(ext.reply), _fromProvider: ext.providerId }));
-                }
-              } catch { /* ignore */ }
-            }
+            // Private mode does not relay to a peer and does not call an external provider.
             // A diagnosed backend fault (e.g. a CPU without AVX2) is not a transient
             // outage — say so instead of telling the user to try again shortly.
             let fault = null;
@@ -3985,18 +4004,23 @@ export class DAIMinerNode {
         return;
       }
 
-      // Unauthenticated peer-to-peer sibling of /openai/v1/embeddings — the
-      // same relationship /chat/ask has to /openai/v1/chat/completions. Only
-      // reachable usefully via _relayToPeerForEmbedding, which already filters
-      // to peers self-reporting the capability in /status; a stranger hitting
-      // this directly just gets a free embedding, same trust level /chat/ask
-      // already gives free chat.
+      // Embeddings follow the same unpaid-call rule as /chat/ask: private:true
+      // from localhost, otherwise 402 and the model is not run.
       if (req.method === 'POST' && url.pathname === '/embed/ask') {
         let body = '';
         req.on('data', c => body += c);
         req.on('end', async () => {
           try {
-            const { texts, model } = JSON.parse(body || '{}');
+            const parsed = JSON.parse(body || '{}');
+            const embedRefusal = unpaidModelCallRefusal({
+              local: isTrulyLocalRequest(req),
+              isPrivate: parsed.private === true,
+            });
+            if (embedRefusal) {
+              res.statusCode = embedRefusal.status;
+              return res.end(JSON.stringify({ error: embedRefusal.error, code: embedRefusal.code }));
+            }
+            const { texts, model } = parsed;
             const items = Array.isArray(texts) ? texts : [];
             if (!items.length || items.some(t => typeof t !== 'string' || !t)) {
               res.statusCode = 400;
@@ -8207,10 +8231,19 @@ export class DAIMinerNode {
       const existing = this.jobResults?.get(rawJob.id);
       if (existing) return;
 
-      // Skill/compute gossip without a payment proof is free GPU. Origin already
-      // escrowed; peers still require the signed proof so a random envelope cannot
-      // enqueue paid work. Onion-search and other tools stay available via /job.
-      const prepared = prepareJob(rawJob);
+      // Skill/compute gossip without a payment proof is free GPU. An identity
+      // scan is compute. Origin already escrowed; peers still require the signed
+      // proof so a random envelope cannot enqueue paid work.
+      let prepared;
+      try {
+        prepared = prepareJob(rawJob);
+      } catch (e) {
+        if (e instanceof BadIdentityJob || e?.code === 'BAD_IDENTITY_JOB') {
+          console.warn(`[DAI-Miner] Ignoring gossip identity job ${rawJob?.id}: ${e.message}`);
+          return;
+        }
+        throw e;
+      }
       if (FEE_REQUIRED_JOB_TYPES.has(prepared?.type) && !prepared.paymentTx?.signature) {
         console.warn(`[DAI-Miner] Ignoring gossip ${prepared.type} job ${prepared.id}: no payment proof`);
         return;
@@ -8927,11 +8960,33 @@ export class DAIMinerNode {
 
   async _computeBoardJob(job) {
     const start = Date.now();
-    job = prepareJob(job) || job;
     try {
-      // A pinned skill is a compute subprocess. poh_identity is not: that scan
-      // is the verdict branch below, and only when the target is an address
-      // or a web3 domain.
+      job = prepareJob(job) || job;
+    } catch (e) {
+      if (e instanceof BadIdentityJob || e?.code === 'BAD_IDENTITY_JOB') return null;
+      throw e;
+    }
+    try {
+      if (isIdentityScanJob(job)) {
+        const v = await computeVerdictWithExistingDai(job, this.config);
+        const activeSignals = this.methodsManager?.getActiveMethods().length || 0;
+        return {
+          type: 'compute',
+          skillId: 'dai_identity',
+          address: job.payload?.address,
+          verdict: v.verdict,
+          confidence: v.confidence,
+          reasoning: v.reasoning,
+          profile: v.profile,
+          methodsHash: v.methodsHash,
+          signalsUsed: v.signalsUsed,
+          methodsCount: v.methodsCount ?? (v.signalsUsed?.length || 0),
+          realDAIUsed: v.realDAIUsed,
+          tokensUsed: v.actualTokens || estimateTokens(activeSignals, job.payload?.address),
+          computationTimeMs: Date.now() - start,
+        };
+      }
+      // A pinned skill is a compute subprocess. dai_identity is the scan above.
       if (job.skillId && !isIdentitySkill(job.skillId)) {
         if (!this.isSkillEnabled(job.skillId)) return null;
         const { output, tokensUsed } = await skillsManager.runSkill(job.skillId, job.payload, this.config, job.maxBudget);
@@ -9065,12 +9120,20 @@ export class DAIMinerNode {
         const isPaid    = job.requesterAddress && job.maxBudget > 0;
         const promptEst = qvac.estimateMessagesTokens(messages);
         const hardCap   = isPaid ? outputTokenCap(job.maxBudget, gasPrice, promptEst) : 0;
+        const maxOut = readMaxOutputTokens(job);
+        const maxTokens = jobOutputLimit({
+          maxOutputTokens: maxOut && !maxOut.invalid ? maxOut : null,
+          maxBudget: job.maxBudget,
+          gasPrice,
+          promptTokens: promptEst,
+        });
         const usage = await qvac.chat(messages, {
           model,
           timeLimit: 90_000,
           systemPrompt: datasetUsed ? undefined : DIRECT_SYSTEM_PROMPT,
           withUsage: true,
           hardTokenCap: hardCap,
+          maxTokens,
         });
         if (usage == null || usage.text == null) throw new Error(`Model "${model}" produced no output on this miner`);
         const shown = presentChatReply(prompt, usage.text);
@@ -9117,7 +9180,16 @@ export class DAIMinerNode {
 
   async computeAndSubmitJob(job) {
     const start = Date.now();
-    job = prepareJob(job) || job;
+    try {
+      job = prepareJob(job) || job;
+    } catch (e) {
+      if (e instanceof BadIdentityJob || e?.code === 'BAD_IDENTITY_JOB') {
+        console.warn(`[DAI-Miner] Bad identity job ${job?.id}: ${e.message}`);
+        this._updateJob(job?.id, { status: 'error', error: e.message });
+        return null;
+      }
+      throw e;
+    }
 
     // ── Fanned-out cascade task (see CASCADE_TASK_JOB_TYPE / _cascadeFanOutActive
     // above). No escrow/settlement here — this node gets paid via the parent
@@ -9164,10 +9236,10 @@ export class DAIMinerNode {
     }
 
     // ── Skill subprocess of compute ───────────────────────────────────────────
-    // poh_identity is not handled here. prepareJob leaves that as type verdict
-    // when the target is an address or web3 domain, and the block at the bottom
-    // runs the scan. Any other pinned skill runs inside this compute job.
-    if (job.skillId && !isIdentitySkill(job.skillId)) {
+    // An identity scan is compute with skillId dai_identity. It is not a skill
+    // subprocess and it is not a chat completion: the checker block at the
+    // bottom runs it. Any other pinned skill runs inside this compute job.
+    if (job.skillId && !isIdentityScanJob(job)) {
       // Gate: skill must be enabled on this node. Before giving up, try a peer
       // that self-reports it enabled (see _relayToPeerForSkill) — skip that
       // for a job already relayed here, so a skill nobody truly has enabled
@@ -9307,7 +9379,8 @@ export class DAIMinerNode {
     }
 
     // ── Compute job path (user-specified model + optional dataset + attachments) ─
-    if (job.type === 'compute') {
+    // Identity scans are type compute too. They skip this chat path.
+    if (job.type === 'compute' && !isIdentityScanJob(job)) {
       try {
         const dataset = job.dataset || job.datasetId || null;
         let prompt  = job.payload?.prompt || job.payload?.message || job.payload?.question;
@@ -9405,12 +9478,20 @@ export class DAIMinerNode {
           const isPaid     = job.requesterAddress && job.maxBudget > 0;
           const promptEst  = qvac.estimateMessagesTokens(messages);
           const hardCap    = isPaid ? outputTokenCap(job.maxBudget, gasPrice, promptEst) : 0;
+          const maxOut = readMaxOutputTokens(job);
+          const maxTokens = jobOutputLimit({
+            maxOutputTokens: maxOut && !maxOut.invalid ? maxOut : null,
+            maxBudget: job.maxBudget,
+            gasPrice,
+            promptTokens: promptEst,
+          });
           const usage = await qvac.chat(messages, {
             model,
             timeLimit: 90_000,
             systemPrompt: datasetUsed ? undefined : DIRECT_SYSTEM_PROMPT,
             withUsage: true,
             hardTokenCap: hardCap,
+            maxTokens,
             shouldStop: () => this._supersededJobs.has(job.id),  // bail if a peer wins mid-generation
           });
           if (usage == null || usage.text == null) throw new Error(`Model "${model}" produced no output on this miner (QVAC unavailable)`);

@@ -56,10 +56,19 @@ describe('direct compute job', () => {
     expect(r.fees.recommended.tokens).toBe(Math.max(estimateTokens(0, undefined), prompt + DEFAULT_OUTPUT_TOKENS));
   });
 
-  it('caps job output at the model default and says so when more is asked for', async () => {
+  it('accepts an output cap under the hard max and reports the loaded context', async () => {
     const r = await run({ prompt: 'hi', maxOutputTokens: 3000 });
-    expect(r.tokens.output.max).toBe(DEFAULT_OUTPUT_TOKENS);
-    expect(r.warnings.join(' ')).toMatch(/capped at 512/);
+    expect(r.tokens.output.max).toBe(3000);
+    expect(r.maxOutputTokens).toBe(3000);
+    expect(r.contextTokens).toBeGreaterThan(3000);
+    expect(r.warnings.join(' ')).not.toMatch(/capped at 512/);
+  });
+
+  it('rejects contextTokens above the loaded context and names that size', async () => {
+    const e = await fail({ prompt: 'hi', contextTokens: 9_999_999 });
+    expect(e).toMatchObject({ status: 400, code: 'CONTEXT_TOO_LARGE' });
+    expect(e.contextTokens).toBeGreaterThan(0);
+    expect(e.contextTokens).toBeLessThan(9_999_999);
   });
 
   it('reports how much output the recommended bid actually buys', async () => {

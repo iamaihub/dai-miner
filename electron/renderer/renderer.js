@@ -3085,7 +3085,16 @@ async function _signJobPayment(jobId, amount) {
     const err = await r.json().catch(() => ({}));
     throw new Error(err.error || `Could not sign payment (HTTP ${r.status})`);
   }
-  return r.json(); // { requesterAddress, txHash, signature, signingPublicKey }
+  return r.json(); // { requesterAddress, txHash, signature, mldsaSignature, mldsaPublicKey }
+}
+
+function _paymentProof(signed) {
+  const proof = { txHash: signed.txHash, signature: signed.signature };
+  if (signed.mldsaSignature && signed.mldsaPublicKey) {
+    proof.mldsaSignature = signed.mldsaSignature;
+    proof.mldsaPublicKey = signed.mldsaPublicKey;
+  }
+  return proof;
 }
 
 // ── Star-rating feedback dialog ───────────────────────────────────────────────
@@ -3253,7 +3262,7 @@ async function submitComputeJob(promptText, jobCtx = {}) {
 
   try {
     const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const { requesterAddress, txHash, signature } = await _signJobPayment(jobId, budget);
+    const signed = await _signJobPayment(jobId, budget);
 
     const jobBody = {
       id: jobId,
@@ -3262,8 +3271,8 @@ async function submitComputeJob(promptText, jobCtx = {}) {
       payload: { prompt: promptText, history: hist },
       maxBudget: budget,
       currency: getChatFeeCurrency(),
-      requesterAddress,
-      paymentTx: { txHash, signature },
+      requesterAddress: signed.requesterAddress,
+      paymentTx: _paymentProof(signed),
     };
     if (dataset) jobBody.dataset = dataset;
     // File attachments (text + images, ≤1 MB) — same shape as /api/chat
@@ -3445,12 +3454,12 @@ async function sendChatMessage() {
     const body = { type: 'skill', skillId, payload };
     const budget = getChatBudget();
     const skillJobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const { requesterAddress, txHash, signature } = await _signJobPayment(skillJobId, budget);
+    const signed = await _signJobPayment(skillJobId, budget);
     body.id = skillJobId;
     body.maxBudget = budget;
     body.currency = getChatFeeCurrency();
-    body.requesterAddress = requesterAddress;
-    body.paymentTx = { txHash, signature };
+    body.requesterAddress = signed.requesterAddress;
+    body.paymentTx = _paymentProof(signed);
     const r = await fetch(`http://localhost:${port}/job`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error(`job submit HTTP ${r.status}`);
     return (await r.json()).jobId;
@@ -3486,54 +3495,6 @@ async function sendChatMessage() {
         } catch { if (attempts > 30) { clearInterval(t); resolve(null); } }
       }, 2000);
     });
-  }
-
-  // Phase 2: inject skill output as context, stream LLM answer
-  async function _streamSkillAnalysis(skillContext, skillOutput, userQuestion) {
-    const dataStr = JSON.stringify(skillOutput, null, 2);
-    const systemContent = [
-      'You are an AI assistant with access to real-time data fetched by a skill.',
-      'Answer the user\'s question using only the provided data. Be concise and specific.',
-      skillContext ? `\n\nSkill context (how to interpret this data):\n${skillContext}` : '',
-    ].join('');
-
-    const userContent = `Fetched data:\n\`\`\`json\n${dataStr.slice(0, 12000)}\n\`\`\`\n\nUser question: ${userQuestion}`;
-
-    const res = await fetch(`http://localhost:${port}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: chatAbortController.signal,
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'system', content: systemContent }, { role: 'user', content: userContent }],
-        stream: true,
-        options: { temperature: 0.5 },
-      }),
-    });
-
-    if (!res.ok) throw new Error(`LLM ${res.status}`);
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '', fullReply = '';
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split('\n');
-      buf = lines.pop();
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const evt = JSON.parse(line);
-          const token = evt.message?.content || '';
-          if (token) { appendToLastBubble(token); fullReply += token; }
-          if (evt.done) break;
-        } catch {}
-      }
-    }
-    finalizeLastBubble();
-    chatHistory.push({ role: 'assistant', content: fullReply || '[no response]' });
   }
 
   // ── Public mode: every reply is a real, gossiped, metered job ──────────────
@@ -3591,9 +3552,10 @@ async function sendChatMessage() {
             chatHistory.push({ role: 'assistant', content: reply });
             _appendFeedbackButtons(skillJobId, text, reply);
           } else {
-            renderMessage('assistant', '', true);
-            await _streamSkillAnalysis(route.skillContext || '', skillOutput, text);
-            _appendFeedbackButtons(skillJobId, text, '');
+            const raw = typeof skillOutput === 'string' ? skillOutput : JSON.stringify(skillOutput, null, 2);
+            renderMessage('assistant', raw);
+            chatHistory.push({ role: 'assistant', content: raw });
+            _appendFeedbackButtons(skillJobId, text, raw);
           }
         } else {
           const msg = `\`${route.skillId}\` timed out waiting for a response. Please try again.`;
@@ -3974,100 +3936,36 @@ async function sendChatMessage() {
   jobShowAssistant('', true);
 
   try {
-    // Merge brain + social context into a SINGLE system message
-    // (some models handle multiple system messages poorly)
-    const systemParts = [];
-    if (_brainSystemPrompt)         systemParts.push(_brainSystemPrompt);
-    if (_chatSocialContext?.system) systemParts.push('\n\n=== CURRENT ADDRESS SOCIAL CONTEXT ===\n\n' + _chatSocialContext.system);
-    const messagesWithContext = systemParts.length
-      ? [{ role: 'system', content: systemParts.join('\n\n') }, ...chatHistory]
-      : chatHistory;
-
-    const chatBody = {
-      model,
-      messages: messagesWithContext,
-      stream: true,
-      options: { temperature: 0.7 },
-    };
-    // Image (and structured text) attachments — miner materializes paths / inlines text
+    // Private mode is the one unpaid model call: localhost /chat/ask with
+    // private:true. It does not stream, relay, or call an external provider.
+    const askBody = _chatAskPayload(text, historySnapshot, true, { model });
     if (window._pendingChatAttachments?.length) {
-      chatBody.attachments = window._pendingChatAttachments;
+      askBody.attachments = window._pendingChatAttachments;
       window._pendingChatAttachments = null;
     }
-    const res = await fetch(`http://localhost:${port}/api/chat`, {
+    const res = await fetch(`http://localhost:${port}/chat/ask`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: chatAbortController.signal,
-      body: JSON.stringify(chatBody),
+      body: JSON.stringify(askBody),
     });
-
+    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      let errMsg = errText;
-      try { errMsg = JSON.parse(errText)?.error || errText; } catch { /* keep raw */ }
-      const isInferenceDown = errMsg.toLowerCase().includes('qvac') || errMsg.toLowerCase().includes('inference') || errMsg.toLowerCase().includes('unavailable') || errMsg.toLowerCase().includes('econnrefused');
-      if (isInferenceDown) {
-        // This whole function is Private-mode-only from here down (Public mode
-        // returned earlier via its own job-submission branch above), so there's
-        // no peer/cloud fallback to try — just the local model not being ready yet.
-        // QVAC loads the model in-process on first use — no service to start.
-        const msg = 'The AI model is still loading (it downloads on first use). Please wait a moment and resend your message.';
-        appendToLastBubble(msg);
-        finalizeLastBubble();
-        chatHistory.push({ role: 'assistant', content: `[Model not ready — ${msg}]` });
-      } else {
-        appendToLastBubble(`Error: ${errMsg}`);
-        finalizeLastBubble();
-        chatHistory.push({ role: 'assistant', content: `[Error: ${errMsg}]` });
-      }
+      const errMsg = data.error || res.statusText;
+      const isInferenceDown = String(errMsg).toLowerCase().includes('qvac') || String(errMsg).toLowerCase().includes('inference') || String(errMsg).toLowerCase().includes('unavailable');
+      const msg = isInferenceDown
+        ? 'The AI model is still loading (it downloads on first use). Please wait a moment and resend your message.'
+        : `Error: ${errMsg}`;
+      appendToLastBubble(msg);
+      finalizeLastBubble();
+      chatHistory.push({ role: 'assistant', content: msg });
       return;
     }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buf = '';
-    let fullResponse = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split('\n');
-      buf = lines.pop(); // keep incomplete line
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        try {
-          const evt = JSON.parse(line);
-          if (evt.error) {
-            appendToLastBubble(`[Error: ${evt.error}]`);
-            fullResponse += `[Error: ${evt.error}]`;
-            break;
-          }
-          const token = evt.message?.content || '';
-          if (token) {
-            appendToLastBubble(token);
-            fullResponse += token;
-          }
-          if (evt.done) break;
-        } catch { /* partial JSON */ }
-      }
-    }
-
-    // Flush a trailing line that wasn't newline-terminated — a non-streamed single
-    // JSON response (or the final chunk without a trailing "\n") lands in `buf`, not the
-    // loop above, and would otherwise be dropped and look like "no response".
-    if (!fullResponse && buf.trim()) {
-      try {
-        const evt = JSON.parse(buf);
-        const token = evt.message?.content || evt.response || '';
-        if (evt.error) { appendToLastBubble(`[Error: ${evt.error}]`); fullResponse += `[Error: ${evt.error}]`; }
-        else if (token) { appendToLastBubble(token); fullResponse += token; }
-      } catch { /* not a complete JSON object — ignore */ }
-    }
-
+    const fullResponse = data.message || '';
     if (!fullResponse) appendToLastBubble('[No response — the model may still be loading. Try again.]');
+    else appendToLastBubble(fullResponse);
     finalizeLastBubble();
-    chatHistory.push({ role: 'assistant', content: fullResponse || '[no response]' });
+    chatHistory.push({ role: 'assistant', content: fullResponse || '[no response]', ...(data.skillMemory ? { _skillMemory: data.skillMemory } : {}) });
     if (fullResponse) _appendFeedbackButtons(jobId, text, fullResponse);
   } catch (err) {
     if (err.name === 'AbortError') {
@@ -4501,13 +4399,38 @@ async function runSearch() {
   const port = window._minerApiPort || 3456;
 
   try {
-    statusTx.textContent = window.t ? t('scanner.submitting') : 'Submitting job…';
-    const budget = getBudgetValue();
-    const jobBody = { type: 'verdict', payload: { address } };
-    if (budget > 0) {
-      jobBody.maxBudget = budget;
-      jobBody.requesterAddress = window._localWallet;
-    }
+    statusTx.textContent = 'Estimating fee…';
+    const estRes = await fetch(`http://localhost:${port}/api/estimate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        type: 'compute',
+        skillId: 'dai_identity',
+        address,
+        prompt: address,
+        currency: getChatFeeCurrency(),
+      }),
+    });
+    const est = await estRes.json().catch(() => ({}));
+    if (!estRes.ok) throw new Error(est.error || `Estimate HTTP ${estRes.status}`);
+    const quoted = est.fees?.recommended?.raw || est.fees?.minimum?.raw;
+    if (!(quoted > 0)) throw new Error('Estimate did not return a fee');
+    const amount = Math.max(getBudgetValue(), quoted);
+    statusTx.textContent = window.t ? t('scanner.submitting') : 'Signing fee…';
+    const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const signed = await _signJobPayment(jobId, amount);
+    const jobBody = {
+      id: jobId,
+      type: 'verdict',
+      skillId: 'dai_identity',
+      payload: { address },
+      maxBudget: amount,
+      currency: getChatFeeCurrency(),
+      requesterAddress: signed.requesterAddress,
+      paymentTx: _paymentProof(signed),
+      maxOutputTokens: est.maxOutputTokens,
+      contextTokens: est.contextTokens,
+    };
     const jobRes = await fetch(`http://localhost:${port}/job`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -4519,8 +4442,9 @@ async function runSearch() {
       throw new Error(err.error || `HTTP ${jobRes.status}`);
     }
 
-    const { jobId } = await jobRes.json();
-    if (!jobId) throw new Error('No jobId returned');
+    const submitted = await jobRes.json();
+    const submittedJobId = submitted.jobId;
+    if (!submittedJobId) throw new Error('No jobId returned');
 
     statusTx.textContent = 'Scanning…';
     let attempts = 0;
@@ -4528,7 +4452,7 @@ async function runSearch() {
     _searchPollTimer = setInterval(async () => {
       attempts++;
       try {
-        const r = await fetch(`http://localhost:${port}/job/${jobId}/result`, { timeout: 6000 });
+        const r = await fetch(`http://localhost:${port}/job/${submittedJobId}/result`, { timeout: 6000 });
         if (r.status === 202) { statusTx.textContent = `Scanning… (${attempts * 2}s)`; return; }
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const data = await r.json();

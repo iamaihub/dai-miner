@@ -108,6 +108,63 @@ export function estimateChatTokens(promptTokens, maxOutputTokens, cap = GAS.OUTP
 // quality ceiling (GAS.OUTPUT_HARD_MAX): beyond that a longer cap only degrades
 // the reply, so extra budget buys queue priority, not more tokens. The requester
 // still pays the full bid (no refund) — this only bounds generation length.
+/** The loaded context window. The model loader overwrites this at load time. */
+export function setLoadedContextTokens(n) {
+  const v = Math.floor(Number(n));
+  if (v > 0) GAS.CONTEXT_TOKENS = v;
+}
+
+/**
+ * Per-slot context a request is allowed to name. Parallel slots share one
+ * window; until the hardware row sets parallel, the slot is the whole window.
+ */
+export function loadedSlotContextTokens() {
+  return GAS.CONTEXT_TOKENS;
+}
+
+/** Positive integer maxOutputTokens / max_tokens, or null when the caller omitted it. */
+export function readMaxOutputTokens(job) {
+  const raw = job?.maxOutputTokens ?? job?.max_tokens ?? job?.payload?.maxOutputTokens ?? job?.payload?.max_tokens;
+  if (raw == null || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > GAS.OUTPUT_HARD_MAX) return { invalid: true };
+  return n;
+}
+
+/**
+ * How many output tokens a paid generation may emit.
+ * An omitted maxOutputTokens stops at 512. The stop is the minimum of that
+ * request, the budget cap, and the room left in the loaded context.
+ */
+export function jobOutputLimit({ maxOutputTokens = null, maxBudget = 0, gasPrice = GAS.DEFAULT_GAS_PRICE, promptTokens = 0 } = {}) {
+  const requested = (Number.isInteger(maxOutputTokens) && maxOutputTokens > 0) ? maxOutputTokens : 512;
+  const prompt = Math.max(0, Math.round(promptTokens || 0));
+  const room = Math.max(0, GAS.CONTEXT_TOKENS - GAS.CONTEXT_MARGIN - prompt);
+  const budgetCap = (maxBudget > 0) ? outputTokenCap(maxBudget, gasPrice, prompt) : room;
+  return Math.max(0, Math.min(requested, budgetCap, room, GAS.OUTPUT_HARD_MAX));
+}
+
+/**
+ * contextTokens above the loaded per-slot context is rejected.
+ * Returns null when the field is absent or acceptable.
+ */
+export function contextTokensError(requested, loaded = loadedSlotContextTokens()) {
+  if (requested == null || requested === '') return null;
+  const ct = Number(requested);
+  if (!Number.isInteger(ct) || ct < 1) {
+    return { status: 400, code: 'invalid_field', error: 'contextTokens must be a positive integer', contextTokens: loaded };
+  }
+  if (ct > loaded) {
+    return {
+      status: 400,
+      code: 'CONTEXT_TOO_LARGE',
+      error: `contextTokens ${ct} exceeds the loaded context of ${loaded}`,
+      contextTokens: loaded,
+    };
+  }
+  return null;
+}
+
 export function outputTokenCap(maxBudget, gasPrice = GAS.DEFAULT_GAS_PRICE, promptTokens = 0) {
   const prompt = Math.max(0, Math.round(promptTokens));
   // gasPrice may be fractional (stablecoin raw units per token) — guard against

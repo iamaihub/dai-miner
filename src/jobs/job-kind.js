@@ -1,10 +1,17 @@
 /**
  * What kind of work a job is.
  *
- * Verdict is only the poh_network identity scan: poh_identity (builtin id
- * dai_identity) checking a wallet address or a web3 domain name.
+ * An identity scan is paid compute with skillId dai_identity. The target has
+ * to be an address or a web3 domain. Anything else that claims to be an
+ * identity scan is a bad identity job: it is not rewritten into a free scan
+ * and it is not run as ordinary chat.
+ *
  * Every other job is compute. A skill is a subprocess of compute, not a
  * peer job type — skillId stays on the job, type is compute.
+ *
+ * Session jobs and program jobs are not compute. When those types exist,
+ * return them before the assignment at the bottom of prepareJob, or they
+ * will be executed as ordinary LLM jobs.
  */
 
 // Wallet addresses the identity checker accepts (EVM, Solana, Bitcoin, Tron, TON, Stellar).
@@ -40,10 +47,19 @@ export function isAddressOrWeb3Domain(value) {
   return ADDRESS_RE.test(s) || DOMAIN_RE.test(s);
 }
 
+/** The caller asked for an identity scan (skill id or the old verdict type). */
+export function isIdentityIntent(job) {
+  if (!job || typeof job !== 'object') return false;
+  if (job.type === 'cascade-task') return false;
+  const skillId = job.skillId || job.payload?.skillId;
+  if (isIdentitySkill(skillId)) return true;
+  return job.type === 'verdict';
+}
+
 /**
- * True only when this job is poh_identity scanning an address or web3 domain.
- * An explicit type:'verdict' with that target is the scan API. A prompt, a
- * missing target, or any other skill is not a verdict.
+ * True when this job is a dai_identity scan of an address or web3 domain.
+ * The job type is compute. A prompt, a missing target, or any other skill
+ * is not an identity scan.
  */
 export function isIdentityScanJob(job) {
   if (!job || typeof job !== 'object') return false;
@@ -54,11 +70,20 @@ export function isIdentityScanJob(job) {
   return job.type === 'verdict';
 }
 
+export class BadIdentityJob extends Error {
+  constructor(message = 'identity scan requires an address or a web3 domain') {
+    super(message);
+    this.name = 'BadIdentityJob';
+    this.code = 'BAD_IDENTITY_JOB';
+  }
+}
+
 /**
  * Canonical job for the board and the worker.
- * Identity scans stay type 'verdict'. Everything else that is not an internal
- * cascade task becomes type 'compute'. skillId is preserved (poh_identity
- * is stored as dai_identity).
+ * A valid identity scan becomes type 'compute' with skillId dai_identity.
+ * An identity intent with no address or web3 domain throws BadIdentityJob.
+ * Everything else that is not an internal cascade task becomes type 'compute'.
+ * poh_identity is stored as dai_identity.
  */
 export function prepareJob(job) {
   if (!job || typeof job !== 'object') return job;
@@ -67,9 +92,10 @@ export function prepareJob(job) {
   if (skillId) next.skillId = skillId;
   if (next.type === 'cascade-task') return next;
 
-  if (isIdentityScanJob(next)) {
-    next.type = 'verdict';
-    next.skillId = next.skillId || 'dai_identity';
+  if (isIdentityIntent(next)) {
+    if (!isAddressOrWeb3Domain(scanTarget(next))) throw new BadIdentityJob();
+    next.type = 'compute';
+    next.skillId = 'dai_identity';
     return next;
   }
 

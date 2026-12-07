@@ -19,7 +19,8 @@
  * (skill / cascade routing), the skill job path, and _runPaidCompute (chat).
  */
 
-import { GAS, estimateTokens, estimateChatTokens, outputTokenCap } from './gas-estimator.js';
+import { GAS, estimateTokens, estimateChatTokens, outputTokenCap, loadedSlotContextTokens } from './gas-estimator.js';
+import { isIdentitySkill } from './job-kind.js';
 import { DIRECT_SYSTEM_PROMPT, datasetJobSystemPrompt, knowledgeSkillSystemPrompt, skillJobSystemPrompt } from './prompts.js';
 import { measureAttachments, applyAttachmentsToMessages, MAX_ATTACHMENTS } from '../ai/chat-attachments.js';
 import { buildAggregatorPrompt, AGGREGATOR_BLOCK_MAX_CHARS } from '../ai/task-cascade.js';
@@ -148,6 +149,19 @@ function normalizeInput(input) {
     }
   }
 
+  const loadedContext = loadedSlotContextTokens();
+  if (input.contextTokens != null && input.contextTokens !== '') {
+    const ct = Number(input.contextTokens);
+    if (!Number.isInteger(ct) || ct < 1) {
+      throw new EstimateError(400, 'invalid_field', 'contextTokens must be a positive integer', 'contextTokens');
+    }
+    if (ct > loadedContext) {
+      const err = new EstimateError(400, 'CONTEXT_TOO_LARGE', `contextTokens ${ct} exceeds the loaded context of ${loadedContext}`, 'contextTokens');
+      err.contextTokens = loadedContext;
+      throw err;
+    }
+  }
+
   return {
     type, prompt, messages, history, attachments, mcp, maxOut,
     outputExplicit: input.maxOutputTokens != null || input.max_tokens != null,
@@ -243,6 +257,9 @@ export async function estimateJob(rawInput, deps) {
     routeInfo.reason = 'route:false — routing skipped';
   } else if (hasImages) {
     routeInfo.reason = 'image attachments — routing skipped';
+  } else if (isIdentitySkill(req.skillId)) {
+    mode = 'identity';
+    routeInfo.reason = 'identity scan';
   } else if (req.skillId) {
     mode = 'routed-skill';
     routeInfo.reason = `skill ${req.skillId} requested`;
@@ -292,11 +309,12 @@ export async function estimateJob(rawInput, deps) {
     return c;
   };
 
-  // Chat honours max_tokens; job execution never passes it, so the model default applies.
-  const finalOut = target === 'chat' ? req.maxOut : Math.min(req.maxOut, DEFAULT_OUTPUT_TOKENS);
-  if (target === 'job' && req.outputExplicit && req.maxOut > DEFAULT_OUTPUT_TOKENS && mode === 'direct') {
-    warnings.push(`job execution does not pass max_tokens to the model, so output is capped at ${DEFAULT_OUTPUT_TOKENS} tokens regardless of budget`);
-  }
+  // Both chat and /job pass max_tokens. An omitted value stops at 512.
+  // The accepted stop is also bounded by the hard max and the loaded context.
+  const requestedOut = req.outputExplicit ? req.maxOut : DEFAULT_OUTPUT_TOKENS;
+  const contextRoom = Math.max(1, loadedSlotContextTokens() - GAS.CONTEXT_MARGIN);
+  const acceptedOut = Math.max(1, Math.min(requestedOut, GAS.OUTPUT_HARD_MAX, contextRoom));
+  const finalOut = acceptedOut;
 
   if (mode === 'direct') {
     const messages = [];
@@ -323,6 +341,20 @@ export async function estimateJob(rawInput, deps) {
 
     addCall('answer', { min: messages, systemPrompt, out: range(1, finalOut) });
     finalPromptForCap = est(messages);                 // executors size the cap without the persona
+    budgetCapApplies = true;
+  }
+
+  let identitySignals = ZERO;
+  if (mode === 'identity') {
+    const signalTokens = estimateTokens(0, req.address);
+    identitySignals = range(signalTokens);
+    breakdown.push({
+      id: 'signals', kind: 'signals', tokens: identitySignals, basis: 'measured',
+      note: 'identity signal inputs',
+    });
+    const messages = [...history, ...userMessages];
+    addCall('answer', { min: messages, systemPrompt: DIRECT_SYSTEM_PROMPT, out: range(1, finalOut) });
+    finalPromptForCap = est(messages);
     budgetCapApplies = true;
   }
 
@@ -454,7 +486,7 @@ export async function estimateJob(rawInput, deps) {
   // ── totals ────────────────────────────────────────────────────────────────
   const promptTokens = calls.reduce((a, c) => addRange(a, c.promptTokens), ZERO);
   const outputTokens = calls.reduce((a, c) => addRange(a, c.outputTokens), ZERO);
-  const total = addRange(addRange(promptTokens, outputTokens), skillComputeTotal);
+  const total = addRange(addRange(addRange(promptTokens, outputTokens), skillComputeTotal), identitySignals);
 
   // ── fees ──────────────────────────────────────────────────────────────────
   // The gate is what the node rejects below. It is deliberately not the pipeline
@@ -496,6 +528,8 @@ export async function estimateJob(rawInput, deps) {
     target,
     model,
     currency,
+    contextTokens: loadedSlotContextTokens(),
+    maxOutputTokens: acceptedOut,
     gasPrice,
     route: { mode, ...routeInfo, ...(skill ? { skillId: skill.id } : {}),
       ...(cascadePlan ? { tasks: (cascadePlan.stages || []).flat().map(t => ({ id: t.id, kind: t.kind, ...(t.skillId ? { skillId: t.skillId } : {}), ...(t.tool ? { tool: t.tool } : {}) })) } : {}) },

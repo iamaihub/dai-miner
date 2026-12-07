@@ -4,10 +4,10 @@ import { computeBoardJobPaymentHash } from '../src/jobs/board-payment.js';
 import { Wallet } from '../src/wallet/wallet.js';
 
 /**
- * Fee gate: fee-required compute jobs (skill/compute) must carry a signed
- * payment proof. Free 'verdict' decentralized-artificial-intelligence jobs need none. The same gate
- * runs on the miner's /job endpoint (verified live: unpaid → HTTP 402
- * FEE_REQUIRED) and on the bootnode job board (tested here).
+ * Fee gate: compute jobs, including an identity scan, must carry a signed
+ * payment proof. A cascade-task is the only unpaid board job. The same gate
+ * runs on the miner's /job endpoint (unpaid → HTTP 402) and on the bootnode
+ * job board (tested here).
  */
 describe('fee gate — paid vs unpaid compute jobs', () => {
   let board;
@@ -26,10 +26,12 @@ describe('fee gate — paid vs unpaid compute jobs', () => {
     });
     expect(noBudget.error).toMatch(/maxBudget > 0/);
 
-    // sanity: a free verdict job needs no payment
-    expect(board.submit({ type: 'verdict', payload: { address: '0x0000000000000000000000000000000000000001' } }).jobId).toBeTruthy();
-    expect(board.submit({ type: 'verdict' }).code).toBe('PAYMENT_PROOF_REQUIRED');
-    expect(board.stats()).toMatchObject({ open: 1 }); // only the verdict job got on the board
+    const unpaidScan = board.submit({ type: 'verdict', payload: { address: '0x0000000000000000000000000000000000000001' } });
+    expect(unpaidScan.code).toBe('PAYMENT_PROOF_REQUIRED');
+    expect(unpaidScan.jobId).toBeUndefined();
+    expect(board.submit({ type: 'verdict' }).code).toBe('BAD_IDENTITY_JOB');
+    expect(board.submit({ type: 'cascade-task', payload: { cascadeTask: { kind: 'llm' } } }).jobId).toBeTruthy();
+    expect(board.stats()).toMatchObject({ open: 1 });
   });
 
   it('accepts a PAID skill/compute job whose payment proof verifies', async () => {

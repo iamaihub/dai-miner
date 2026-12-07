@@ -102,6 +102,9 @@ export function applyBootnodeCors(req, res) {
 export function rejectNonLocalStateChange(req, res, pathname) {
   if (!isStateChangingMethod(req.method)) return false;
   if (isPublicPostPath(pathname)) return false;
+  // /chat/ask and /embed/ask answer 402 themselves, including for a remote
+  // socket. A 403 here would hide that fee refusal.
+  if (pathname === '/chat/ask' || pathname === '/embed/ask') return false;
   if (isLocalRequest(req)) return false;
   res.statusCode = 403;
   res.end(JSON.stringify({ error: 'This endpoint is restricted to localhost.' }));

@@ -22,6 +22,19 @@ const MAX_RESIDENT  = Math.max(1, parseInt(process.env.QVAC_MAX_RESIDENT || '2',
 const CTX_SIZE      = parseInt(process.env.QVAC_CTX_SIZE || '8192', 10);
 const ENABLED       = process.env.QVAC_DISABLED !== '1';
 
+// Tell the fee estimator the window this process will actually run. The
+// estimator is ESM; this file is CJS, so the publish is a dynamic import.
+// Phase 3 replaces CTX_SIZE with the hardware row and publishes that row's
+// ctx_size from the same place.
+function publishLoadedContext(n) {
+  const v = parseInt(n, 10);
+  if (!(v > 0)) return;
+  import('../../jobs/gas-estimator.js')
+    .then((m) => { if (typeof m.setLoadedContextTokens === 'function') m.setLoadedContextTokens(v); })
+    .catch(() => {});
+}
+publishLoadedContext(CTX_SIZE);
+
 // Per-engine resident caps. Every loaded model used to compete for the same
 // MAX_RESIDENT slots regardless of what it actually was, so a resident chat
 // LLM and a resident embedding model would evict each other on a 2-slot pool.
@@ -716,12 +729,11 @@ async function getModelId(requested, loadOpts = {}) {
   const loadOnce = async (src, label, clusterModelConfig) => {
     console.log(`[qvac] Loading model ${name}${label ? ` (${label})` : ''}...`);
     const extra = loadConfigFor(name, sdk, loadOpts.modelConfig);
-    return sdk.loadModel({
+    const llmConfig = { ctx_size: CTX_SIZE, verbosity: 0, ...(clusterModelConfig || {}), ...extra };
+    const modelId = await sdk.loadModel({
       modelSrc: src,
       modelType: type,
-      modelConfig: type === 'llm'
-        ? { ctx_size: CTX_SIZE, verbosity: 0, ...(clusterModelConfig || {}), ...extra }
-        : { verbosity: 0, ...extra },
+      modelConfig: type === 'llm' ? llmConfig : { verbosity: 0, ...extra },
       onProgress: (pr) => {
         const pct = pr && pr.percentage;
         if (pct == null) return;
@@ -731,6 +743,8 @@ async function getModelId(requested, loadOpts = {}) {
         }
       },
     });
+    if (type === 'llm') publishLoadedContext(llmConfig.ctx_size);
+    return modelId;
   };
 
   // Opt-in multi-device pooling: if an RPC topic is configured and peers
