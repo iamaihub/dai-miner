@@ -7,6 +7,7 @@
 
 import { DAITransaction } from '../core/transaction.js';
 import { Wallet, computeTxFieldsHash } from '../wallet/wallet.js';
+import { hybridBindDecision } from '../security/hybrid-sig.js';
 import { ESCROW_ADDRESS } from '../p2p/escrow.js';
 import { p2pTransitionKey } from '../p2p/transitions.js';
 import { normalizeCurrency, isKnownAsset, STABLE_TICKERS } from '../assets.js';
@@ -21,6 +22,8 @@ export class TxLedgerState {
     this.nonces = new Map();
     /** @type {Map<string, string>} */
     this.signingKeys = new Map();
+    /** @type {Map<string, string>} address → pinned raw ML-DSA-65 public key (base64) */
+    this.mldsaKeys = new Map();
     this.spentTxHashes = new Set();
     /** @type {Set<string>} p2pTransitionKey values already applied (idempotent replay). */
     this.appliedP2PKeys = new Set();
@@ -37,6 +40,7 @@ export class TxLedgerState {
     copy.assetBalances = new Map([...this.assetBalances].map(([t, m]) => [t, new Map(m)]));
     copy.nonces = new Map(this.nonces);
     copy.signingKeys = new Map(this.signingKeys);
+    copy.mldsaKeys = new Map(this.mldsaKeys);
     copy.spentTxHashes = new Set(this.spentTxHashes);
     copy.appliedP2PKeys = new Set(this.appliedP2PKeys);
     copy.totalMinted = this.totalMinted;
@@ -171,6 +175,9 @@ export class TxLedgerState {
       this.signingKeys.set(tx.from, tx.signingPublicKey);
     }
 
+    const pinReason = this._bindHybrid(tx.from, tx.mldsaPublicKey, tx.mldsaSignature, { enforce: true });
+    if (pinReason) return { valid: false, reason: pinReason };
+
     const total = tx.amount + (tx.fee || 0);
     if (this.getBalance(tx.from, txCur) < total) {
       return { valid: false, reason: 'insufficient balance' };
@@ -219,7 +226,45 @@ export class TxLedgerState {
     }
   }
 
+  /**
+   * Record or require the ML-DSA key pinned to an address.
+   * Crypto is checked by the caller when enforce is true (tx.verify / block.verifySignature).
+   * Returns a reason string, or null.
+   */
+  _bindHybrid(address, mldsaPublicKey, mldsaSignature, { enforce }) {
+    if (!address) return null;
+    const decision = hybridBindDecision({
+      mldsaPublicKey,
+      mldsaSignature,
+      pinned: this.mldsaKeys.get(address) || null,
+      enforce,
+    });
+    if (!decision.ok) return decision.reason;
+    if (decision.pin) this.mldsaKeys.set(address, decision.pin);
+    return null;
+  }
+
   applyBlock(block, { strict = true, skipVerify = false } = {}) {
+    // Miner identity is pinned the same way as a spend. Replay (skipVerify)
+    // only records a key already accepted into the chain. A live block whose
+    // miner has already pinned must carry that key, even in lenient tx mode:
+    // a legacy miner signature after the pin is not a skippable transaction.
+    // Only a block that carries a miner signature is held to the pin.
+    // Unsigned blocks are rejected earlier by validateBlockSignature; test
+    // and legacy ledger replays apply coinbase blocks that were never signed.
+    if (block?.height > 0 && block.minerWallet && block.minerSignature) {
+      const enforce = !skipVerify;
+      if (enforce && (block.minerMldsaPublicKey || block.minerMldsaSignature)) {
+        if (typeof block.verifySignature !== 'function' || !block.verifySignature()) {
+          return { valid: false, reason: `block #${block.height} invalid miner signature` };
+        }
+      }
+      const minerReason = this._bindHybrid(
+        block.minerWallet, block.minerMldsaPublicKey, block.minerMldsaSignature, { enforce },
+      );
+      if (minerReason) return { valid: false, reason: `block #${block.height} ${minerReason}` };
+    }
+
     this.applyGenesisAllocations(block);
     this.applyCoinbase(block);
 
@@ -262,6 +307,7 @@ export class TxLedgerState {
     this._debit(tx.from, total, txCur);
     this.nonces.set(tx.from, tx.nonce);
     if (tx.signingPublicKey) this.signingKeys.set(tx.from, tx.signingPublicKey);
+    this._bindHybrid(tx.from, tx.mldsaPublicKey, tx.mldsaSignature, { enforce: false });
     this._credit(tx.to, tx.amount, txCur);
     this.spentTxHashes.add(tx.txHash);
     return { valid: true, tx };

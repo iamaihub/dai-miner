@@ -138,8 +138,11 @@ async function signJobPayment(wallet, minerAddress, jobId, amount) {
     amount,
     nonce,
   });
-  const signature = wallet.sign(txHash);
-  return { requesterAddress, txHash, signature, nonce };
+  const signed = wallet.signHybrid(txHash);
+  return {
+    requesterAddress, txHash, signature: signed.signature, nonce,
+    mldsaSignature: signed.mldsaSignature, mldsaPublicKey: signed.mldsaPublicKey,
+  };
 }
 
 async function pollJobResult(jobId) {
@@ -185,7 +188,7 @@ async function handleChat(body, sponsorWallet, minerAddress, model) {
   } catch { /* continue to paid job */ }
 
   const jobId = `web-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-  const { txHash, signature } = await signJobPayment(sponsorWallet, minerAddress, jobId, FEE_UDAI);
+  const { txHash, signature, mldsaSignature, mldsaPublicKey } = await signJobPayment(sponsorWallet, minerAddress, jobId, FEE_UDAI);
 
   const jobBody = {
     id: jobId,
@@ -194,7 +197,7 @@ async function handleChat(body, sponsorWallet, minerAddress, model) {
     payload: { prompt: message, history },
     maxBudget: FEE_UDAI,
     requesterAddress,
-    paymentTx: { txHash, signature },
+    paymentTx: { txHash, signature, mldsaSignature, mldsaPublicKey },
     source: 'landing-web',
   };
 

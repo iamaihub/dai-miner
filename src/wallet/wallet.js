@@ -14,6 +14,8 @@ import crypto from 'crypto';
 import os from 'os';
 import { sealWalletData, unsealWalletData } from '../security/wallet-crypto.js';
 import { deriveEncryptionKeypair } from '../security/chat-crypto.js';
+import { deriveMldsaKeypair, signMldsa, verifyMldsa } from '../security/hybrid-sig.js';
+import { canonicalTxPreimage } from '../core/openapi-instruction.js';
 
 const WALLETS_DIR = path.join(os.homedir(), '.dai-miner', 'wallets');
 
@@ -32,19 +34,14 @@ function ensureDir(dir) {
 // publicly visible past transfer — with a forged `to`/`amount` and drain the account.
 // KEEP IN SYNC with DAITransaction._computeHash (src/core/transaction.js), the
 // mobile wallet signer (dev/wallet/src/services/signing.js) and sdk signers.
-// `currency` enters the preimage ONLY when set and !== 'DAI' — every historical
-// DAI tx keeps its exact hash and signature validity.
+// `openapi` joins after memo only when present. `currency` joins last, and only
+// when set and !== 'DAI'. Every historical DAI tx keeps its exact hash.
 export function computeTxFieldsHash(tx) {
-  const payload = JSON.stringify({
-    from: tx.from, to: tx.to, amount: tx.amount,
-    fee: tx.fee, nonce: tx.nonce, timestamp: tx.timestamp, memo: tx.memo,
-    ...(tx.currency && tx.currency !== 'DAI' ? { currency: tx.currency } : {}),
-  });
-  return crypto.createHash('sha256').update(payload).digest('hex');
+  return crypto.createHash('sha256').update(canonicalTxPreimage(tx)).digest('hex');
 }
 
 export class Wallet {
-  constructor({ address, privateKey, publicKey, createdAt = Date.now(), signingPublicKey, signingPrivateKey, encryptionPublicKey, mlkemPublicKey, balance = 0, nonce = 0, assets = null }) {
+  constructor({ address, privateKey, publicKey, createdAt = Date.now(), signingPublicKey, signingPrivateKey, encryptionPublicKey, mlkemPublicKey, mldsaPublicKey, balance = 0, nonce = 0, assets = null }) {
     this.address = address;
     this.privateKey = privateKey;
     this.publicKey = publicKey;
@@ -60,6 +57,9 @@ export class Wallet {
     // Raw 1184-byte ML-KEM-768 encapsulation key (base64). Published beside the
     // X25519 key. Present → miners seal chat as v2. Absent → they stay on v1.
     this.mlkemPublicKey = mlkemPublicKey || null;
+    // Raw 1952-byte ML-DSA-65 public key (base64). Derived from the Ed25519
+    // seed. Published on the first hybrid signature, then pinned by the ledger.
+    this.mldsaPublicKey = mldsaPublicKey || null;
     this.balance = (typeof balance === 'number') ? balance : 0;
     // Transaction nonce — incremented each time a tx from this address is mined.
     // Prevents replay attacks: a valid tx must have nonce === account.nonce + 1.
@@ -111,6 +111,7 @@ export class Wallet {
       signingPrivateKey: spr,
     });
     wallet.ensureEncryptionKeys();
+    wallet.ensureMldsaKey();
     return wallet;
   }
 
@@ -134,6 +135,7 @@ export class Wallet {
       signingPrivateKey: this.signingPrivateKey,
       encryptionPublicKey: this.encryptionPublicKey,
       mlkemPublicKey: this.mlkemPublicKey,
+      ...(this.mldsaPublicKey ? { mldsaPublicKey: this.mldsaPublicKey } : {}),
       balance: this.balance,
       nonce: this.nonce,
       // Omitted entirely when empty so legacy DAI-only wallet files are unchanged.
@@ -197,6 +199,16 @@ export class Wallet {
   }
 
   /**
+   * Attach the ML-DSA-65 public key derived from the Ed25519 signing seed.
+   * A watch-only wallet, and a key registered from outside, are left unchanged.
+   */
+  ensureMldsaKey() {
+    if (!this.signingPrivateKey || this.mldsaPublicKey) return;
+    this.ensureSigningKeys();
+    this.mldsaPublicKey = deriveMldsaKeypair(this.signingPrivateKey).publicKeyB64;
+  }
+
+  /**
    * Sign arbitrary data (stringified if object). Returns base64 signature.
    */
   sign(data) {
@@ -206,6 +218,22 @@ export class Wallet {
     );
     const sig = crypto.sign(null, msg, this.signingPrivateKey);
     return sig.toString('base64');
+  }
+
+  /**
+   * Ed25519 signature plus an ML-DSA-65 signature over the same bytes.
+   * `sign()` itself stays Ed25519-only so existing proofs keep their shape.
+   */
+  signHybrid(data) {
+    this.ensureSigningKeys();
+    this.ensureMldsaKey();
+    const { seedB64, publicKeyB64 } = deriveMldsaKeypair(this.signingPrivateKey);
+    this.mldsaPublicKey = publicKeyB64;
+    return {
+      signature: this.sign(data),
+      mldsaSignature: signMldsa(Buffer.from(seedB64, 'base64'), data),
+      mldsaPublicKey: publicKeyB64,
+    };
   }
 
   /**
@@ -247,6 +275,30 @@ export class Wallet {
       return false;
     }
   }
+
+  /**
+   * Ed25519, and ML-DSA-65 when those fields are present.
+   * Absent ML-DSA fields are a legacy signature and still pass.
+   */
+  static verifyHybrid(edPub, data, edSig, mldsaPub, mldsaSig) {
+    return Wallet.authorizeSignature(edPub, data, edSig, mldsaPub, mldsaSig, null) === null;
+  }
+
+  /**
+   * Verify a spend or block signature.
+   * `pinned` is the ML-DSA public key already bound to this address, or null.
+   * Returns null when the signature is acceptable, otherwise a short reason.
+   */
+  static authorizeSignature(edPub, data, edSig, mldsaPub = null, mldsaSig = null, pinned = null) {
+    if (!Wallet.verifySignature(edPub, data, edSig)) return 'invalid signature';
+    const hasPk = typeof mldsaPub === 'string' && mldsaPub.length > 0;
+    const hasSig = typeof mldsaSig === 'string' && mldsaSig.length > 0;
+    if (!hasPk && !hasSig) return pinned ? 'hybrid signature required' : null;
+    if (!hasPk || !hasSig) return 'incomplete hybrid signature';
+    if (pinned && mldsaPub !== pinned) return 'ml-dsa key mismatch';
+    if (!verifyMldsa(mldsaPub, data, mldsaSig)) return 'invalid ml-dsa signature';
+    return null;
+  }
 }
 
 export class WalletManager {
@@ -254,6 +306,15 @@ export class WalletManager {
     this.walletsDir = walletsDir || WALLETS_DIR;
     ensureDir(this.walletsDir);
     this._locks = new Map(); // address → Promise chain (per-address mutex)
+    // ML-DSA key learned from hybrid spends applied in this process, in chain order.
+    // Not read from the wallet file: a file key is what we sign with, not a pin.
+    // Replaced wholesale when the ledger is replayed (restart, reorg, rebuild).
+    this._mldsaPins = new Map();
+  }
+
+  /** Replace in-process pins with the keys from a ledger replay. */
+  setMldsaPins(keys) {
+    this._mldsaPins = new Map(keys || []);
   }
 
   // Serialize all read-modify-write ops per address to prevent concurrent double-spend.
@@ -386,6 +447,10 @@ export class WalletManager {
       const prevMl = w.mlkemPublicKey;
       w.ensureEncryptionKeys();
       if (w.encryptionPublicKey !== prevEnc || w.mlkemPublicKey !== prevMl) this.saveWallet(w);
+    }
+    if (w.signingPrivateKey && !w.mldsaPublicKey) {
+      w.ensureMldsaKey();
+      if (w.mldsaPublicKey) this.saveWallet(w);
     }
     return this.ensureCanonicalAddress(w);
   }
@@ -622,6 +687,13 @@ export class WalletManager {
         return 'invalid signature';
       }
     }
+    const pinned = this._mldsaPins.get(tx.from) || null;
+    const why = Wallet.authorizeSignature(
+      sender.signingPublicKey, tx.txHash, tx.signature,
+      tx.mldsaPublicKey, tx.mldsaSignature, pinned,
+    );
+    if (why) return why;
+    if (!pinned && tx.mldsaPublicKey) this._mldsaPins.set(tx.from, tx.mldsaPublicKey);
 
     WalletManager._setBal(sender, txCur, WalletManager._getBal(sender, txCur) - total);
     sender.nonce   += 1;
@@ -648,6 +720,9 @@ export class WalletManager {
       sender.nonce   = Math.max(0, (sender.nonce || 1) - 1);
       this.saveWallet(sender);
     }
+    // Leave the ML-DSA pin. This revert cannot tell a later spend from the
+    // spend that created the pin, and dropping it would accept an Ed25519-only
+    // signature. A reorg replaces the pin map from the replayed ledger.
     // Undo credit on recipient (synchronous — paired with applyTransaction)
     const recipient = this.loadWallet(tx.to);
     if (recipient) {

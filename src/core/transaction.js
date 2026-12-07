@@ -11,16 +11,21 @@
  *      concurrent tx before the first is mined.
  *
  *   3. Signature — only the holder of the private key can produce a valid
- *      signature over (from, to, amount, fee, nonce, timestamp).
+ *      signature over (from, to, amount, fee, nonce, timestamp, memo,
+ *      and openapi when the transfer carries an instruction).
+ *      New signatures are hybrid: Ed25519 and ML-DSA-65 over the tx hash.
+ *      The ML-DSA fields are not part of the hash. A signature without them
+ *      is legacy and still verifies until that address pins a key.
  *
  * This matches Ethereum's account-nonce model (not Bitcoin's UTXO model).
  */
 
 import crypto from 'crypto';
 import { Wallet } from '../wallet/wallet.js';
+import { canonicalTxPreimage, normalizeOpenapiInstruction } from './openapi-instruction.js';
 
 export class DAITransaction {
-  constructor({ from, to, amount, fee = 0, nonce, timestamp, memo = '', currency, txHash, signature, signingPublicKey }) {
+  constructor({ from, to, amount, fee = 0, nonce, timestamp, memo = '', currency, openapi, txHash, signature, signingPublicKey, mldsaPublicKey, mldsaSignature }) {
     this.from      = from;
     this.to        = to;
     this.amount    = amount;   // raw units of `currency` (μDAI when DAI)
@@ -28,35 +33,36 @@ export class DAITransaction {
     this.nonce     = nonce;    // sender's account nonce at submission time
     this.timestamp = timestamp || Date.now();
     this.memo      = memo;
+    // OpenAPI 3 instruction for another agent. Omitted when absent so a
+    // transfer without one keeps the historical hash. `null` (Gson) is absent.
+    const instruction = normalizeOpenapiInstruction(openapi);
+    if (instruction) this.openapi = instruction;
     // Asset ticker. DAI (or absent) means the native asset; normalized so the
     // field NEVER appears as 'DAI' explicitly — it is simply omitted, keeping
     // every historical tx hash and signature byte-identical.
     this.currency  = (currency && currency !== 'DAI') ? currency : undefined;
     this.signature        = signature || null;
     this.signingPublicKey = signingPublicKey || null;
+    // Omitted when absent so a legacy transaction serializes as before.
+    if (mldsaPublicKey) this.mldsaPublicKey = mldsaPublicKey;
+    if (mldsaSignature) this.mldsaSignature = mldsaSignature;
     this.txHash = txHash || this._computeHash();
   }
 
   _computeHash() {
     // KEEP IN SYNC with computeTxFieldsHash (src/wallet/wallet.js), the mobile
-    // wallet signer and SDK signers. `currency` enters the preimage ONLY when
-    // non-DAI (appended after memo) — legacy DAI txs hash exactly as before.
-    const payload = JSON.stringify({
-      from: this.from,
-      to: this.to,
-      amount: this.amount,
-      fee: this.fee,
-      nonce: this.nonce,
-      timestamp: this.timestamp,
-      memo: this.memo,
-      ...(this.currency ? { currency: this.currency } : {}),
-    });
-    return crypto.createHash('sha256').update(payload).digest('hex');
+    // wallet signer and SDK signers. `openapi` enters the preimage only when
+    // present, after memo. `currency` enters only when non-DAI, after that.
+    // A transfer with neither hashes exactly as before.
+    return crypto.createHash('sha256').update(canonicalTxPreimage(this)).digest('hex');
   }
 
   sign(identityWallet) {
-    this.signature        = identityWallet.sign(this.txHash);
+    const signed = identityWallet.signHybrid(this.txHash);
+    this.signature        = signed.signature;
     this.signingPublicKey = identityWallet.signingPublicKey;
+    this.mldsaSignature   = signed.mldsaSignature;
+    this.mldsaPublicKey   = signed.mldsaPublicKey;
     return this;
   }
 
@@ -68,7 +74,10 @@ export class DAITransaction {
     // signature+hash pair lifted from a smaller/differently-routed past transaction by
     // the same sender while carrying an attacker-chosen amount/recipient.
     if (this.txHash !== this._computeHash()) return false;
-    return Wallet.verifySignature(this.signingPublicKey, this.txHash, this.signature);
+    return Wallet.verifyHybrid(
+      this.signingPublicKey, this.txHash, this.signature,
+      this.mldsaPublicKey, this.mldsaSignature,
+    );
   }
 
   toJSON() { return { ...this }; }
@@ -155,6 +164,12 @@ export class TxMempool {
     if (this.spentTxHashes.has(tx.txHash)) return { error: 'tx already mined' };
     if (this.txs.has(tx.txHash)) return { error: 'duplicate tx' };
     if (!tx.verify())             return { error: 'invalid signature' };
+    const pinned = this.getLedger?.()?.mldsaKeys?.get(tx.from) || null;
+    const why = Wallet.authorizeSignature(
+      tx.signingPublicKey, tx.txHash, tx.signature,
+      tx.mldsaPublicKey, tx.mldsaSignature, pinned,
+    );
+    if (why) return { error: why };
     if (tx.amount <= 0)           return { error: 'amount must be positive' };
 
     // Nonce check: must equal current confirmed nonce + 1 + any pending nonces

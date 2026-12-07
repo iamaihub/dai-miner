@@ -27,6 +27,7 @@ function transferEntry(tx, block) {
     fee: tx.fee || 0,
     currency: tx.currency || 'DAI',
     memo: tx.memo || '',
+    ...(tx.openapi ? { openapi: tx.openapi } : {}),
     timestamp: tx.timestamp ?? block.timestamp,
     blockHeight: block.height,
     status: 'mined',

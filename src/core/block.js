@@ -21,6 +21,8 @@ export class DAIBlock {
     chainWork = '0',       // cumulative difficulty as hex bigint string (Fix 3)
     minerSignature = null, // ed25519 signature over block hash (Fix 2)
     minerSigningPublicKey = null,
+    minerMldsaPublicKey = null,  // raw ML-DSA-65 public key, base64; absent on legacy blocks
+    minerMldsaSignature = null,  // ML-DSA-65 signature over the same block hash
     stateRoot = null,      // SHA-256 of sorted {address,balance,nonce} at this height
     brainStateRoot = null, // SHA-256 of weights.json + pools.json at this height
     genesisAllocations,    // migration genesis only: [{address, balance, nonce}] minted at height 0
@@ -38,6 +40,9 @@ export class DAIBlock {
     this.chainWork = chainWork;
     this.minerSignature = minerSignature;
     this.minerSigningPublicKey = minerSigningPublicKey;
+    // Only set when present so a legacy block serializes without these keys.
+    if (minerMldsaPublicKey) this.minerMldsaPublicKey = minerMldsaPublicKey;
+    if (minerMldsaSignature) this.minerMldsaSignature = minerMldsaSignature;
     this.stateRoot = stateRoot;
     this.brainStateRoot = brainStateRoot;
     // Only set when present so normal blocks serialize/hash byte-identically to before.
@@ -73,18 +78,24 @@ export class DAIBlock {
   // Called after the block hash is stable (PoW solved, nonce fixed).
   sign(identityWallet) {
     const hash = this.getHashSync();
-    this.minerSignature = identityWallet.sign(hash);
+    const signed = identityWallet.signHybrid(hash);
+    this.minerSignature = signed.signature;
     this.minerSigningPublicKey = identityWallet.signingPublicKey;
+    this.minerMldsaSignature = signed.mldsaSignature;
+    this.minerMldsaPublicKey = signed.mldsaPublicKey;
     return this;
   }
 
   // Verify the proposer's signature over the block hash.
+  // A legacy block has no ML-DSA fields and still verifies.
   verifySignature() {
     if (!this.minerSignature || !this.minerSigningPublicKey) return false;
-    return Wallet.verifySignature(
+    return Wallet.verifyHybrid(
       this.minerSigningPublicKey,
       this.getHashSync(),
-      this.minerSignature
+      this.minerSignature,
+      this.minerMldsaPublicKey,
+      this.minerMldsaSignature,
     );
   }
 

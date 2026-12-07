@@ -78,8 +78,9 @@ const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const nonce = wallet.nonce || 0;
 const amount = BUDGET;
 
-const txHash    = computeJobPaymentHash({ jobId, requesterAddress: wallet.address, minerAddress, amount, nonce });
-const signature = wallet.sign(txHash);
+const txHash = computeJobPaymentHash({ jobId, requesterAddress: wallet.address, minerAddress, amount, nonce });
+const signed = wallet.signHybrid(txHash);
+const signature = signed.signature;
 
 const job = {
   id: jobId,
@@ -91,12 +92,15 @@ const job = {
   },
   requesterAddress: wallet.address,
   maxBudget: amount,
-  paymentTx: { txHash, signature, nonce },
+  paymentTx: {
+    txHash, signature, nonce,
+    mldsaSignature: signed.mldsaSignature, mldsaPublicKey: signed.mldsaPublicKey,
+  },
   createdAt: Date.now(),
 };
 
 // 4. Self-check before sending.
-const ok = Wallet.verifySignature(wallet.signingPublicKey, txHash, signature);
+const ok = Wallet.verifyHybrid(wallet.signingPublicKey, txHash, signature, signed.mldsaPublicKey, signed.mldsaSignature);
 console.log(`Miner         : ${base} (${minerAddress})`);
 console.log(`Wallet        : ${wallet.address}`);
 console.log(`Job           : ${jobId} (type=${job.type}, budget=${amount} μDAI, nonce=${nonce})`);

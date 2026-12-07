@@ -6,6 +6,7 @@ import {
   evaluateReorg,
   signCheckpoint,
   verifyCheckpoint,
+  checkpointMessage,
   chainHonorsCheckpoint,
 } from '../src/consensus/finality.js';
 import { Wallet } from '../src/wallet/wallet.js';
@@ -130,6 +131,26 @@ describe('signed checkpoint', () => {
   it('rejects malformed checkpoints', () => {
     expect(verifyCheckpoint(null).ok).toBe(false);
     expect(verifyCheckpoint({ height: 1 }).ok).toBe(false);
+  });
+
+  it('requires the pinned ML-DSA key after one has been recorded', () => {
+    const cp = signCheckpoint(signer, cpData);
+    expect(verifyCheckpoint(cp, { pinnedMldsaKey: signer.mldsaPublicKey }).ok).toBe(true);
+
+    const legacy = { ...cp };
+    delete legacy.mldsaPublicKey;
+    delete legacy.mldsaSignature;
+    const stripped = verifyCheckpoint(legacy, { pinnedMldsaKey: signer.mldsaPublicKey });
+    expect(stripped.ok).toBe(false);
+    expect(stripped.reason).toMatch(/hybrid signature required/);
+
+    const other = Wallet.generate();
+    const swapped = signCheckpoint(other, cpData);
+    swapped.signingPublicKey = signer.signingPublicKey;
+    swapped.signature = signer.sign(checkpointMessage(cpData));
+    const mismatch = verifyCheckpoint(swapped, { pinnedMldsaKey: signer.mldsaPublicKey });
+    expect(mismatch.ok).toBe(false);
+    expect(mismatch.reason).toMatch(/ml-dsa key mismatch/);
   });
 });
 

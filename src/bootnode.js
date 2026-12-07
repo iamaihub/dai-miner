@@ -428,6 +428,7 @@ if (chain.length === 0) {
 }
 
 let txLedger = replayChainLedger(chain);
+jobBoard.mldsaPin = (addr) => txLedger?.mldsaKeys?.get(addr) || null;
 
 function refreshTxLedger() {
   txLedger = replayChainLedger(chain);

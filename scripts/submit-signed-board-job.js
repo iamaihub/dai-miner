@@ -61,7 +61,8 @@ const nonce = wallet.nonce || 0;
 const amount = BUDGET;
 
 const txHash    = computeBoardJobPaymentHash({ jobId, requesterAddress: wallet.address, amount, nonce });
-const signature = wallet.sign(txHash);
+const signed = wallet.signHybrid(txHash);
+const signature = signed.signature;
 
 const job = {
   id: jobId,
@@ -77,12 +78,15 @@ const job = {
   maxBudget: amount,               // must equal the signed `amount`
   // The board checks this key against requesterAddress and verifies the proof
   // with it — without it every submit is rejected with PAYMENT_KEY.
-  paymentTx: { txHash, signature, nonce, signingPublicKey: wallet.signingPublicKey },
+  paymentTx: {
+    txHash, signature, nonce, signingPublicKey: wallet.signingPublicKey,
+    mldsaSignature: signed.mldsaSignature, mldsaPublicKey: signed.mldsaPublicKey,
+  },
   createdAt: Date.now(),
 };
 
 // 3. Self-check: the proof must verify against our own key before we send it.
-const ok = Wallet.verifySignature(wallet.signingPublicKey, txHash, signature);
+const ok = Wallet.verifyHybrid(wallet.signingPublicKey, txHash, signature, signed.mldsaPublicKey, signed.mldsaSignature);
 console.log(`Wallet        : ${wallet.address}`);
 console.log(`Job           : ${jobId} (type=${job.type}, budget=${amount} μDAI, nonce=${nonce})`);
 console.log(`Encryption    : ${PLAIN ? 'OFF (--plain)' : 'ON'}${PLAIN ? '' : `  encPubKey=${encPub}`}`);

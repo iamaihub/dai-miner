@@ -56,6 +56,7 @@ import { estimateJob, EstimateError } from './jobs/estimate.js';
 import { DIRECT_SYSTEM_PROMPT, datasetJobSystemPrompt, knowledgeSkillSystemPrompt, skillJobSystemPrompt } from './jobs/prompts.js';
 import { BrainSync } from './brain/brain-sync.js';
 import { DAITransaction, TxMempool } from './core/transaction.js';
+import { canonicalize, normalizeOpenapiInstruction } from './core/openapi-instruction.js';
 import { BalanceJournal } from './storage/balance-journal.js';
 import { IPFSSync } from './storage/ipfs-sync.js';
 import { ensureKubo, kuboApiUrl, kuboGatewayUrl } from './storage/kubo-server.js';
@@ -1927,8 +1928,14 @@ export class DAIMinerNode {
               nonce,
               currency: payCur,
             });
-            const signature = wallet.sign(txHash);
-            return res.end(JSON.stringify({ requesterAddress, amount, currency: payCur, txHash, signature, signingPublicKey: wallet.signingPublicKey }));
+            const signed = wallet.signHybrid(txHash);
+            return res.end(JSON.stringify({
+              requesterAddress, amount, currency: payCur, txHash,
+              signature: signed.signature,
+              signingPublicKey: wallet.signingPublicKey,
+              mldsaSignature: signed.mldsaSignature,
+              mldsaPublicKey: signed.mldsaPublicKey,
+            }));
           } catch (e) {
             res.statusCode = 400;
             res.end(JSON.stringify({ error: e.message }));
@@ -1955,7 +1962,8 @@ export class DAIMinerNode {
           .map(tx => ({
             id: tx.txHash || null, type: 'transfer', from: tx.from, to: tx.to,
             amount: tx.amount, fee: tx.fee || 0, currency: tx.currency || 'DAI',
-            memo: tx.memo || '', timestamp: tx.timestamp, blockHeight: null, status: 'pending',
+            memo: tx.memo || '', ...(tx.openapi ? { openapi: tx.openapi } : {}),
+            timestamp: tx.timestamp, blockHeight: null, status: 'pending',
           }));
 
         return res.end(JSON.stringify({ address, transactions: [...pending, ...mined] }));
@@ -1979,7 +1987,8 @@ export class DAIMinerNode {
           return res.end(JSON.stringify({
             id: pending.txHash, type: 'transfer', from: pending.from, to: pending.to,
             amount: pending.amount, fee: pending.fee || 0, currency: pending.currency || 'DAI',
-            memo: pending.memo || '', timestamp: pending.timestamp, blockHeight: null, status: 'pending',
+            memo: pending.memo || '', ...(pending.openapi ? { openapi: pending.openapi } : {}),
+            timestamp: pending.timestamp, blockHeight: null, status: 'pending',
           }));
         }
         return res.end(JSON.stringify(entry));
@@ -2064,7 +2073,9 @@ export class DAIMinerNode {
         req.on('data', chunk => body += chunk);
         req.on('end', async () => {
           try {
-            const { from, to, amount, fee = 0, memo = '', currency = 'DAI', idempotencyKey } = JSON.parse(body);
+            const { from, to, amount, fee = 0, memo = '', currency = 'DAI', idempotencyKey, openapi } = JSON.parse(body);
+            const instruction = normalizeOpenapiInstruction(openapi);
+            const instructionKey = instruction ? canonicalize(instruction) : '';
             const cur = normalizeCurrency(currency);
             if (!isKnownAsset(cur)) {
               res.statusCode = 400;
@@ -2081,7 +2092,7 @@ export class DAIMinerNode {
             // Idempotency — a retried send (client timed out but the tx was actually
             // accepted) must not create a SECOND transfer with the next nonce.
             //  1) explicit idempotencyKey: return the same result for ~10 min.
-            //  2) no key: if an identical (from,to,amount,memo) tx is already pending
+            //  2) no key: if an identical (from,to,amount,memo,openapi) tx is already pending
             //     in the mempool, return it instead of building a new one. This is
             //     exactly the retry-while-pending case; intentional repeats after the
             //     first mines are still allowed (nothing pending to match).
@@ -2096,6 +2107,7 @@ export class DAIMinerNode {
             } else {
               const dup = this.txMempool.getPending(1000).find(t =>
                 t.from === from && t.to === to && t.amount === amt && (t.memo || '') === (memo || '') &&
+                (t.openapi ? canonicalize(t.openapi) : '') === instructionKey &&
                 (t.currency || 'DAI') === cur);
               if (dup) {
                 return res.end(JSON.stringify({ success: true, txHash: dup.txHash, status: 'pending', idempotent: true, message: 'Identical transfer already pending — not resent' }));
@@ -2111,7 +2123,7 @@ export class DAIMinerNode {
             const confirmedNonce = this._confirmedNonce(from);
             const pendingNonce   = this.txMempool.accountPendingNonce.get(from) ?? confirmedNonce;
             const nonce = pendingNonce + 1;
-            const tx = new DAITransaction({ from, to, amount: amt, fee, nonce, memo, currency: cur });
+            const tx = new DAITransaction({ from, to, amount: amt, fee, nonce, memo, openapi: instruction, currency: cur });
             tx.sign(senderWallet);
 
             const submitResult = this.txMempool.submit(tx);
@@ -2279,7 +2291,12 @@ export class DAIMinerNode {
                   code: 'PAYMENT_PROOF_MISMATCH',
                 }));
               }
-              if (!Wallet.verifySignature(senderWallet.signingPublicKey, expectedHash, paymentTx.signature)) {
+              const payWhy = Wallet.authorizeSignature(
+                senderWallet.signingPublicKey, expectedHash, paymentTx.signature,
+                paymentTx.mldsaPublicKey, paymentTx.mldsaSignature,
+                this.txLedger?.mldsaKeys?.get(job.requesterAddress) || null,
+              );
+              if (payWhy) {
                 res.statusCode = 403;
                 return res.end(JSON.stringify({ error: 'Invalid payment signature', code: 'INVALID_PAYMENT_SIGNATURE' }));
               }
@@ -2308,7 +2325,12 @@ export class DAIMinerNode {
                   code: 'PAYMENT_PROOF_REQUIRED',
                 }));
               }
-              if (!Wallet.verifySignature(senderWallet.signingPublicKey, paymentTx.txHash, paymentTx.signature)) {
+              const payWhy = Wallet.authorizeSignature(
+                senderWallet.signingPublicKey, paymentTx.txHash, paymentTx.signature,
+                paymentTx.mldsaPublicKey, paymentTx.mldsaSignature,
+                this.txLedger?.mldsaKeys?.get(job.requesterAddress) || null,
+              );
+              if (payWhy) {
                 res.statusCode = 403;
                 return res.end(JSON.stringify({ error: 'Invalid payment signature' }));
               }
@@ -6310,7 +6332,13 @@ export class DAIMinerNode {
           const cp = await r.json();
           if (!cp || typeof cp.height !== 'number') continue;
 
-          const v = verifyCheckpoint(cp, { pinnedPublicKey });
+          let pinnedMldsaKey = null;
+          if (pinnedPublicKey && this.txLedger) {
+            const pin = String(pinnedPublicKey).trim();
+            const addr = pin.startsWith('dai') ? pin : Wallet.deriveAddressFromSigningKey(pin);
+            if (addr) pinnedMldsaKey = this.txLedger.mldsaKeys.get(addr) || null;
+          }
+          const v = verifyCheckpoint(cp, { pinnedPublicKey, pinnedMldsaKey });
           if (!v.ok) {
             console.warn(`[DAI-Miner] Ignoring checkpoint from ${base}: ${v.reason}`);
             continue;
@@ -6725,20 +6753,20 @@ export class DAIMinerNode {
 
     // P2P exchange order/trade sync
     this.gossip.subscribe('p2p-order', (order) => {
-      const v = verifyP2PAuthBlob(order?._auth);
+      const v = verifyP2PAuthBlob(order?._auth, (addr) => this.txLedger?.mldsaKeys?.get(addr) || null);
       if (!v.ok) return;
       if (order.maker && order.maker !== v.address) return;
       try { this.p2pOrderStore.ingestGossipOrder(order); } catch { /* ignore malformed */ }
     });
     this.gossip.subscribe('p2p-trade', (trade) => {
-      const v = verifyP2PAuthBlob(trade?._auth);
+      const v = verifyP2PAuthBlob(trade?._auth, (addr) => this.txLedger?.mldsaKeys?.get(addr) || null);
       if (!v.ok) return;
       if (trade.taker && trade.taker !== v.address && trade.maker && trade.maker !== v.address) return;
       try { this.p2pOrderStore.ingestGossipTrade(trade); } catch { /* ignore malformed */ }
     });
     this.gossip.subscribe('p2p-referral', (m) => {
       if (!m?.address || !m?.referrer) return;
-      const v = verifyP2PAuthBlob(m._auth);
+      const v = verifyP2PAuthBlob(m._auth, (addr) => this.txLedger?.mldsaKeys?.get(addr) || null);
       if (!v.ok || v.address !== m.address) return;
       try { this.p2pReferral.applyReferralFromGossip(m.address, m.referrer); } catch { /* ignore */ }
     });
@@ -6746,7 +6774,7 @@ export class DAIMinerNode {
     // Do not apply RAM here: the origin already did, and everyone else applies
     // from the block. Unverified objects are dropped (fund-theft otherwise).
     this.gossip.subscribe('p2p-transition', (t) => {
-      const v = verifyGossipedP2PTransition(t);
+      const v = verifyGossipedP2PTransition(t, (addr) => this.txLedger?.mldsaKeys?.get(addr) || null);
       if (!v.ok) return;
       this._queueP2PTransition(t, { appliedLocally: false });
     });
@@ -6869,6 +6897,12 @@ export class DAIMinerNode {
     const appliedTxHashes = [];
     for (const txData of (block.transactions || [])) {
       const tx = DAITransaction.fromJSON(txData);
+      const pinnedSpend = Wallet.authorizeSignature(
+        tx.signingPublicKey, tx.txHash, tx.signature,
+        tx.mldsaPublicKey, tx.mldsaSignature,
+        this.txLedger?.mldsaKeys?.get(tx.from) || null,
+      );
+      if (pinnedSpend) continue;
       const result = this.walletManager.applyTransaction(tx);
       if (result === true) {
         const txCur = tx.currency || 'DAI';
@@ -6958,6 +6992,7 @@ export class DAIMinerNode {
   async _refreshTxLedger() {
     this.txLedger = await replayChainLedgerAsync(this.chain, { applyP2P: true });
     this.txMempool.setSpentTxHashes(this.txLedger.spentTxHashes);
+    this.walletManager?.setMldsaPins(this.txLedger.mldsaKeys);
   }
 
   _advanceTxLedger(block) {
@@ -7042,6 +7077,7 @@ export class DAIMinerNode {
     this.txLedger = ledger;
     this.txIndex.rebuild(this.chain);
     this.txMempool.setSpentTxHashes(ledger.spentTxHashes);
+    this.walletManager?.setMldsaPins(ledger.mldsaKeys);
 
     const balances = ledger.balances;
     const nonces   = ledger.nonces;
@@ -8060,6 +8096,15 @@ export class DAIMinerNode {
     const rolledBack = this.chain.splice(commonHeight + 1);
     console.log(`[DAI-Miner] Reorg: rolling back ${rolledBack.length} blocks to height ${commonHeight}`);
 
+    // A pin learned only on the losing branch must not reject the winning one.
+    // Balances and nonces stay as they were until the canonical replay below;
+    // only the key map is rolled back to the ancestor, which is now this.chain.
+    if (rolledBack.length > 0 && this.txLedger) {
+      const ancestor = await replayChainLedgerAsync(this.chain, { applyP2P: true });
+      this.txLedger.mldsaKeys = ancestor.mldsaKeys;
+      this.walletManager?.setMldsaPins(ancestor.mldsaKeys);
+    }
+
     // Undo balance changes for rolled-back blocks
     const undone = this.balanceJournal.rollbackTo(commonHeight);
 
@@ -8118,6 +8163,7 @@ export class DAIMinerNode {
       const canonical = await replayChainLedgerAsync(this.chain, { applyP2P: true });
       this.txLedger = canonical;
       this.txMempool.setSpentTxHashes(canonical.spentTxHashes);
+      this.walletManager?.setMldsaPins(canonical.mldsaKeys);
       for (const addr of touched) {
         const bal = canonical.getBalance(addr);
         const non = canonical.getNonce(addr);
@@ -8490,7 +8536,12 @@ export class DAIMinerNode {
       return false;
     }
     const expectedHash = computeBoardJobPaymentHash({ jobId, requesterAddress, amount: maxBudget, nonce: paymentTx.nonce });
-    if (paymentTx.txHash !== expectedHash || !Wallet.verifySignature(senderWallet.signingPublicKey, expectedHash, paymentTx.signature)) {
+    const boardPayWhy = Wallet.authorizeSignature(
+      senderWallet.signingPublicKey, expectedHash, paymentTx.signature,
+      paymentTx.mldsaPublicKey, paymentTx.mldsaSignature,
+      this.txLedger?.mldsaKeys?.get(requesterAddress) || null,
+    );
+    if (paymentTx.txHash !== expectedHash || boardPayWhy) {
       console.warn(`[DAI-Miner] Board fee job ${jobId}: invalid payment proof — not settling`);
       return false;
     }
@@ -9655,7 +9706,12 @@ export class DAIMinerNode {
     const nonce = this.walletManager.getNonce(requesterAddress);
     const expectedHash = computeJobPaymentHash({ jobId, requesterAddress, minerAddress: this.config.wallet, amount: maxBudget, nonce });
     if (paymentTx.txHash !== expectedHash) return { status: 403, code: 'PAYMENT_PROOF_MISMATCH', error: 'Payment proof does not match this request (jobId, amount, miner, or nonce mismatch).' };
-    if (!Wallet.verifySignature(senderWallet.signingPublicKey, expectedHash, paymentTx.signature)) return { status: 403, code: 'INVALID_PAYMENT_SIGNATURE', error: 'Invalid payment signature' };
+    const paidWhy = Wallet.authorizeSignature(
+      senderWallet.signingPublicKey, expectedHash, paymentTx.signature,
+      paymentTx.mldsaPublicKey, paymentTx.mldsaSignature,
+      this.txLedger?.mldsaKeys?.get(requesterAddress) || null,
+    );
+    if (paidWhy) return { status: 403, code: 'INVALID_PAYMENT_SIGNATURE', error: 'Invalid payment signature' };
 
     // Atomic nonce-checked debit into escrow (rejects replay / stale nonce / low balance).
     const job = { id: jobId, type: 'compute', requesterAddress, maxBudget, payload: {} };
@@ -10120,6 +10176,12 @@ export class DAIMinerNode {
       const appliedTxHashes = [];
       for (const txData of (newBlock.transactions || [])) {
         const tx = DAITransaction.fromJSON(txData);
+        const pinnedSpend = Wallet.authorizeSignature(
+          tx.signingPublicKey, tx.txHash, tx.signature,
+          tx.mldsaPublicKey, tx.mldsaSignature,
+          this.txLedger?.mldsaKeys?.get(tx.from) || null,
+        );
+        if (pinnedSpend) continue;
         if (this.walletManager.applyTransaction(tx) === true) {
           const txCur = tx.currency || 'DAI';
           appliedTxHashes.push(tx.txHash);

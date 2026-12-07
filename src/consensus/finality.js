@@ -66,13 +66,18 @@ export function checkpointMessage({ height, hash }) {
 
 /** Sign a finalized (height, hash) with a Wallet. Returns the wire checkpoint. */
 export function signCheckpoint(wallet, { height, hash }) {
-  const signature = wallet.sign(checkpointMessage({ height, hash }));
+  const message = checkpointMessage({ height, hash });
+  const signed = typeof wallet.signHybrid === 'function' ? wallet.signHybrid(message) : { signature: wallet.sign(message) };
   return {
     height,
     hash,
     timestamp: Date.now(),
     signingPublicKey: wallet.signingPublicKey,
-    signature,
+    signature: signed.signature,
+    ...(signed.mldsaSignature ? {
+      mldsaSignature: signed.mldsaSignature,
+      mldsaPublicKey: signed.mldsaPublicKey,
+    } : {}),
   };
 }
 
@@ -80,7 +85,7 @@ export function signCheckpoint(wallet, { height, hash }) {
  * Verify a checkpoint's signature and, when a key is pinned, that it was signed
  * by that exact key. Returns { ok, reason? }.
  */
-export function verifyCheckpoint(cp, { pinnedPublicKey = null } = {}) {
+export function verifyCheckpoint(cp, { pinnedPublicKey = null, pinnedMldsaKey = null } = {}) {
   if (!cp || typeof cp.height !== 'number' || !cp.hash || !cp.signature || !cp.signingPublicKey) {
     return { ok: false, reason: 'malformed checkpoint' };
   }
@@ -92,12 +97,19 @@ export function verifyCheckpoint(cp, { pinnedPublicKey = null } = {}) {
       : cp.signingPublicKey.trim() === pin;
     if (!matches) return { ok: false, reason: 'checkpoint not signed by pinned key' };
   }
-  const ok = Wallet.verifySignature(
+  const why = Wallet.authorizeSignature(
     cp.signingPublicKey,
     checkpointMessage({ height: cp.height, hash: cp.hash }),
     cp.signature,
+    cp.mldsaPublicKey,
+    cp.mldsaSignature,
+    pinnedMldsaKey,
   );
-  return ok ? { ok: true } : { ok: false, reason: 'invalid checkpoint signature' };
+  if (!why) return { ok: true };
+  if (why === 'invalid signature' || why === 'invalid ml-dsa signature') {
+    return { ok: false, reason: 'invalid checkpoint signature' };
+  }
+  return { ok: false, reason: why };
 }
 
 /**

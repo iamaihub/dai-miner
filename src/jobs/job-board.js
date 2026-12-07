@@ -109,7 +109,16 @@ export class JobBoard {
       if (job.paymentTx.txHash !== expected) {
         return { error: 'payment proof does not match this job', code: 'PAYMENT_PROOF_MISMATCH' };
       }
-      if (!Wallet.verifySignature(job.signingPublicKey || job.paymentTx.signingPublicKey, expected, job.paymentTx.signature)) {
+      const pinned = typeof this.mldsaPin === 'function' ? (this.mldsaPin(job.requesterAddress) || null) : null;
+      const payWhy = Wallet.authorizeSignature(
+        job.signingPublicKey || job.paymentTx.signingPublicKey,
+        expected,
+        job.paymentTx.signature,
+        job.paymentTx.mldsaPublicKey,
+        job.paymentTx.mldsaSignature,
+        pinned,
+      );
+      if (payWhy) {
         return { error: 'invalid payment signature', code: 'INVALID_PAYMENT_SIGNATURE' };
       }
     }

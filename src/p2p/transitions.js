@@ -46,6 +46,10 @@ export function makeP2PAuth(body, payload) {
   return {
     signingPublicKey: body.signingPublicKey,
     signature: body.signature,
+    ...(body.mldsaPublicKey && body.mldsaSignature ? {
+      mldsaPublicKey: body.mldsaPublicKey,
+      mldsaSignature: body.mldsaSignature,
+    } : {}),
     payload: { ...payload },
   };
 }
@@ -55,28 +59,33 @@ export function makeP2PAuth(body, payload) {
  * to live on this node — only that the signature binds to the address.
  */
 /** Verify a signed P2P auth blob (create-order, referral, …) without a local wallet file. */
-export function verifyP2PAuthBlob(auth) {
+export function verifyP2PAuthBlob(auth, pinForAddress = null) {
   if (!auth?.signature || !auth?.signingPublicKey || !auth?.payload || typeof auth.payload !== 'object') {
     return { ok: false, reason: 'missing auth' };
   }
   const bound = Wallet.deriveAddressFromSigningKey(auth.signingPublicKey);
   if (!bound) return { ok: false, reason: 'invalid key' };
+  const pinned = typeof pinForAddress === 'function' ? (pinForAddress(bound) || null) : (pinForAddress || null);
   const primary = JSON.stringify({ ...auth.payload, address: bound });
-  if (Wallet.verifySignature(auth.signingPublicKey, primary, auth.signature)) {
-    return { ok: true, address: bound };
-  }
+  const primaryWhy = Wallet.authorizeSignature(
+    auth.signingPublicKey, primary, auth.signature,
+    auth.mldsaPublicKey, auth.mldsaSignature, pinned,
+  );
+  if (!primaryWhy) return { ok: true, address: bound };
   const sent = auth.payload.address;
   if (sent && sent !== bound) {
     const alt = JSON.stringify({ ...auth.payload, address: sent });
-    if (Wallet.verifySignature(auth.signingPublicKey, alt, auth.signature)) {
-      return { ok: true, address: bound };
-    }
+    const altWhy = Wallet.authorizeSignature(
+      auth.signingPublicKey, alt, auth.signature,
+      auth.mldsaPublicKey, auth.mldsaSignature, pinned,
+    );
+    if (!altWhy) return { ok: true, address: bound };
   }
-  return { ok: false, reason: 'invalid signature' };
+  return { ok: false, reason: primaryWhy || 'invalid signature' };
 }
 
-export function verifyGossipedP2PTransition(t) {
+export function verifyGossipedP2PTransition(t, pinForAddress = null) {
   if (!t || !P2P_TRANSITION_TYPES.has(t.type)) return { ok: false, reason: 'unknown type' };
   if (!p2pTransitionKey(t)) return { ok: false, reason: 'unkeyed' };
-  return verifyP2PAuthBlob(t._auth);
+  return verifyP2PAuthBlob(t._auth, pinForAddress);
 }
