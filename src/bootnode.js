@@ -37,6 +37,7 @@ import { envelopeSignPayload } from './network/p2p-gossip.js';
 import { Wallet } from './wallet/wallet.js';
 import { IPFSStore } from './storage/ipfs-store.js';
 import { JobBoard } from './jobs/job-board.js';
+import { selectHardwareRow, readHardwareReport } from './compute/hardware-row.js';
 import { findJobRecord } from './chain/chain-job-index.js';
 
 const ipfsStore = new IPFSStore();
@@ -225,7 +226,13 @@ const BRAIN_EVENTS_FILE = path.join(DATA_DIR, 'brain_events.json');
 const MAX_BRAIN_EVENTS = 10000; // rolling window
 
 // NAT-friendly pull-based compute job distribution (see job-board.js).
-const jobBoard = new JobBoard();
+// The in-flight cap is this machine's hardware parallel. A worker with no
+// settled job, or a score below 100, is still capped at one inside JobBoard.
+const hardwareRow = selectHardwareRow(readHardwareReport());
+console.log(`[Bootnode] Hardware row device=${hardwareRow.device} gpu_layers=${hardwareRow.gpu_layers} ctx_size=${hardwareRow.ctx_size} parallel=${hardwareRow.parallel}`);
+const jobBoard = new JobBoard({
+  maxInflightPerWorker: Math.max(1, parseInt(hardwareRow.parallel, 10) || 1),
+});
 
 /** Verify a signed board action. Returns { wallet } (canonical) or { error }. */
 function verifyBoardAuth({ wallet, signingPublicKey, signature, timestamp }, action, extraFields = {}) {

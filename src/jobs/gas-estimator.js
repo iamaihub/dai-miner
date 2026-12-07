@@ -57,15 +57,20 @@ export const GAS = {
   // uDAI buys more output tokens (see outputTokenCap) — but only up to here.
   // Two reasons it must be bounded, not "budget ÷ price" unbounded:
   //   1. Context window: total tokens (prompt + output) can't exceed the model's
-  //      ctx (QVAC_CTX_SIZE, default 8192). Overshooting truncates or corrupts.
+  //      per-slot window (ctx_size / parallel). Overshooting truncates or corrupts.
   //   2. Quality: small instruct models (qwen3-0.6b..8b) stay coherent for a
   //      bounded reply and then degrade into repetition/rambling if pushed to
   //      keep generating. Past OUTPUT_HARD_MAX a longer cap buys worse output,
   //      not more value — so extra budget becomes queue priority only.
-  CONTEXT_TOKENS:     8192,       // must match QVAC_CTX_SIZE in qvac-models.js
+  // Full loaded ctx_size from the hardware row, not the per-slot share.
+  // The loader overwrites this. Per-slot context is ctx_size / parallel.
+  CONTEXT_TOKENS:     8192,
   CONTEXT_MARGIN:      256,       // headroom so we never brush the ctx limit
   OUTPUT_HARD_MAX:    4096,       // quality ceiling on generated output tokens
 };
+
+// Slots that share the loaded window. 1 until the hardware row is applied.
+let _loadedParallel = 1;
 
 export function detectChainCount(address) {
   if (!address) return 2;
@@ -108,18 +113,30 @@ export function estimateChatTokens(promptTokens, maxOutputTokens, cap = GAS.OUTP
 // quality ceiling (GAS.OUTPUT_HARD_MAX): beyond that a longer cap only degrades
 // the reply, so extra budget buys queue priority, not more tokens. The requester
 // still pays the full bid (no refund) — this only bounds generation length.
-/** The loaded context window. The model loader overwrites this at load time. */
-export function setLoadedContextTokens(n) {
+/**
+ * The loaded context window and how many slots share it.
+ * `n` is the model's ctx_size. `parallel` is the hardware row's slot count.
+ */
+export function setLoadedContextTokens(n, parallel) {
   const v = Math.floor(Number(n));
   if (v > 0) GAS.CONTEXT_TOKENS = v;
+  if (parallel != null && parallel !== '') {
+    const p = Math.floor(Number(parallel));
+    if (p > 0) _loadedParallel = p;
+  }
+}
+
+/** Hardware-row slot count. At least 1. */
+export function loadedParallel() {
+  return Math.max(1, _loadedParallel);
 }
 
 /**
- * Per-slot context a request is allowed to name. Parallel slots share one
- * window; until the hardware row sets parallel, the slot is the whole window.
+ * Per-slot context a request is allowed to name.
+ * Parallel slots share one window, so each slot is ctx_size / parallel.
  */
 export function loadedSlotContextTokens() {
-  return GAS.CONTEXT_TOKENS;
+  return Math.floor(GAS.CONTEXT_TOKENS / loadedParallel());
 }
 
 /** Positive integer maxOutputTokens / max_tokens, or null when the caller omitted it. */
@@ -139,7 +156,7 @@ export function readMaxOutputTokens(job) {
 export function jobOutputLimit({ maxOutputTokens = null, maxBudget = 0, gasPrice = GAS.DEFAULT_GAS_PRICE, promptTokens = 0 } = {}) {
   const requested = (Number.isInteger(maxOutputTokens) && maxOutputTokens > 0) ? maxOutputTokens : 512;
   const prompt = Math.max(0, Math.round(promptTokens || 0));
-  const room = Math.max(0, GAS.CONTEXT_TOKENS - GAS.CONTEXT_MARGIN - prompt);
+  const room = Math.max(0, loadedSlotContextTokens() - GAS.CONTEXT_MARGIN - prompt);
   const budgetCap = (maxBudget > 0) ? outputTokenCap(maxBudget, gasPrice, prompt) : room;
   return Math.max(0, Math.min(requested, budgetCap, room, GAS.OUTPUT_HARD_MAX));
 }
@@ -171,7 +188,7 @@ export function outputTokenCap(maxBudget, gasPrice = GAS.DEFAULT_GAS_PRICE, prom
   // zero/negative only; flooring fractional prices to 1 would understate the cap.
   const price = (typeof gasPrice === 'number' && gasPrice > 0) ? gasPrice : GAS.DEFAULT_GAS_PRICE;
   const budgetTokens = Math.floor(maxBudget / price) - prompt;
-  const contextTokens = GAS.CONTEXT_TOKENS - GAS.CONTEXT_MARGIN - prompt;
+  const contextTokens = loadedSlotContextTokens() - GAS.CONTEXT_MARGIN - prompt;
   return Math.max(0, Math.min(budgetTokens, contextTokens, GAS.OUTPUT_HARD_MAX));
 }
 

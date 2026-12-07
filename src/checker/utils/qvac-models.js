@@ -19,21 +19,36 @@
 // ── Config (env-overridable) ────────────────────────────────────────────────
 const DEFAULT_MODEL = process.env.QVAC_DEFAULT_MODEL || 'QWEN3_1_7B_INST_Q4';
 const MAX_RESIDENT  = Math.max(1, parseInt(process.env.QVAC_MAX_RESIDENT || '2', 10));
-const CTX_SIZE      = parseInt(process.env.QVAC_CTX_SIZE || '8192', 10);
 const ENABLED       = process.env.QVAC_DISABLED !== '1';
+
+// The hardware row replaces the old QVAC_CTX_SIZE pin. device, gpu_layers,
+// ctx_size, and parallel are strings. A request does not change them.
+const { selectHardwareRow, readHardwareReport } = require('../../compute/hardware-row.cjs');
+function chosenHardwareRow() {
+  const injected = globalThis.__DAI_HARDWARE_ROW;
+  if (injected && injected.ctx_size && injected.parallel && injected.device != null && injected.gpu_layers != null) {
+    return injected;
+  }
+  const row = selectHardwareRow(readHardwareReport());
+  console.log(`[qvac] Hardware row device=${row.device} gpu_layers=${row.gpu_layers} ctx_size=${row.ctx_size} parallel=${row.parallel}`);
+  return row;
+}
+let HARDWARE_ROW = chosenHardwareRow();
+let _chatSlots = Math.max(1, parseInt(HARDWARE_ROW.parallel, 10) || 1);
 
 // Tell the fee estimator the window this process will actually run. The
 // estimator is ESM; this file is CJS, so the publish is a dynamic import.
-// Phase 3 replaces CTX_SIZE with the hardware row and publishes that row's
-// ctx_size from the same place.
-function publishLoadedContext(n) {
-  const v = parseInt(n, 10);
+function publishLoadedContext(ctx, parallel) {
+  const v = parseInt(ctx, 10);
+  const p = parseInt(parallel, 10);
   if (!(v > 0)) return;
   import('../../jobs/gas-estimator.js')
-    .then((m) => { if (typeof m.setLoadedContextTokens === 'function') m.setLoadedContextTokens(v); })
+    .then((m) => {
+      if (typeof m.setLoadedContextTokens === 'function') m.setLoadedContextTokens(v, p > 0 ? p : undefined);
+    })
     .catch(() => {});
 }
-publishLoadedContext(CTX_SIZE);
+publishLoadedContext(HARDWARE_ROW.ctx_size, HARDWARE_ROW.parallel);
 
 // Per-engine resident caps. Every loaded model used to compete for the same
 // MAX_RESIDENT slots regardless of what it actually was, so a resident chat
@@ -345,6 +360,31 @@ let _queue = Promise.resolve();
 function enqueue(fn) {
   _queue = _queue.then(fn, fn);
   return _queue;
+}
+
+// Chat completions share the model's parallel slots. parallel 1 stays on the
+// serial queue. parallel >= 2 runs that many chats at once and no more.
+const _chatWaiters = [];
+let _chatActive = 0;
+function enqueueChat(fn) {
+  if (_chatSlots <= 1) return enqueue(fn);
+  return new Promise((resolve, reject) => {
+    _chatWaiters.push({ fn, resolve, reject });
+    pumpChat();
+  });
+}
+function pumpChat() {
+  while (_chatActive < _chatSlots && _chatWaiters.length) {
+    const job = _chatWaiters.shift();
+    _chatActive++;
+    Promise.resolve()
+      .then(job.fn)
+      .then(job.resolve, job.reject)
+      .finally(() => {
+        _chatActive--;
+        pumpChat();
+      });
+  }
 }
 
 // Download/warm-up tracker — canonicalName → { model, requested, state, pct,
@@ -729,7 +769,18 @@ async function getModelId(requested, loadOpts = {}) {
   const loadOnce = async (src, label, clusterModelConfig) => {
     console.log(`[qvac] Loading model ${name}${label ? ` (${label})` : ''}...`);
     const extra = loadConfigFor(name, sdk, loadOpts.modelConfig);
-    const llmConfig = { ctx_size: CTX_SIZE, verbosity: 0, ...(clusterModelConfig || {}), ...extra };
+    const row = HARDWARE_ROW;
+    // Cluster may name its own device list. ctx_size and parallel stay on
+    // the hardware row, so one request cannot reload a larger context.
+    const llmConfig = {
+      verbosity: 0,
+      ...(clusterModelConfig || {}),
+      ...extra,
+      device: clusterModelConfig?.device || row.device,
+      gpu_layers: String(row.gpu_layers),
+      ctx_size: String(row.ctx_size),
+      parallel: String(row.parallel),
+    };
     const modelId = await sdk.loadModel({
       modelSrc: src,
       modelType: type,
@@ -918,7 +969,7 @@ async function chat(messages, opts = {}) {
     || (jsonSchema ? { type: 'json_schema', json_schema: jsonSchema }
       : (jsonMode ? { type: 'json_object' } : null));
 
-  return enqueue(async () => {
+  return enqueueChat(async () => {
     try {
       const modelId = await Promise.race([
         getModelId(model),
@@ -1137,6 +1188,10 @@ function status() {
     defaultModel: DEFAULT_MODEL,
     maxResident: MAX_RESIDENT,
     residentCaps: RESIDENT_CAPS,
+    ctx_size: HARDWARE_ROW.ctx_size,
+    parallel: HARDWARE_ROW.parallel,
+    device: HARDWARE_ROW.device,
+    gpu_layers: HARDWARE_ROW.gpu_layers,
     loaded: [..._loaded.entries()].map(([name, e]) => ({ name, type: e.type })),
     circuitOpen: circuitOpen(),
     fault: _backendFault,

@@ -19,6 +19,8 @@
 import { Wallet } from '../wallet/wallet.js';
 import { computeBoardJobPaymentHash } from './board-payment.js';
 import { prepareJob, BadIdentityJob } from './job-kind.js';
+import { settleFee, GAS } from './gas-estimator.js';
+import { slotCapFor } from '../consensus/reputation.js';
 
 // Job types whose compute must be paid for (parity with the miner's /job fee gate).
 // An identity scan is compute with skillId dai_identity, so it is in this set.
@@ -33,29 +35,47 @@ const DONE_PENDING_TTL_MS  = 24 * 60 * 60_000; // not yet included — don't dro
 const HANDOUT_LEASE_MS      = 120_000;  // re-offer a result to a proposer if not confirmed included
 const MAX_OPEN_JOBS         = 5_000;    // backpressure cap
 
-// Fairness: keep one fast-polling worker from claiming every job so home/NAT
-// nodes never get compute work (and never earn). Both guards are per-worker.
-// NOTE: these guards apply to FREE work-sharing only. PAID jobs run as a fee
-// auction (see below), where we deliberately want the fastest node to win.
+// Fairness: keep one fast-polling worker from claiming every free job so
+// home/NAT nodes still get work. The cooldown applies to free work-sharing.
+// The in-flight cap applies to every claim, paid or free. The cap is the
+// hardware parallel (passed in by the bootnode), and 1 when the worker has
+// no settled job or a reputation below 100.
 export const CLAIM_COOLDOWN_MS   = 5_000; // after a claim, a worker yields this long so slower pollers get a turn
-const MAX_INFLIGHT_PER_WORKER    = 1;     // a worker may hold at most this many un-resulted claims at once
+const MAX_INFLIGHT_PER_WORKER    = 1;     // fallback when the caller does not pass the hardware parallel
 
 // Fee auction for PAID jobs: a paid job is a bid. It surfaces to every node
 // highest-bid-first, and up to RACE_REPLICAS distinct workers may hold it at
-// once and race — the first VALID result posted wins the whole fee, the rest are
-// rejected ('result already submitted'). Bounding the racers keeps the network
-// from burning N× GPU on every job while preserving "higher fee ⇒ served &
-// completed first". Set to a large number for an effectively unbounded race.
-export const RACE_REPLICAS = 3;
+// once and race — one primary and one spare. The first VALID result posted
+// wins the whole fee. The spare's later result is rejected and does not
+// settle a second time.
+export const RACE_REPLICAS = 2;
 
 export class JobBoard {
-  constructor({ leaseMs = CLAIM_LEASE_MS, claimCooldownMs = CLAIM_COOLDOWN_MS, maxInflightPerWorker = MAX_INFLIGHT_PER_WORKER, raceReplicas = RACE_REPLICAS } = {}) {
+  constructor({
+    leaseMs = CLAIM_LEASE_MS,
+    claimCooldownMs = CLAIM_COOLDOWN_MS,
+    maxInflightPerWorker = MAX_INFLIGHT_PER_WORKER,
+    raceReplicas = RACE_REPLICAS,
+    hasSettledJob = null,
+    reputationOf = null,
+  } = {}) {
     this.leaseMs = leaseMs;
     this.claimCooldownMs = claimCooldownMs;
     this.maxInflightPerWorker = maxInflightPerWorker;
     this.raceReplicas = raceReplicas;
+    this.reputationOf = reputationOf;
+    this._settledWorkers = new Set();
+    this.hasSettledJob = typeof hasSettledJob === 'function'
+      ? hasSettledJob
+      : (worker) => this._settledWorkers.has(worker);
     this.jobs = new Map(); // jobId → { job, status, claimedBy, claimedAt, racers, result, resultBy, submittedAt, resultAt, resultIncluded }
+    this.transitions = []; // job-settled, one per paid job, written by the first result
     this._lastClaimAt = new Map(); // worker → last successful claim time (fairness cooldown)
+  }
+
+  _capFor(worker) {
+    const read = this.reputationOf || undefined;
+    return slotCapFor(worker, this.maxInflightPerWorker, !!this.hasSettledJob(worker), read);
   }
 
   // A paid job (maxBudget > 0) runs as a fee race; a free job as cooperative
@@ -177,7 +197,13 @@ export class JobBoard {
   _inflightFor(worker, now = this._now()) {
     let n = 0;
     for (const e of this.jobs.values()) {
-      if (e.status === 'claimed' && e.claimedBy === worker && now - e.claimedAt <= this.leaseMs) n++;
+      if (e.status === 'done') continue;
+      if (this._isRace(e)) {
+        const at = e.racers?.get(worker);
+        if (at != null && now - at <= this.leaseMs) n++;
+      } else if (e.status === 'claimed' && e.claimedBy === worker && now - e.claimedAt <= this.leaseMs) {
+        n++;
+      }
     }
     return n;
   }
@@ -189,13 +215,16 @@ export class JobBoard {
     const now = this._now();
     if (e.status === 'done') return { error: 'job already completed' };
 
-    // Paid fee-race: no exclusivity and no fairness guards — up to raceReplicas
-    // distinct workers may hold the job at once and race. The winner is decided
-    // at postResult (first valid result wins the whole fee).
+    // Paid fee-race: up to raceReplicas distinct workers may hold the job.
+    // The in-flight cap still applies, so one machine cannot hold more jobs
+    // than its hardware slots. The winner is the first postResult.
     if (this._isRace(e)) {
       const alreadyRacing = e.racers.has(worker) && now - e.racers.get(worker) <= this.leaseMs;
       if (!alreadyRacing && this._liveRacers(e, now) >= this.raceReplicas) {
         return { error: 'race slots full — try a higher-fee job', code: 'RACE_FULL' };
+      }
+      if (!alreadyRacing && this._inflightFor(worker, now) >= this._capFor(worker)) {
+        return { error: 'worker already holds an unfinished job', code: 'WORKER_BUSY' };
       }
       e.racers.set(worker, now);
       if (e.status === 'open') { e.status = 'claimed'; e.claimedBy = worker; e.claimedAt = now; }
@@ -218,7 +247,7 @@ export class JobBoard {
 
     // Fairness guard 1 — in-flight cap: a worker sitting on an unfinished claim
     // can't grab more, so it can't sweep the whole board while others wait.
-    if (this._inflightFor(worker, now) >= this.maxInflightPerWorker) {
+    if (this._inflightFor(worker, now) >= this._capFor(worker)) {
       return { error: 'worker already holds an unfinished job', code: 'WORKER_BUSY' };
     }
     // Fairness guard 2 — post-claim cooldown: after claiming, a worker yields for
@@ -257,7 +286,29 @@ export class JobBoard {
     e.result = result;
     e.resultBy = worker;      // the winner — settlement pays this address
     e.resultAt = this._now();
+    this._recordSettlement(e, worker, result);
     return { ok: true };
+  }
+
+  // One job-settled per paid job. A spare that posts later hits the
+  // "result already submitted" return above and does not reach this.
+  _recordSettlement(e, worker, result) {
+    if (e.settled) return;
+    if (!((e.job.maxBudget || 0) > 0) || !e.job.requesterAddress) return;
+    const tokens = Number(result?.tokensUsed ?? result?.actualTokens ?? 0) || 0;
+    const { fee, refund } = settleFee(tokens, GAS.DEFAULT_GAS_PRICE, e.job.maxBudget);
+    const settled = {
+      type: 'job-settled',
+      jobId: e.job.id,
+      requesterAddress: e.job.requesterAddress,
+      minerAddress: worker,
+      actualTokens: tokens,
+      actualFee: fee,
+      refund,
+    };
+    e.settled = settled;
+    this.transitions.push(settled);
+    this._settledWorkers.add(worker);
   }
 
   /** Poll status/result for the original submitter. */

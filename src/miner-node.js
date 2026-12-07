@@ -17,6 +17,8 @@ import { DAIBlock } from './core/block.js';
 import { JobQueue } from './jobs/job-queue.js';
 import { computeBoardJobPaymentHash } from './jobs/board-payment.js';
 import { RACE_REPLICAS, CLAIM_LEASE_MS } from './jobs/job-board.js';
+import { slotCapFor } from './consensus/reputation.js';
+import { selectHardwareRow, readHardwareReport } from './compute/hardware-row.js';
 import { prepareJob, isIdentitySkill, isIdentityScanJob, BadIdentityJob } from './jobs/job-kind.js';
 import { unpaidModelCallRefusal } from './jobs/model-call-gate.js';
 import { P2PGossip } from './network/p2p-gossip.js';
@@ -351,10 +353,6 @@ const DEFAULT_ENABLED_SKILLS = new Set([
 // un-normalized gossip envelope cannot run free.
 const FEE_REQUIRED_JOB_TYPES = new Set(['skill', 'compute']);
 
-// The fee quote uses the same context the loader will request. Phase 3
-// replaces this with the hardware row and calls setLoadedContextTokens again.
-setLoadedContextTokens(parseInt(process.env.QVAC_CTX_SIZE || '8192', 10));
-
 // A single fanned-out cascade task (one skill/MCP/LLM-generate step of someone
 // else's cascade), gossiped free — the requester already escrowed the whole
 // cascade's fee on the parent 'compute' job; this node gets paid its share via
@@ -414,6 +412,14 @@ export class DAIMinerNode {
       rpc: config.rpc || {},
       rpcOverrides: config.rpcOverrides || {},
     };
+
+    // Load-time model row. A request does not reload the model. The same
+    // object is what QVAC reads when the weights load.
+    const report = this.config.hardwareReport || readHardwareReport();
+    this.hardwareRow = selectHardwareRow(report);
+    globalThis.__DAI_HARDWARE_ROW = this.hardwareRow;
+    setLoadedContextTokens(parseInt(this.hardwareRow.ctx_size, 10), parseInt(this.hardwareRow.parallel, 10));
+    console.log(`[DAI-Miner] Hardware row device=${this.hardwareRow.device} gpu_layers=${this.hardwareRow.gpu_layers} ctx_size=${this.hardwareRow.ctx_size} parallel=${this.hardwareRow.parallel}`);
 
     this.chain = [];
     this.peers = [];
@@ -496,7 +502,7 @@ export class DAIMinerNode {
     this._appliedP2PIds = new Set(); // prevents double-apply of p2p-order/trade transitions during block replay
     this._appliedStateTransitionHeights = new Set(); // prevents double-apply of brain/skill transitions on self-mined blocks
     this._gossipedJobTransitions = new Set(); // jobId:type keys — prevents duplicate pendingBrainTransitions from gossip
-    this._activeJobId    = null; // job currently being computed (null = idle)
+    this._activeJobIds   = new Set(); // jobs currently being computed, bounded by the hardware slot cap
     this._pendingJobQueue = [];  // jobs waiting for the active slot, sorted by priority
     // Gossip-reconstructed view of job-board.js's `racers` map: jobId -> Map<claimant, claimedAt>.
     // Built entirely from 'job-claim-intent' envelopes (plus our own claims) so a paid
@@ -6697,7 +6703,7 @@ export class DAIMinerNode {
       this.jobQueue.removeJob(jobId);
       const idx = this._pendingJobQueue.findIndex(j => j.id === jobId);
       if (idx !== -1) this._pendingJobQueue.splice(idx, 1);
-      if (this._activeJobId === jobId) this._supersededJobs.add(jobId);  // cancel the in-flight run
+      if (this._activeJobIds.has(jobId)) this._supersededJobs.add(jobId);  // cancel the in-flight run
       this._liveClaims.delete(jobId); // done — free the race-slot bookkeeping
     });
 
@@ -8253,7 +8259,7 @@ export class DAIMinerNode {
       this._recordJob(job); // make status/result queryable even for network-originated jobs
 
       const minerInfo = {
-        currentLoad: this._activeJobId ? 1.0 : 0.0, // real load based on active slot
+        currentLoad: this._activeJobIds.size > 0 ? 1.0 : 0.0,
         reputation: this.reputation,
       };
 
@@ -8278,19 +8284,36 @@ export class DAIMinerNode {
     // queued the job behind itself: "queued (slot busy with <its own id>)". The
     // drain guards usually caught it afterwards, but only once the result was
     // marked done, so it could still burn a slot or re-run the work.
-    if (this._activeJobId === job.id) return;
+    if (this._activeJobIds.has(job.id)) return;
 
-    if (this._activeJobId) {
+    const cap = this._localSlotCap();
+    if (this._activeJobIds.size >= cap) {
       if (!this._pendingJobQueue.some(j => j.id === job.id)) {
         this._pendingJobQueue.push(job);
         this._pendingJobQueue.sort((a, b) =>
           ((b.maxBudget || 0) - (a.maxBudget || 0)) || ((b.fee || 0) - (a.fee || 0))
         );
-        console.log(`[DAI-Miner] Job ${job.id} queued (slot busy with ${this._activeJobId}, queue depth: ${this._pendingJobQueue.length})`);
+        console.log(`[DAI-Miner] Job ${job.id} queued (${this._activeJobIds.size}/${cap} slots busy, queue depth: ${this._pendingJobQueue.length})`);
       }
     } else if (!this._startJob(job)) {
       this._drainJobQueue();
     }
+  }
+
+  // Hardware parallel, or 1 when this node has no settled job or a score below 100.
+  _localSlotCap() {
+    const parallel = parseInt(this.hardwareRow?.parallel, 10) || 1;
+    return slotCapFor(this.config.wallet, parallel, this._workerHasSettledJob(this.config.wallet));
+  }
+
+  _workerHasSettledJob(address) {
+    if (!address) return false;
+    const hit = (t) => t && t.type === 'job-settled' && t.minerAddress === address;
+    for (const t of this.pendingBrainTransitions || []) if (hit(t)) return true;
+    for (const block of this.chain || []) {
+      for (const t of block?.stateTransitions || []) if (hit(t)) return true;
+    }
+    return false;
   }
 
   // A fee-gated job with a budget races like job-board.js's paid auction (RACE_FULL),
@@ -8340,9 +8363,16 @@ export class DAIMinerNode {
     if (this._isPaidRaceJob(job)) {
       const now = Date.now();
       const liveCount = this._liveClaimCount(job.id, now);
-      if (liveCount >= RACE_REPLICAS) {
+      const already = this._liveClaims.get(job.id)?.has(this.config.wallet);
+      if (!already && liveCount >= RACE_REPLICAS) {
         console.log(`[DAI-Miner] Skipping ${job.id} — race full (${liveCount}/${RACE_REPLICAS} claimed via gossip)`);
-        this._updateJob(job.id, { status: 'ignored', error: 'race full (RACE_REPLICAS already claimed via gossip)' });
+        this._updateJob(job.id, { status: 'ignored', error: 'RACE_FULL' });
+        return false;
+      }
+      const cap = this._localSlotCap();
+      if (!already && this._inflightClaimsFor(this.config.wallet, now) >= cap) {
+        console.log(`[DAI-Miner] Skipping ${job.id} — worker busy (${this._inflightClaimsFor(this.config.wallet, now)}/${cap})`);
+        this._updateJob(job.id, { status: 'ignored', error: 'WORKER_BUSY' });
         return false;
       }
       // Claim before computing, not after — lets peers (reachable over the fast
@@ -8357,7 +8387,7 @@ export class DAIMinerNode {
       // gossip can still lag past this window — just cheap, bounded mitigation.
       startDelayMs = liveCount * 400 + Math.floor(Math.random() * 300);
     }
-    this._activeJobId = job.id;
+    this._activeJobIds.add(job.id);
     this._processJobInBackground(job, startDelayMs).catch(e => {
       console.error('[job bg]', e.message);
     });
@@ -8365,7 +8395,8 @@ export class DAIMinerNode {
   }
 
   _drainJobQueue() {
-    while (this._pendingJobQueue.length > 0) {
+    const cap = this._localSlotCap();
+    while (this._pendingJobQueue.length > 0 && this._activeJobIds.size < cap) {
       const next = this._pendingJobQueue.shift();
       if (this.jobQueue.completed.has(next.id)) {
         console.log(`[DAI-Miner] Skipping ${next.id} — already claimed by a peer`);
@@ -8377,9 +8408,20 @@ export class DAIMinerNode {
         continue;
       }
       if (!this._startJob(next)) continue;
-      return;
     }
-    console.log('[DAI-Miner] Job queue drained — idle');
+    if (this._activeJobIds.size === 0) console.log('[DAI-Miner] Job queue drained — idle');
+  }
+
+  _inflightClaimsFor(worker, now = Date.now()) {
+    let n = 0;
+    for (const [jobId, m] of this._liveClaims) {
+      const rec = this.jobResults?.get(jobId);
+      if (rec && (rec.status === 'done' || rec.status === 'error')) continue;
+      if (this.jobQueue?.completed?.has(jobId)) continue;
+      const at = m.get(worker);
+      if (at != null && now - at <= CLAIM_LEASE_MS) n++;
+    }
+    return n;
   }
 
   // ── Pull-based compute worker (bootnode job board) ──────────────────────────
@@ -9985,7 +10027,7 @@ export class DAIMinerNode {
       this._updateJob(jobId, { status: 'error', error: e.message });
     } finally {
       this._supersededJobs.delete(jobId);
-      this._activeJobId = null;
+      this._activeJobIds.delete(jobId);
       this._drainJobQueue();
     }
   }
@@ -10374,6 +10416,8 @@ export class DAIMinerNode {
       rewardMultiplier: (this.reputation || 1.0).toFixed(2),
       tflops: this.tflops || null,
       mcpIds: this.mcp?.listServerIds?.() || [],
+      ctx_size: this.hardwareRow?.ctx_size || null,
+      parallel: this.hardwareRow?.parallel || null,
     };
   }
 
