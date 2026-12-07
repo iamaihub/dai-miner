@@ -12,7 +12,10 @@ export class DAIBlock {
     previousHash,
     timestamp,
     minerWallet,
-    scanResults = [],
+    jobResults = [],
+    // Retired. Present only so a pre-fork block fails validation. Not job data.
+    scanResults,
+    skillResults,
     stateTransitions = [],
     transactions = [],     // formal DAITransaction objects (Fix 4)
     coinbaseReward = null,
@@ -31,7 +34,9 @@ export class DAIBlock {
     this.previousHash = previousHash;
     this.timestamp = timestamp;
     this.minerWallet = minerWallet;
-    this.scanResults = scanResults;
+    this.jobResults = Array.isArray(jobResults) ? jobResults : [];
+    if (scanResults !== undefined) this.scanResults = scanResults;
+    if (skillResults !== undefined) this.skillResults = skillResults;
     this.stateTransitions = stateTransitions;
     this.transactions = transactions;
     this.coinbaseReward = coinbaseReward;
@@ -48,10 +53,6 @@ export class DAIBlock {
     // Only set when present so normal blocks serialize/hash byte-identically to before.
     if (genesisAllocations !== undefined) this.genesisAllocations = genesisAllocations;
   }
-
-  // Layer 5: skillResults is the canonical name; scanResults kept for on-disk compat
-  get skillResults() { return this.scanResults; }
-  set skillResults(v) { this.scanResults = v; }
 
   // Synchronous SHA-256 (Node.js crypto) — used in the hot PoW loop.
   // Serialization lives in consensus/block-hash.js so the mining worker thread

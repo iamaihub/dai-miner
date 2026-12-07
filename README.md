@@ -1,6 +1,8 @@
 # DAI Miner Network
 
-Decentralized compute layer for Artificial Intelligence, AI-agents, automations and robotics. Decentralized, encrypted, anonymous AI. 
+Decentralized compute layer for Artificial Intelligence, AI-agents, automations and robotics. Decentralized, encrypted, anonymous AI.
+
+This build starts a new genesis (`jobResults`, 5-second blocks). It does not load a pre-fork chain. See `src/consensus/genesis.js`. 
 
 ---
 

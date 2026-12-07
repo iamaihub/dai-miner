@@ -10,42 +10,20 @@
  */
 
 import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { DAIBlock } from '../core/block.js';
 import { computeChainWork } from './chain-selection.js';
 
-// ── Active network genesis (migration pin) ───────────────────────────────────
-// v0.4.41 hard fork: balances + nonces carried from height 45502 of the
-// v0.4.40 chain (65 addresses, 4805.2134 DAI total, conservation-checked
-// against totalMinted on export — see scripts/genesis/export-snapshot.mjs).
-//
-// This fork activates multi-peer cascade fan-out + reward-split settlement
-// (Phase 4 — see _cascadeFanOutActive in miner-node.js): job-settled
-// transitions can now carry a `contributions` array, which a pre-fork node
-// doesn't understand. Rather than gate that behind a future chain height
-// with no adoption signal, every node on THIS genesis's history already runs
-// code that understands it — the fork boundary itself is the activation
-// signal, same mechanism as 0.4.25/0.4.36, just for a different reason.
-//
-// The P2P escrow pool (30,000,000 raw μDAI / 0.03 DAI, two open sell orders
-// whose trades hadn't completed) was credited back to the makers who locked
-// it — the same outcome a normal trade-cancel would have produced — via
-// --credit-escrow, since the open-order/trade records themselves don't carry
-// forward (reset-node.sh wipes p2p/orders.json + trades.json with the chain).
-//
-// A node whose on-disk chain has a DIFFERENT genesis auto-migrates (see
-// miner-node _migrateChainIfStale), keeping its wallets and keys.
-// Set to null to disable the pin (dev / pre-migration builds).
-export const EXPECTED_GENESIS_HASH = 'cd3470d1fb4f18266300d254e27ad61564a72f0fc54f3e10d64b3b9d38ceb930';
+// ── Active network genesis ───────────────────────────────────────────────────
+// This release starts a new genesis. The block field is jobResults. A pre-fork
+// chain (scanResults, the bundled balance snapshot) is not loaded. A node whose
+// on-disk genesis differs from this hash wipes chain state and rebuilds.
+// Wallets and keys are kept. Set to null to disable the pin.
+// Hash of createGenesisBlock() with no snapshot (jobResults: [], legacy timestamp).
+export const EXPECTED_GENESIS_HASH = '837a4e50a910c41daf9b45fa67b072ba116fc3ddb7fe9f878a7996538637f478';
 
-/** Path to the snapshot bundled with the app (ships in the build), or null. */
+/** The bundled pre-fork snapshot is not the genesis of this chain. */
 export function defaultMigrationSnapshot() {
-  if (!EXPECTED_GENESIS_HASH) return null;
-  try {
-    const p = path.join(path.dirname(fileURLToPath(import.meta.url)), 'genesis-snapshot.json');
-    return fs.existsSync(p) ? p : null;
-  } catch { return null; }
+  return null;
 }
 
 // The original mainnet genesis parameters (kept so an un-migrated chain is
@@ -126,9 +104,10 @@ export function loadSnapshot(pathOrObj) {
 }
 
 /**
- * Create the height-0 block for a node: a migration genesis when a snapshot is
- * provided, otherwise the legacy empty genesis (fully backward compatible — an
- * un-migrated chain stays byte-identical to today's).
+ * Create the height-0 block. A snapshot mints allocations only when the caller
+ * passes one. The default is an empty jobResults genesis.
+ * Do not point this builder at a pre-fork chain/ directory or at
+ * genesis-snapshot.json — that history is not loaded.
  */
 export function createGenesisBlock({ snapshot = null, timestamp, difficulty = 4 } = {}) {
   const snap = loadSnapshot(snapshot);
@@ -143,6 +122,7 @@ export function createGenesisBlock({ snapshot = null, timestamp, difficulty = 4 
     minerWallet: GENESIS_MINER,
     difficulty,
     chainWork: computeChainWork('0', difficulty),
+    jobResults: [],
   });
   return { genesis, migration: false };
 }

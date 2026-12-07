@@ -488,10 +488,10 @@ describe('Fix 5 — Proof of Work', () => {
   it('getNextDifficulty increases when blocks are too fast', async () => {
     const { getNextDifficulty } = await import('../src/consensus/pow.js');
     const now = Date.now();
-    // 11 blocks at ~500ms avg — under 10% of the 60s target, so the adjuster
+    // 11 blocks at 100ms avg — under 10% of the 5s target, so the adjuster
     // steps +2 to converge quickly.
     const fastChain = Array.from({ length: 11 }, (_, i) => ({
-      timestamp: now + i * 500,
+      timestamp: now + i * 100,
       difficulty: 5,
     }));
     expect(getNextDifficulty(fastChain)).toBe(7);
@@ -500,7 +500,7 @@ describe('Fix 5 — Proof of Work', () => {
   it('getNextDifficulty decreases when blocks are too slow', async () => {
     const { getNextDifficulty } = await import('../src/consensus/pow.js');
     const now = Date.now();
-    // 11 blocks at 300s each — over 4× the 60s target, steps -2 (4→2) but
+    // 11 blocks at 300s each — over 4× the 5s target, steps -2 (4→2) but
     // clamps at the MIN floor (now 3).
     const slowChain = Array.from({ length: 11 }, (_, i) => ({
       timestamp: now + i * 300_000,
@@ -723,16 +723,16 @@ describe('Job deduplication — race between miners', () => {
     expect(deduped.map(r => r.requestId)).toEqual(['scan-A', 'scan-C']);
   });
 
-  it('minedRequestIds is populated from block.scanResults on accept', () => {
+  it('minedRequestIds is populated from block.jobResults on accept', () => {
     const minedRequestIds = new Set();
     const block = {
-      scanResults: [
+      jobResults: [
         { requestId: 'scan-10' },
         { requestId: 'scan-11' },
       ],
     };
     // Same logic as _appendBlock
-    for (const r of (block.scanResults || [])) {
+    for (const r of (block.jobResults || [])) {
       if (r.requestId) minedRequestIds.add(r.requestId);
     }
     expect(minedRequestIds.has('scan-10')).toBe(true);

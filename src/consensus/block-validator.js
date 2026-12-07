@@ -3,9 +3,10 @@
  */
 
 import { computeChainWork } from './chain-selection.js';
-import { getNextDifficulty, MIN_DIFFICULTY, MAX_DIFFICULTY } from './pow.js';
+import { getNextDifficulty, MIN_BLOCK_SPACING_MS, MIN_DIFFICULTY, MAX_DIFFICULTY } from './pow.js';
 import { validateCoinbase } from './coinbase-validator.js';
 import { TxLedgerState, validateBlockLedger } from './tx-ledger.js';
+import { blockCarriesRetiredResults, validateBlockLimits } from './block-caps.js';
 
 export const MAX_BLOCK_TIMESTAMP_DRIFT_MS = 2 * 60 * 60 * 1000;
 
@@ -24,8 +25,8 @@ export function validateBlockTimestamp(block, parent = null) {
   if (block.timestamp > now + MAX_BLOCK_TIMESTAMP_DRIFT_MS) {
     return { valid: false, reason: 'timestamp too far in future' };
   }
-  if (parent && block.timestamp <= parent.timestamp) {
-    return { valid: false, reason: 'timestamp not after parent' };
+  if (parent && block.timestamp < parent.timestamp + MIN_BLOCK_SPACING_MS) {
+    return { valid: false, reason: 'block spacing under 5000 ms' };
   }
   return { valid: true };
 }
@@ -45,6 +46,9 @@ export function validateBlockSignature(block) {
 export function validateBlockPowOnly(block) {
   if (!block || typeof block.height !== 'number') {
     return { valid: false, reason: 'invalid block' };
+  }
+  if (blockCarriesRetiredResults(block)) {
+    return { valid: false, reason: 'hash rejects scanResults' };
   }
   if (block.height === 0) return { valid: true };
 
@@ -66,6 +70,9 @@ export function validateBlockPowOnly(block) {
 export function validateBlock(block, { parent = null, chainPrefix = [], skipPoW = false } = {}) {
   if (!block || typeof block.height !== 'number') {
     return { valid: false, reason: 'invalid block' };
+  }
+  if (blockCarriesRetiredResults(block)) {
+    return { valid: false, reason: 'hash rejects scanResults' };
   }
 
   if (block.height === 0) {
@@ -114,6 +121,9 @@ export function validateBlockExtended(block, context = {}) {
 
   const coinbase = validateCoinbase(block);
   if (!coinbase.valid) return coinbase;
+
+  const limits = validateBlockLimits(block, context.chainPrefix || []);
+  if (!limits.valid) return limits;
 
   // Transaction ledger: reject replayed or invalid transfers in new blocks.
   const { ledger = null, strictTx = true } = context;

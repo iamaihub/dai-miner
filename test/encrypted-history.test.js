@@ -19,7 +19,7 @@ function encryptedChain() {
       promptCipher: seal(kp.publicKeyB64, 'what is my private question?'), encrypted: true,
       model: 'qwen3-1.7b', timestamp: 1000,
     }],
-    scanResults: [{
+    jobResults: [{
       requestId: 'j1', verdict: 'COMPUTE_RESULT', minerWallet: 'daiminer',
       profile: { computeOutput: null, encrypted: true, replyCipher: seal(kp.publicKeyB64, 'the secret answer'), model: 'qwen3-1.7b' },
     }],
@@ -64,7 +64,7 @@ describe('encrypted public-job history', () => {
         promptCipher: seal(kp.publicKeyB64, 'hybrid question', kp.mlkemPublicKeyB64),
         encrypted: true, timestamp: 2000,
       }],
-      scanResults: [{
+      jobResults: [{
         requestId: 'j2', verdict: 'COMPUTE_RESULT',
         profile: { computeOutput: null, encrypted: true, replyCipher: seal(kp.publicKeyB64, 'hybrid answer', kp.mlkemPublicKeyB64) },
       }],
@@ -86,7 +86,7 @@ describe('encrypted public-job history', () => {
     const chain = [{
       height: 1, timestamp: 1, stateTransitions: [{ type: 'job-submitted', jobId: 'loc', jobType: 'compute',
         requesterAddress: REQ, promptPreview: 'plain question', encrypted: false, timestamp: 1 }],
-      scanResults: [{ requestId: 'loc', verdict: 'COMPUTE_RESULT', profile: { computeOutput: 'plain answer' } }],
+      jobResults: [{ requestId: 'loc', verdict: 'COMPUTE_RESULT', profile: { computeOutput: 'plain answer' } }],
     }];
     const docs = buildAllSearchDocuments(chain, []); // no key needed
     expect(docs[0].promptPreview).toBe('plain question');

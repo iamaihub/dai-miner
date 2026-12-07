@@ -38,7 +38,7 @@ function makeChain() {
           timestamp: 2000,
         },
       ],
-      scanResults: [
+      jobResults: [
         {
           requestId: 'job-1',
           verdict: 'SKILL_RESULT',
@@ -59,7 +59,7 @@ function makeChain() {
           timestamp: 3000,
         },
       ],
-      scanResults: [
+      jobResults: [
         {
           requestId: 'job-3',
           verdict: 'COMPUTE_RESULT',

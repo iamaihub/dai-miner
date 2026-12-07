@@ -6987,7 +6987,7 @@ function _explorerNormalizeJobSubmitted(t, blockHeight) {
 
 function _explorerBlockJobsHtml(data) {
   const height = data.height;
-  const completed = (data.scanResults || data.skillResults || []).map(r => _explorerNormalizeScanResult(r, height));
+  const completed = (data.jobResults || []).map(r => _explorerNormalizeScanResult(r, height));
   const completedIds = new Set(completed.map(j => j.jobId).filter(Boolean));
   const submissions = (data.stateTransitions || [])
     .filter(t => t?.type === 'job-submitted')

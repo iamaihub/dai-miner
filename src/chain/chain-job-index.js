@@ -1,5 +1,5 @@
 /**
- * Index public job history from on-chain stateTransitions + scanResults.
+ * Index public job history from on-chain stateTransitions + jobResults.
  *
  * Public-compute jobs store their prompt/reply as sealed envelopes (promptCipher /
  * profile.replyCipher) instead of cleartext, so the chain holds no readable content.
@@ -59,7 +59,7 @@ export function buildResultsIndex(chain) {
   const map = new Map();
   if (!Array.isArray(chain)) return map;
   for (const block of chain) {
-    const results = block.scanResults || block.skillResults || [];
+    const results = block.jobResults || [];
     if (!results.length) continue;
     const height = block.height ?? 0;
     for (const r of results) {

@@ -215,7 +215,8 @@ export class TxMempool {
   }
 
   // Return txs ordered by fee desc (highest priority first), excluding already-mined hashes.
-  getPending(limit = 50) {
+  // No default packing cap. Block packing applies MAX_TRANSFERS_PER_BLOCK itself.
+  getPending(limit = Infinity) {
     return [...this.txs.values()]
       .filter(tx => !this.spentTxHashes.has(tx.txHash))
       .sort((a, b) => b.fee - a.fee)

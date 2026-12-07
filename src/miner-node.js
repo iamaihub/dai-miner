@@ -37,6 +37,7 @@ import { createGenesisBlock, buildMigrationGenesis, loadSnapshot, defaultMigrati
 import { blockId, blocksOnTipPath, selectPeerBlockOnTip } from './consensus/chain-path.js';
 import { TxIndex } from './consensus/tx-index.js';
 import { mineBlockThreaded, getNextDifficulty, MIN_BLOCK_SPACING_MS } from './consensus/pow.js';
+import { packJobResults, packTransfers } from './consensus/block-caps.js';
 import {
   validateBlock,
   validateBlockExtended,
@@ -4322,7 +4323,7 @@ export class DAIMinerNode {
             timestamp: bj.timestamp,
             miner:     bj.minerWallet,
             txCount:   (bj.transactions || []).length,
-            jobCount:  (bj.scanResults || bj.skillResults || []).length,
+            jobCount:  (bj.jobResults || []).length,
             reward:    bj.coinbaseReward || 0,
           };
         });
@@ -5272,7 +5273,7 @@ export class DAIMinerNode {
       // Rebuild minedRequestIds from the persisted chain so we never re-compute
       // a job that was already included in a block before a restart.
       for (const block of this.chain) {
-        for (const r of (block.scanResults || [])) {
+        for (const r of (block.jobResults || [])) {
           if (r.requestId) this.minedRequestIds.add(r.requestId);
         }
       }
@@ -5294,7 +5295,9 @@ export class DAIMinerNode {
       // Genesis difficulty MUST be a fixed constant identical on miner + bootnode (3 = MIN_DIFFICULTY).
       // It is read by getNextDifficulty for block #1's expected difficulty; using the mutable
       // this.currentDifficulty made the miner (3) and bootnode (4) disagree → block #1 rejected.
-      const g = createGenesisBlock({ snapshot: this.config.genesisSnapshot || defaultMigrationSnapshot(), difficulty: 3 });
+      // Empty jobResults genesis unless the operator passed an explicit snapshot.
+      // The bundled pre-fork snapshot is not loaded.
+      const g = createGenesisBlock({ snapshot: this.config.genesisSnapshot || null, difficulty: 3 });
       this.chain.push(g.genesis);
       this.chainStore.saveChain(this.chain);
       if (g.migration) {
@@ -5344,7 +5347,7 @@ export class DAIMinerNode {
             this.chainStore.saveChain(this.chain);
             // Rebuild minedRequestIds from IPFS snapshot
             for (const b of this.chain) {
-              for (const r of (b.scanResults || [])) {
+              for (const r of (b.jobResults || [])) {
                 if (r.requestId) this.minedRequestIds.add(r.requestId);
               }
             }
@@ -5599,7 +5602,7 @@ export class DAIMinerNode {
             this.chain = chainCheck.chain;
             this.chainStore.saveChain(this.chain);
             for (const b of this.chain) {
-              for (const r of (b.scanResults || [])) {
+              for (const r of (b.jobResults || [])) {
                 if (r.requestId) this.minedRequestIds.add(r.requestId);
               }
             }
@@ -5859,7 +5862,7 @@ export class DAIMinerNode {
           : [...prefix, ...parsed];
         const appliedBlocks = isFullReplacement ? chainCheck.chain : parsed;
         for (const b of appliedBlocks) {
-          for (const r of (b.scanResults || [])) {
+          for (const r of (b.jobResults || [])) {
             if (r.requestId && !this.minedRequestIds.has(r.requestId)) {
               this.minedRequestIds.add(r.requestId);
               this.totalJobsProcessed = (this.totalJobsProcessed || 0) + 1;
@@ -6924,7 +6927,7 @@ export class DAIMinerNode {
     }
     if (appliedTxHashes.length) this.txMempool.onBlockApplied(appliedTxHashes);
 
-    for (const r of (block.scanResults || [])) {
+    for (const r of (block.jobResults || [])) {
       if (r.requestId && !this.minedRequestIds.has(r.requestId)) {
         this.minedRequestIds.add(r.requestId);
         this.totalJobsProcessed = (this.totalJobsProcessed || 0) + 1;
@@ -7168,10 +7171,10 @@ export class DAIMinerNode {
           return false;
         }
       }
-      for (const result of (block.scanResults || [])) {
+      for (const result of (block.jobResults || [])) {
         const workCheck = await validateResultWork(result);
         if (!workCheck.isValid) {
-          console.warn(`[DAI-Miner] Block #${block.height} invalid scanResult: ${workCheck.errors?.join('; ')}`);
+          console.warn(`[DAI-Miner] Block #${block.height} invalid job result: ${workCheck.errors?.join('; ')}`);
           return false;
         }
       }
@@ -7471,20 +7474,20 @@ export class DAIMinerNode {
     const local = this.chain[0]?.getHashSync?.();
     if (!local || local === EXPECTED_GENESIS_HASH) return; // already on the new chain
 
-    // Safety: only reset if we can build the expected genesis locally.
+    // Safety: only wipe when this build can reproduce the pinned empty genesis.
+    // Do not rebuild it from a pre-fork chain/ directory or from genesis-snapshot.json.
     let target = null;
     try {
-      const snap = loadSnapshot(this.config.genesisSnapshot || defaultMigrationSnapshot());
-      if (snap) target = buildMigrationGenesis(snap, { difficulty: this.currentDifficulty }).genesis.getHashSync();
+      target = createGenesisBlock({ difficulty: 3 }).genesis.getHashSync();
     } catch { /* fall through */ }
     if (target !== EXPECTED_GENESIS_HASH) {
-      console.warn('[DAI-Miner] On-disk genesis is stale but the migration snapshot is missing/invalid — ' +
+      console.warn('[DAI-Miner] On-disk genesis is stale but this build cannot reproduce the pinned genesis — ' +
         'not resetting automatically. To join the new chain, wipe ~/.dai-miner/chain.');
       return;
     }
 
-    console.warn(`[DAI-Miner] ⛓ Migrating to the new network genesis ${EXPECTED_GENESIS_HASH.slice(0, 12)}… ` +
-      `(local was ${local.slice(0, 12)}…). Wiping the old chain — wallets and keys are preserved.`);
+    console.warn(`[DAI-Miner] ⛓ Pre-fork chain is not loaded. Wiping chain state for genesis ${EXPECTED_GENESIS_HASH.slice(0, 12)}… ` +
+      `(local was ${local.slice(0, 12)}…). Wallets and keys are preserved.`);
     this._wipeStaleChainState();
     this.chain = []; // → the genesis-creation block rebuilds the new genesis
   }
@@ -10062,10 +10065,8 @@ export class DAIMinerNode {
     if (this._syncInProgress) return null;
     const previous = this.chain[this.chain.length - 1];
 
-    // Pace the chain to at most one block per minute (MIN_BLOCK_SPACING_MS).
-    // Wait until the spacing has elapsed since the parent before producing, aborting
-    // if a new block arrives or a sync starts so we restart on the fresh tip. This is
-    // the hard cadence floor that quantized PoW difficulty cannot provide on its own.
+    // Pace the chain to one block per 5 seconds (MIN_BLOCK_SPACING_MS). Pack
+    // whatever is ready when the window ends. Do not wait for the section caps.
     const earliest = (previous.timestamp || 0) + MIN_BLOCK_SPACING_MS;
     while (Date.now() < earliest) {
       if (abortSignal?.aborted || this._syncInProgress) return null;
@@ -10078,22 +10079,20 @@ export class DAIMinerNode {
     // that includes them is actually applied (_applyBlockState removes them by
     // mined requestId). So an aborted block or a restart never drops a pending
     // reward — the worker still gets paid from a later block.
-    const validResultsForBlock = this.pendingValidResults
-      .filter(r => !this.minedRequestIds.has(r.requestId))
-      .slice(0, 20);
+    // Round-robin by worker, then stop at the token, DAI-fee, or byte cap.
+    const candidates = this.pendingValidResults
+      .filter(r => r?.requestId && !this.minedRequestIds.has(r.requestId));
+    const dedupedResults = packJobResults(candidates, this.pendingBrainTransitions || []);
 
-    // Build work submissions only from validated results. `tokens` is the
-    // deterministic compute weight (from block-carried fields) used by the v2
-    // reward split — the validator recomputes the identical value from the block.
-    const validWorkSubmissions = validResultsForBlock.map(r => ({
+    // `tokens` on each result is the metered weight. The validator reads the same field.
+    const validWorkSubmissions = dedupedResults.map(r => ({
       nodeId: r.minerWallet,
       requestId: r.requestId,
       proofHash: r.getResultHash ? r.getResultHash() : `result-${r.requestId}`,
       tokens: workTokens(r),
     }));
 
-    // When there's no compute work, share the 40% keepalive reward among
-    // active peers (exclude self — proposer already gets the 60% share).
+    // No AI work: share the keepalive with active peers (proposer excluded).
     const activePeersForReward = validWorkSubmissions.length === 0
       ? (this.peers || []).filter(p => p.wallet && p.wallet !== (this.config.daiWallet || this.config.wallet))
       : [];
@@ -10106,20 +10105,11 @@ export class DAIMinerNode {
       coinbase.proposerReward = Math.floor(coinbase.proposerReward * reputationMultiplier);
     }
 
-    // Final guard: exclude any result whose requestId is already in the chain.
-    // This catches results that slipped through between _appendBlock and here.
-    const dedupedResults = validResultsForBlock.filter(
-      r => !this.minedRequestIds.has(r.requestId)
-    );
-    if (dedupedResults.length < validResultsForBlock.length) {
-      console.log(`[DAI-Miner] Filtered ${validResultsForBlock.length - dedupedResults.length} duplicate result(s) before block inclusion`);
-    }
-
     // Pull any pending txs from bootnodes that we missed via gossip (e.g. after a restart)
     await this._syncMempoolFromBootnodes();
 
-    // Include pending transactions (fee-ordered, up to 100 per block)
-    const pendingTxs = this.txMempool.getPending(100);
+    // Fee order, then the transfer count and byte caps. No fixed cap of 50 or 100.
+    const pendingTxs = packTransfers(this.txMempool.getPending());
 
     const stateRoot      = this.walletManager.getStateRoot();
     const brainStateRoot = computeBrainStateRoot(getBrainDataDir());
@@ -10132,9 +10122,9 @@ export class DAIMinerNode {
       previousHash: previous.blockHash || await previous.getHash(),
       timestamp: Date.now(),
       minerWallet: this.config.wallet,
-      scanResults: dedupedResults,
+      jobResults: dedupedResults,
       stateTransitions: brainTransitions,
-      transactions: pendingTxs.map(t => t.toJSON()),
+      transactions: pendingTxs,
       coinbaseReward: coinbase,
       difficulty: this.currentDifficulty,
       chainWork: computeChainWork(previous.chainWork, this.currentDifficulty),

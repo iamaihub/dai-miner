@@ -67,7 +67,7 @@ describe('chat-history-search', () => {
         promptPreview: 'read farcaster vitalik',
         timestamp: 5000,
       }],
-      scanResults: [{
+      jobResults: [{
         requestId: 'job-x',
         verdict: 'SKILL_RESULT',
         profile: { skillOutput: { username: 'vitalik' }, nlResponse: 'Recent casts about L2' },

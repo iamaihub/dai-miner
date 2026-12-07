@@ -164,8 +164,8 @@ async function runTests() {
   // Final block check
   const anyBlockWithValidRealWork = miners.some(m =>
     m.chain?.some(block =>
-      Array.isArray(block.scanResults) &&
-      block.scanResults.some(r => r.isValidWork === true && r.realDAIUsed === true)
+      Array.isArray(block.jobResults) &&
+      block.jobResults.some(r => r.isValidWork === true && r.realDAIUsed === true)
     )
   );
   assert(anyBlockWithValidRealWork, 'At least one block contains a realDAIUsed + isValidWork result');

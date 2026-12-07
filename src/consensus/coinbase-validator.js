@@ -1,11 +1,9 @@
 /**
  * Coinbase validation — never trust gossiped reward amounts.
  *
- * Two regimes, selected by block height:
- *   • height <= REWARD_V2_HEIGHT — legacy 60/40 split (keeps existing history valid).
- *   • height >  REWARD_V2_HEIGHT — reward model v2: the block subsidy goes to AI
- *     workers weighted by delivered compute, with a small proposer cut, and idle
- *     blocks mint only a small keepalive. See src/rewards/reward.js.
+ * The block subsidy goes to AI workers weighted by the `tokens` field on each
+ * job result, with a small proposer cut. A block with no AI work mints only
+ * the keepalive. See src/rewards/reward.js.
  */
 
 import {
@@ -14,7 +12,6 @@ import {
   BLOCK_REWARD_UDAI,
   KEEPALIVE_UDAI,
   PROPOSER_CUT,
-  REWARD_V2_HEIGHT,
 } from '../rewards/reward.js';
 import { ScanResult } from '../core/scanRequest.js';
 
@@ -34,7 +31,7 @@ function proofHashFromResult(r) {
 }
 
 function workSubmissionsFromBlock(block) {
-  return (block.scanResults || []).map((r, i) => ({
+  return (block.jobResults || []).map((r, i) => ({
     nodeId: r.minerWallet || r.nodeId,
     requestId: r.requestId,
     proofHash: proofHashFromResult(r) || r.requestId || `work-${i}`,
@@ -60,66 +57,7 @@ function compareWorkers(actual, expected) {
   return null;
 }
 
-// ── Legacy (pre-v2) rule — kept verbatim so historical blocks stay valid ──
-function validateLegacy(block, coinbase, workSubmissions, proposer, sum) {
-  if (coinbase.totalNewSupply !== BLOCK_REWARD_UDAI) {
-    return { valid: false, reason: `invalid totalNewSupply (${coinbase.totalNewSupply})` };
-  }
-  if (sum > BLOCK_REWARD_UDAI) {
-    return { valid: false, reason: 'coinbase exceeds block reward' };
-  }
-
-  if (workSubmissions.length > 0) {
-    const expected = calculateBlockRewards(workSubmissions, block.height, []);
-    if (proposer > expected.proposerReward) {
-      return { valid: false, reason: 'proposer reward too high for work' };
-    }
-    const actualWorkers = coinbase.workerRewards || [];
-    const expectedWorkers = expected.workerRewards || [];
-    if (actualWorkers.length !== expectedWorkers.length) {
-      return { valid: false, reason: 'worker reward count mismatch' };
-    }
-    for (const exp of expectedWorkers) {
-      const act = actualWorkers.find(w => w.workerId === exp.workerId);
-      if (!act || act.amount !== exp.amount) {
-        return { valid: false, reason: 'worker reward amount mismatch' };
-      }
-      if (act.workProofHash !== exp.workProofHash) {
-        return { valid: false, reason: 'work proof hash mismatch' };
-      }
-    }
-    return { valid: true };
-  }
-
-  const workers = coinbase.workerRewards || [];
-  if (workers.length === 0) {
-    if (proposer > BLOCK_REWARD_UDAI) {
-      return { valid: false, reason: 'empty block proposer reward exceeds block reward' };
-    }
-    return { valid: true };
-  }
-
-  const expectedProposer = Math.floor(BLOCK_REWARD_UDAI * 0.6);
-  const perWorker = Math.floor((BLOCK_REWARD_UDAI * 0.4) / workers.length);
-  if (proposer !== expectedProposer) {
-    return { valid: false, reason: 'keepalive proposer share invalid' };
-  }
-  for (const w of workers) {
-    if (w.amount !== perWorker) {
-      return { valid: false, reason: 'keepalive worker share invalid' };
-    }
-    if (!String(w.workProofHash || '').startsWith(`keepalive:${block.height}:`)) {
-      return { valid: false, reason: 'invalid keepalive work proof' };
-    }
-    if (w.workerId === block.minerWallet) {
-      return { valid: false, reason: 'proposer cannot be keepalive worker' };
-    }
-  }
-  return { valid: true };
-}
-
-// ── Reward model v2 — token-weighted worker split + keepalive-only idle blocks ──
-function validateV2(block, coinbase, workSubmissions, proposer, sum) {
+function validateCoinbaseAmounts(block, coinbase, workSubmissions, proposer, sum) {
   // Real AI work present → full block reward, split by delivered compute.
   if (workSubmissions.length > 0) {
     if (coinbase.totalNewSupply !== BLOCK_REWARD_UDAI) {
@@ -179,8 +117,5 @@ export function validateCoinbase(block) {
 
   const { proposer, sum } = totals(coinbase);
   const workSubmissions = workSubmissionsFromBlock(block);
-
-  return (block.height <= REWARD_V2_HEIGHT)
-    ? validateLegacy(block, coinbase, workSubmissions, proposer, sum)
-    : validateV2(block, coinbase, workSubmissions, proposer, sum);
+  return validateCoinbaseAmounts(block, coinbase, workSubmissions, proposer, sum);
 }

@@ -5,8 +5,6 @@
  * This is a simplified model for the current JS simulation.
  */
 
-import { estimateTokens } from '../jobs/gas-estimator.js';
-
 export class RewardOutput {
   constructor({
     id,                    // Unique output id (e.g., `${blockHeight}:${index}`)
@@ -68,9 +66,14 @@ export class CoinbaseReward {
 }
 
 /**
- * Fixed block reward: exactly 1 DAI per block.
+ * Fixed block reward: exactly 1 DAI per block that contains AI work.
  * Internally represented as micro-DAI (1 DAI = 1_000_000_000 μDAI) so that
  * integer splits don't floor to zero when dividing fractions of 1.
+ *
+ * At one block per 5 seconds the chain produces 17,280 blocks/day.
+ * 17,280 DAI/day if every block has AI work. 864 DAI/day if every block is
+ * empty (each empty block mints KEEPALIVE_UDAI, 0.05 DAI). Do not scale
+ * these amounts because blocks are 12 times more frequent.
  *
  * Protection: Only high-quality work (validated via validateResultWork)
  * should be allowed to contribute to or benefit from block rewards.
@@ -99,80 +102,43 @@ export const SKILL_GRADUATION_THRESHOLD_UDAI = SKILL_GRADUATION_THRESHOLD_DAI * 
 export const PROPOSER_CUT = 0.10;
 
 /** A block with no real AI work mints only this small keepalive (not a full DAI),
- *  so emission tracks demand. */
+ *  so emission tracks demand. 17,280 empty blocks/day × 0.05 DAI = 864 DAI/day.
+ *  Do not scale this because the block interval is 5 seconds. */
 export const KEEPALIVE_UDAI = Math.floor(0.05 * DAI_DECIMALS);
 
 /**
- * Height at which reward model v2 activates. Blocks with height <= this validate
- * under the legacy 60/40 rule (so existing history stays valid); blocks above it
- * use v2. FLAG-DAY: pinned to (chain tip + ~10) at the coordinated 2026-07-13
- * deploy — every node must be on this build before the chain reaches this height.
- */
-export const REWARD_V2_HEIGHT = 0;
-
-/**
- * Deterministic compute weight for one work result, derived ONLY from fields that
- * live in the block (and are therefore hashed): the number of signals evaluated and
- * the scanned address. Never uses self-reported/runtime token counts — those aren't
- * deterministic across nodes and would be gameable. Both the proposer and every
- * validator compute this identically from block.scanResults.
+ * Metered token weight copied onto the job result (`tokens`). The proposer and
+ * every validator read this same field. It is the weight against MAX_BLOCK_AI_TOKENS.
+ * Signal counts are not a weight.
  */
 export function workTokens(result) {
-  const signals = Array.isArray(result?.signalsUsed) ? result.signalsUsed.length : 0;
-  return estimateTokens(signals, result?.address || null);
-}
-
-/** Legacy (pre-v2) coinbase: 60% proposer / 40% split evenly among workers/peers. */
-function legacyBlockRewards(validWorkSubmissions, blockHeight, activePeers) {
-  const totalNewSupply = BLOCK_REWARD_UDAI;
-  let proposerReward;
-  let workerRewards = [];
-
-  if (validWorkSubmissions.length > 0) {
-    proposerReward = Math.floor(totalNewSupply * 0.6);
-    const perWorker = Math.floor((totalNewSupply * 0.4) / validWorkSubmissions.length);
-    workerRewards = validWorkSubmissions.map((work, i) => ({
-      workerId:      work.nodeId || work.minerWallet,
-      amount:        perWorker,
-      workProofHash: work.proofHash || work.requestId || `work-${i}`,
-    }));
-  } else if (activePeers.length > 0) {
-    proposerReward = Math.floor(totalNewSupply * 0.6);
-    const perPeer = Math.floor((totalNewSupply * 0.4) / activePeers.length);
-    workerRewards = activePeers.map((peer, i) => ({
-      workerId:      peer.wallet,
-      amount:        perPeer,
-      workProofHash: `keepalive:${blockHeight}:${peer.wallet}`,
-    }));
-  } else {
-    proposerReward = totalNewSupply;
-  }
-
-  return new CoinbaseReward({ blockHeight, proposerReward, workerRewards, totalNewSupply });
+  const n = Math.floor(Number(result?.tokens));
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 /**
  * @param validWorkSubmissions  Array of { nodeId|minerWallet, proofHash|requestId, tokens }
- *                              `tokens` is the deterministic weight from workTokens();
- *                              callers (proposer + validator) must set it identically.
- * @param blockHeight           Current block height (selects legacy vs v2 rule)
+ *                              `tokens` is the result's metered token count.
+ * @param blockHeight           Block height stored on the coinbase object.
  * @param activePeers           Array of { wallet } to share the keepalive reward with
  *                              when there is no compute work (proposer excluded).
  */
 export function calculateBlockRewards(validWorkSubmissions = [], blockHeight = 0, activePeers = []) {
-  // History (and any block up to the flag-day boundary) keeps the old rule.
-  if (blockHeight <= REWARD_V2_HEIGHT) {
-    return legacyBlockRewards(validWorkSubmissions, blockHeight, activePeers);
-  }
-
-  // ── v2: pay AI workers by delivered compute, tiny proposer cut ──
+  // Pay AI workers by delivered tokens, with a small proposer cut.
   if (validWorkSubmissions.length > 0) {
     const totalNewSupply = BLOCK_REWARD_UDAI;
     let proposerReward   = Math.floor(totalNewSupply * PROPOSER_CUT);
     const workerPool     = totalNewSupply - proposerReward;
 
-    const weights = validWorkSubmissions.map(w => Math.max(1, w.tokens || 1));
-    const weightSum = weights.reduce((a, b) => a + b, 0);
+    const weights = validWorkSubmissions.map(w => {
+      const t = Math.floor(Number(w.tokens));
+      return Number.isFinite(t) && t > 0 ? t : 0;
+    });
+    let weightSum = weights.reduce((a, b) => a + b, 0);
+    if (weightSum === 0) {
+      for (let i = 0; i < weights.length; i++) weights[i] = 1;
+      weightSum = weights.length;
+    }
 
     let distributed = 0;
     const workerRewards = validWorkSubmissions.map((work, i) => {

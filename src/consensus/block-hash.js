@@ -17,7 +17,7 @@ export function blockHashInput(b) {
     previousHash: b.previousHash,
     timestamp: b.timestamp,
     minerWallet: b.minerWallet,
-    scanResults: b.scanResults,
+    jobResults: b.jobResults,
     stateTransitions: b.stateTransitions,
     transactions: b.transactions,
     coinbaseReward: b.coinbaseReward ? {
