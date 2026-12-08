@@ -2231,6 +2231,67 @@ async function refreshLocalDatasets() {
   }
 }
 
+function offerProgramPublish() {
+  const card = document.getElementById('program-publish-card');
+  if (!card) return;
+  card.style.display = 'block';
+  const title = document.getElementById('program-publish-title')?.value.trim() || 'Program';
+  const summary = document.getElementById('program-publish-summary');
+  if (summary) {
+    summary.textContent = `${title} will be published as a record. The engine is not included. A container run does not publish by itself.`;
+  }
+}
+
+function hideProgramPublish() {
+  const card = document.getElementById('program-publish-card');
+  if (card) card.style.display = 'none';
+}
+
+async function confirmProgramPublish() {
+  const card = document.getElementById('program-publish-card');
+  if (!card || card.style.display === 'none') return;
+  const status = document.getElementById('program-publish-status');
+  const port = window._minerApiPort || 3456;
+  const id = document.getElementById('program-publish-id')?.value.trim();
+  const schema = 'chess';
+  const body = {
+    confirmed: true,
+    id,
+    title: document.getElementById('program-publish-title')?.value.trim(),
+    engine: {
+      name: document.getElementById('program-publish-engine')?.value.trim() || 'unreal',
+      version: document.getElementById('program-publish-version')?.value.trim() || '5.4',
+    },
+    artifact: {
+      sha256: document.getElementById('program-publish-sha')?.value.trim(),
+      bytes: 0,
+      transport: 'peer',
+    },
+    entry: id,
+    state: schema === 'chess'
+      ? { name: 'chess', ops: ['move'], snapshot: 'fen' }
+      : { name: 'document', ops: ['patch'], snapshot: 'text' },
+    deterministic: false,
+  };
+  if (status) { status.style.color = '#facc15'; status.textContent = 'Publishing…'; }
+  try {
+    const r = await fetch(`http://localhost:${port}/api/programs/publish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) {
+      if (status) { status.style.color = '#f87171'; status.textContent = data.error || 'publish rejected'; }
+      return;
+    }
+    if (status) { status.style.color = '#4ade80'; status.textContent = `Published ${data.program.id}`; }
+    hideProgramPublish();
+  } catch (err) {
+    if (status) { status.style.color = '#f87171'; status.textContent = err.message || 'publish failed'; }
+  }
+}
+
 async function addLocalDataset() {
   const titleEl = document.getElementById('local-dataset-title');
   const descEl = document.getElementById('local-dataset-description');

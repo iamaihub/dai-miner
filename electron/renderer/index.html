@@ -2075,6 +2075,23 @@
                     <button id="mcp-allowance-confirm" type="button" style="flex:1;padding:5px;background:#92400e;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;">Grant and add</button>
                   </div>
                 </div>
+                <div id="program-publish-card" style="display:none;background:#1a1206;border:1px solid #92400e;border-radius:6px;padding:10px;margin-top:8px;">
+                  <div style="font-size:11px;color:#fbbf24;font-weight:700;letter-spacing:0.08em;">ATTENTION</div>
+                  <div id="program-publish-summary" style="font-size:10px;color:#e5e7eb;margin:6px 0 8px;">Publishing shares the program record. It does not share the engine, and a container run does not publish by itself.</div>
+                  <input id="program-publish-title" placeholder="Title" style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;margin-bottom:4px;">
+                  <input id="program-publish-id" placeholder="Program id (e.g. chess-1)" style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:11px;box-sizing:border-box;margin-bottom:4px;">
+                  <input id="program-publish-sha" placeholder="Artifact sha256" style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:11px;box-sizing:border-box;margin-bottom:4px;">
+                  <div style="display:flex;gap:6px;">
+                    <input id="program-publish-engine" value="unreal" style="flex:1;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;">
+                    <input id="program-publish-version" value="5.4" style="width:70px;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;">
+                  </div>
+                  <div id="program-publish-status" style="font-size:10px;color:#9ca3af;min-height:12px;margin:6px 0;"></div>
+                  <div style="display:flex;gap:6px;">
+                    <button id="program-publish-cancel" type="button" onclick="hideProgramPublish()" style="flex:1;padding:5px;background:#1a1a1a;color:#9ca3af;border:1px solid #2a2a2a;border-radius:4px;cursor:pointer;font-size:11px;">Cancel</button>
+                    <button id="program-publish-confirm" type="button" onclick="confirmProgramPublish()" style="flex:1;padding:5px;background:#92400e;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;">Publish program</button>
+                  </div>
+                </div>
+                <button id="program-publish-review" type="button" onclick="offerProgramPublish()" style="margin-top:6px;padding:5px;background:#1a1206;color:#fbbf24;border:1px solid #92400e;border-radius:4px;cursor:pointer;font-size:11px;">Review program publish</button>
               </div>
               <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin:12px 0 8px;font-weight:600;">ALLOWANCES</div>
               <div id="mcp-allowance-list" style="display:flex;flex-direction:column;gap:6px;"></div>

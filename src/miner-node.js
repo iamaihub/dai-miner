@@ -121,6 +121,9 @@ import { needsDatasetLookup, searchDatasets, disambiguateDataset } from './datas
 import { needsHfModelLookup, searchModelsWithFallback, pickRelevantModels, formatModelSuggestions } from './datasets/hf-model-search.js';
 import * as hfDatasetManager from './datasets/hf-dataset-manager.js';
 import { handleLocalDataset, queryDataset, enabledDatasetIds, servedDatasets } from './datasets/local-dataset.js';
+import { handleProgramHttp } from './programs/program-http.js';
+import { getProgram, listPrograms, launchProgram, ingestProgram, readArtifact, saveArtifact } from './programs/program-store.js';
+import { openStateLog, roomFile } from './programs/state-log.js';
 import { serveHfDataset, pullHfDatasetFromPeer } from './datasets/hf-dataset-peer-serve.js';
 import * as hfModelManager from './datasets/hf-model-manager.js';
 import { applyCorsHeaders, rejectNonLocalStateChange, isTrulyLocalRequest } from './security/api-security.js';
@@ -1208,6 +1211,7 @@ export class DAIMinerNode {
       catalogCards,
       brainDataDir: getBrainDataDir(),
       localDatasetIds: (() => { try { return enabledDatasetIds(getBrainDataDir()); } catch { return []; } })(),
+      programIds: (() => { try { return listPrograms(getBrainDataDir()).map(p => p.id); } catch { return []; } })(),
       plannerEnabled: catalogCfg.plannerEnabled !== false && catalogCfg.enabled !== false,
       retrieveK: catalogCfg.retrieveK || 12,
       maxTasks: catalogCfg.maxTasks || 6,
@@ -1574,6 +1578,7 @@ export class DAIMinerNode {
         channelId: spec?.channelId,
         quotedTick: spec?.quotedTick,
       }),
+      launchProgram: (task) => this._launchStoredProgram(task),
       runSkill: async (skillId, input) => {
         if (remainingTokens() <= 0) throw new Error('Fee budget exhausted — skipped');
         if (fanOutActive) {
@@ -4623,6 +4628,33 @@ export class DAIMinerNode {
         return;
       }
 
+      // ── Programs and the per-launch state API. State routes need the launch token.
+      if (handleProgramHttp(req, res, {
+        root: getBrainDataDir(),
+        url,
+        isLocal: isTrulyLocalRequest(req),
+        tokens: this._programLaunchTokens || (this._programLaunchTokens = new Set()),
+        logs: this._programLogs || (this._programLogs = new Map()),
+        owner: this.config?.wallet || null,
+        host: this.config?.wallet || 'local',
+        unrealPath: this.config?.unrealPath || process.env.DAI_UNREAL_PATH || null,
+        verify: (signed, bytes) => this._verifyProgramOp(signed, bytes),
+        deriveAddress: (pub) => Wallet.deriveAddressFromSigningKey(pub),
+        getAllowances: () => {
+          try { return this._allowances()?.list?.() || []; }
+          catch { return []; }
+        },
+        spawn: ({ bin }) => {
+          import('node:child_process').then(({ spawn }) => {
+            const child = spawn(bin, [], { detached: true, stdio: 'ignore' });
+            child.unref();
+          }).catch(() => {});
+        },
+        fetchArtifact: (record) => { this._fetchProgramArtifact(record).catch(() => {}); },
+        onPublish: (record) => { this.gossip?.publish('program-published', record).catch(() => {}); },
+        onOp: (op) => { this.gossip?.publish('program-op', op).catch(() => {}); },
+      })) return;
+
       // ── File-picker datasets (original bytes + sidecar, not Hugging Face) ──
       {
         const brainDir = getBrainDataDir();
@@ -6887,6 +6919,30 @@ export class DAIMinerNode {
     this.gossip.subscribe('skill-staked', () => {});
     this.gossip.subscribe('skill-unstaked', () => {});
 
+    // A program record is stored on every node. The artifact is not.
+    this.gossip.subscribe('program-published', (record) => {
+      try {
+        const root = getBrainDataDir();
+        if (!root || !record) return;
+        ingestProgram(root, record);
+      } catch (err) {
+        console.warn('[DAI-Miner] program-published ignored:', err.message);
+      }
+    });
+    this.gossip.subscribe('program-op', (op) => {
+      try {
+        if (!op?.programId || !op?.roomId) return;
+        const log = this._programStateLog(op.programId, op.roomId);
+        if (!log) return;
+        const result = log.applyRemote(op);
+        if (result?.desync) {
+          console.warn(`[DAI-Miner] program ${op.programId} room ${op.roomId} desync`);
+        }
+      } catch (err) {
+        console.warn('[DAI-Miner] program-op ignored:', err.message);
+      }
+    });
+
     // P2P exchange order/trade sync
     this.gossip.subscribe('p2p-order', (order) => {
       const v = verifyP2PAuthBlob(order?._auth, (addr) => this.txLedger?.mldsaKeys?.get(addr) || null);
@@ -8064,6 +8120,79 @@ export class DAIMinerNode {
       }
     } catch { /* ignore */ }
     return null;
+  }
+
+  _verifyProgramOp(signed, bytes) {
+    const reason = Wallet.authorizeSignature(
+      signed.signingPublicKey,
+      bytes,
+      signed.signature,
+      signed.mldsaPublicKey,
+      signed.mldsaSignature,
+      signed.mldsaPublicKey,
+    );
+    return reason ? { ok: false, error: reason } : { ok: true };
+  }
+
+  _programStateLog(programId, roomId) {
+    const root = getBrainDataDir();
+    const record = root ? getProgram(root, programId) : null;
+    const schema = record?.state?.name;
+    if (schema !== 'chess' && schema !== 'document') return null;
+    const file = roomFile(root, programId, roomId);
+    if (!file) return null;
+    if (!this._programLogs) this._programLogs = new Map();
+    let log = this._programLogs.get(file);
+    if (!log) {
+      log = openStateLog(file, {
+        verify: (signed, bytes) => this._verifyProgramOp(signed, bytes),
+        deriveAddress: (pub) => Wallet.deriveAddressFromSigningKey(pub),
+        schema,
+      });
+      log.ensureRoom({ programId, roomId, host: this.config?.wallet || 'local', schema });
+      this._programLogs.set(file, log);
+    }
+    return log;
+  }
+
+  _launchStoredProgram(task = {}) {
+    const root = getBrainDataDir();
+    const record = task?.programId && root ? getProgram(root, task.programId) : null;
+    if (!record) return { ok: false, error: 'program not found' };
+    return launchProgram({
+      record,
+      unrealPath: this.config?.unrealPath || process.env.DAI_UNREAL_PATH || null,
+      mode: task.mode || 'open',
+      channel: task.channel || task.channelId || null,
+      getAllowances: () => {
+        try { return this._allowances()?.list?.() || []; }
+        catch { return []; }
+      },
+      spawn: ({ bin }) => {
+        import('node:child_process').then(({ spawn }) => {
+          const child = spawn(bin, [], { detached: true, stdio: 'ignore' });
+          child.unref();
+        }).catch(() => {});
+      },
+      fetchArtifact: (rec) => { this._fetchProgramArtifact(rec).catch(() => {}); },
+    });
+  }
+
+  async _fetchProgramArtifact(record) {
+    const root = getBrainDataDir();
+    if (!root || !record?.id || readArtifact(root, record.id)) return;
+    let peers = [];
+    try { peers = await this._getComputePeers(); } catch { peers = []; }
+    for (const base of peers) {
+      try {
+        const r = await fetch(`${base}/api/programs/${encodeURIComponent(record.id)}/artifact`, {
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!r.ok) continue;
+        saveArtifact(root, record.id, Buffer.from(await r.arrayBuffer()));
+        return;
+      } catch { /* the next peer, or no artifact yet */ }
+    }
   }
 
   /**
@@ -9620,6 +9749,7 @@ export class DAIMinerNode {
             channelId: spec?.channelId || job.channelId,
             quotedTick: spec?.quotedTick || job.quotedTick,
           }),
+          launchProgram: (task) => this._launchStoredProgram(task),
           runSkill: async (skillId, input) => {
             const { output, tokensUsed } = await this._runSkillForCascade(skillId, input, { model: job.model || this.config.model });
             taskTokens += tokensUsed || estTokens(JSON.stringify(output));

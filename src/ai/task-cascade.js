@@ -35,6 +35,15 @@ function localDatasetIdIn(text, ids) {
   return ordered.find(id => id && lower.includes(id.toLowerCase())) || null;
 }
 
+function programIdIn(text, ids) {
+  const lower = String(text || '').toLowerCase();
+  const ordered = [...(ids || [])]
+    .map(id => String(id))
+    .filter(id => /^[a-z0-9][a-z0-9-]{0,63}$/.test(id))
+    .sort((a, b) => b.length - a.length);
+  return ordered.find(id => new RegExp(`(?:^|[^a-z0-9-])${id}(?:[^a-z0-9-]|$)`).test(lower)) || null;
+}
+
 const SPLIT_RE = /\s*\b(?:and also|as well as|as well|and then|then|and|also|plus|additionally|, then)\b\s*[,;]?\s*/i;
 
 /** True when the sentence asks for more than one job ("… and then …"). */
@@ -146,7 +155,8 @@ export function planTaskCascade(message, ctx = {}) {
   const full = String(message || '').trim();
   if (!full) return { type: 'chat' };
 
-  const direct = directPlan(full, ctx);
+  const namedProgram = programIdIn(full, ctx.programIds || []);
+  const direct = namedProgram ? null : directPlan(full, ctx);
   if (direct) return direct;
 
   const segments = full.split(SPLIT_RE).map(s => s.trim()).filter(Boolean);
@@ -292,6 +302,15 @@ export function planTaskCascade(message, ctx = {}) {
     // looks actionable, offer one best-effort tool call stage (model can still
     // answer without them if they fail).
     // Skip — leave to _mcpChat tool loop for free-form tool use.
+  }
+
+  if (namedProgram) {
+    stages.unshift([{
+      kind: 'program-launch',
+      id: `program:${namedProgram}`,
+      programId: namedProgram,
+      segment: full,
+    }]);
   }
 
   // Sequence: "create X and audit it" (knowledge-only skill after creation)
@@ -732,6 +751,15 @@ export async function runOneTask(task, runners, userMessage, priorContext, prior
     case 'exec': {
       if (typeof runners.runExec !== 'function') throw new Error('exec runner is not available');
       return runners.runExec(task.exec || task);
+    }
+    case 'program-launch': {
+      if (typeof runners.launchProgram !== 'function') throw new Error('program runner is not available');
+      return runners.launchProgram({
+        programId: task.programId,
+        channel: task.channel,
+        channelId: task.channelId,
+        mode: task.mode || ((task.channel || task.channelId) ? 'play' : 'open'),
+      });
     }
     case 'llm-generate': {
       let prompt = task.query || userMessage;
