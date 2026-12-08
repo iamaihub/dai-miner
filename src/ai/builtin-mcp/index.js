@@ -6,10 +6,16 @@
 import { PUBLIC_APIS_PACK } from './public-apis.js';
 import { ONION_SEARCH_PACK } from './onion-search.js';
 import { buildDaiNodePack } from './dai-node.js';
+import { buildBrowserPack } from './browser-use.js';
 
-export function loadBuiltinPacks({ disabled = [], getConfig } = {}) {
+export function loadBuiltinPacks({ disabled = [], getConfig, getAllowances } = {}) {
   const mute = new Set(disabled.map(String));
-  const packs = [PUBLIC_APIS_PACK, ONION_SEARCH_PACK, buildDaiNodePack(getConfig)];
+  const packs = [
+    PUBLIC_APIS_PACK,
+    ONION_SEARCH_PACK,
+    buildDaiNodePack(getConfig),
+    buildBrowserPack({ getConfig, getAllowances }),
+  ];
   return packs
     .filter(p => !mute.has(p.id))
     .map(p => ({

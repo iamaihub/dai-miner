@@ -16,6 +16,18 @@ export function previewText(value) {
   return String(text).slice(0, RECEIPT_PREVIEW_CHARS);
 }
 
+function browserActions(result) {
+  let output = result?.output;
+  if (typeof output === 'string') {
+    try { output = JSON.parse(output); } catch { return null; }
+  }
+  if (!output || !Array.isArray(output.actions) || output.actions.length === 0) return null;
+  const tool = result.tool || output.tool;
+  const server = result.server || output.server;
+  if (tool !== 'browse' && server !== 'browser-use' && result.kind !== 'browser') return null;
+  return output.actions;
+}
+
 function lineFromResult(result, index) {
   const skillId = result?.skillId || null;
   const id = result?.id || (skillId ? `skill:${skillId}` : `step:${index}`);
@@ -85,6 +97,21 @@ export function buildReceipt({ results = [], skill = null, contributions = [], t
   }
   for (const result of results || []) {
     if (!result) continue;
+    const actions = browserActions(result);
+    if (actions) {
+      actions.forEach((action, i) => {
+        lines.push(lineFromResult({
+          id: `${result.id || 'browse'}:${i}`,
+          kind: 'browser',
+          ref: action.type || 'action',
+          ok: action.ok !== false,
+          ms: action.ms || 0,
+          output: action.title || action.output || action.url || '',
+          error: action.error,
+        }, lines.length));
+      });
+      continue;
+    }
     lines.push(lineFromResult(result, lines.length));
   }
   const kept = lines.slice(0, RECEIPT_MAX_LINES);

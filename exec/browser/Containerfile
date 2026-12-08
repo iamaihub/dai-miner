@@ -1,0 +1,29 @@
+# Headless Chromium and browser-use. The runner refuses a tag. It runs only
+# dai-browser@sha256:<digest>, and only when that digest is on the allowance.
+#
+#   docker build -t dai-browser -f exec/browser/Containerfile exec/browser
+#
+# The base digest is the bookworm-slim manifest list. The allowance stores
+# the digest of the image the operator actually built.
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    HOME=/tmp \
+    DAI_PROFILE=/tmp/chrome-empty \
+    PYTHONDONTWRITEBYTECODE=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      chromium \
+      python3 \
+      python3-pip \
+    && pip3 install --no-cache-dir --break-system-packages browser-use \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY browse.py /opt/dai/browse.py
+
+# The runner also passes --user, --cap-drop ALL, --read-only, and a fresh
+# /tmp profile. It does not mount the operator's Chrome directory.
+USER 65534:65534
+WORKDIR /tmp
+ENTRYPOINT ["python3", "/opt/dai/browse.py"]

@@ -4613,7 +4613,7 @@ export class DAIMinerNode {
               res.statusCode = 403;
               return res.end(JSON.stringify({ error: 'MCP execute is restricted to localhost. Use a paid job to run tools.' }));
             }
-            const result = await this.mcp.callTool(listed.name, args);
+            const result = await this.mcp.callTool(listed.name, args, { local: isTrulyLocalRequest(req) });
             return res.end(JSON.stringify({ result, via: listed.server, source: listed.source }));
           } catch (e) {
             res.statusCode = 400;

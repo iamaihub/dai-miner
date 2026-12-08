@@ -255,10 +255,10 @@ class BuiltinConnection {
 
   async connect() { return this.tools; }
 
-  async callTool(name, args) {
+  async callTool(name, args, ctx) {
     const tool = this.tools.find(t => t.name === name);
     if (!tool) throw new Error(`MCP ${this.id}: unknown tool "${name}"`);
-    const out = await tool.run(args || {});
+    const out = await tool.run(args || {}, ctx || {});
     return typeof out === 'string' ? out : JSON.stringify(out);
   }
 
@@ -301,7 +301,11 @@ export class McpManager {
     const cfg = this.getConfig() || {};
     if (cfg.mcpBuiltin?.enabled === false) return;
     const disabled = cfg.mcpBuiltin?.disabled || [];
-    for (const pack of loadBuiltinPacks({ disabled, getConfig: this.getConfig })) {
+    for (const pack of loadBuiltinPacks({
+      disabled,
+      getConfig: this.getConfig,
+      getAllowances: () => this.getAllowances?.() || null,
+    })) {
       // Never let a user server overwrite a builtin id.
       if (this.connections.has(pack.id) && this.connections.get(pack.id).transport !== 'builtin') continue;
       this.connections.set(pack.id, new BuiltinConnection(pack.id, pack));
@@ -457,7 +461,7 @@ export class McpManager {
   hasTools() { return this.listTools().length > 0; }
 
   /** Call a namespaced tool ("<server>__<tool>") or a bare tool name if unique. */
-  async callTool(qualifiedName, args) {
+  async callTool(qualifiedName, args, ctx) {
     let serverId, toolName;
     const sep = qualifiedName.indexOf('__');
     if (sep >= 0) { serverId = qualifiedName.slice(0, sep); toolName = qualifiedName.slice(sep + 2); }
@@ -478,7 +482,7 @@ export class McpManager {
     }
     if (!conn) throw new Error(`unknown MCP server "${serverId}"`);
     this._lastUsed.set(serverId, Date.now());
-    return conn.callTool(toolName, args);
+    return conn.callTool(toolName, args, ctx);
   }
 
   status() {
