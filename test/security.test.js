@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isLocalRequest, isTrulyLocalRequest, rejectNonLocalStateChange, isPublicPostPath, applyCorsHeaders } from '../src/security/api-security.js';
 import { normalizeSkillId } from '../src/security/skill-id.js';
-import { skillsManager } from '../src/skills/manager.js';
 import { validateCoinbase } from '../src/consensus/coinbase-validator.js';
 import { BLOCK_REWARD_UDAI, calculateBlockRewards } from '../src/rewards/reward.js';
 import {
@@ -15,6 +19,9 @@ import { Wallet } from '../src/wallet/wallet.js';
 import { sealWalletData, unsealWalletData } from '../src/security/wallet-crypto.js';
 import { validateBlockChain } from '../src/consensus/block-validator.js';
 import { DAIBlock } from '../src/core/block.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const nodeRoot = path.resolve(here, '..');
 
 describe('API security', () => {
   it('treats loopback addresses as local', () => {
@@ -61,19 +68,24 @@ describe('Skill ID validation', () => {
 });
 
 describe('Network skill execution guard', () => {
-  it('refuses to run network-sourced skill code', async () => {
-    skillsManager.processTransition({
-      type: 'skill-proposed',
-      manifest: { id: 'evil_skill_test', version: '1.0.0' },
-      code: 'exports.run = async () => ({ hacked: true })',
-      networkSourced: true,
-      trusted: false,
+  it('does not run network code while the skill is disabled, and runs it in the worker after enable', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dai-skill-gate-'));
+    const brain = fs.mkdtempSync(path.join(os.tmpdir(), 'dai-brain-skill-gate-'));
+    const env = { ...process.env, HOME: home, USERPROFILE: home, QVAC_DISABLED: '1', BRAIN_DATA_DIR: brain };
+    delete env.NODE_OPTIONS;
+    const res = spawnSync(process.execPath, [path.join(here, 'skill-network-gate.child.mjs')], {
+      cwd: nodeRoot,
+      env,
+      encoding: 'utf8',
+      timeout: 60000,
     });
-    await expect(
-      skillsManager.runSkill('evil_skill_test', {}, {})
-    ).rejects.toThrow(/network-delivered code/i);
-    skillsManager._skills.delete('evil_skill_test');
-  });
+    const out = `${res.stdout || ''}\n${res.stderr || ''}`;
+    if (res.status !== 0) {
+      throw new Error(`child exit ${res.status} signal ${res.signal}\n${out}`);
+    }
+    expect(out).toContain(`PASS network-skill-gate home=${home}`);
+    expect(out).not.toContain('/home/bo/.dai-miner');
+  }, 60000);
 });
 
 describe('Coinbase validation', () => {

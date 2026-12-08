@@ -86,10 +86,6 @@ export const BLOCK_REWARD_UDAI = BLOCK_REWARD_DAI * DAI_DECIMALS; // 1_000_000_0
 export const SKILL_PROPOSE_FEE_DAI = 1;
 export const SKILL_PROPOSE_FEE_UDAI = SKILL_PROPOSE_FEE_DAI * DAI_DECIMALS;
 
-/** Community stake required before a proposed skill graduates to active. */
-export const SKILL_GRADUATION_THRESHOLD_DAI = 10;
-export const SKILL_GRADUATION_THRESHOLD_UDAI = SKILL_GRADUATION_THRESHOLD_DAI * DAI_DECIMALS;
-
 // ── Reward model v2 ──────────────────────────────────────────────────────────
 // The network's product is AI compute, so the block subsidy should flow to the
 // nodes that completed jobs — weighted by the compute they delivered — not to

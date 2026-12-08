@@ -1,9 +1,10 @@
 /**
- * SkillsManager — tracks on-chain skill lifecycle:
- *   proposed → staking (10 DAI threshold) → graduated (active) → deprecated
+ * SkillsManager — stores a skill's bytes once it is published.
+ *   skill-proposed → active (the bytes are on this node)
+ *   skill-deprecated → deprecated
  *
- * Mirrors how MethodsManager tracks the signals list.
- * Processes 'skill-proposed' and 'skill-deprecated' state transitions from blocks.
+ * Whether this node runs the skill is DAIMinerNode.isSkillEnabled, not a
+ * field on the gossip. A skill-graduated transition is ignored.
  */
 
 import crypto from 'crypto';
@@ -37,18 +38,15 @@ export class SkillsManager {
       const { manifest, code, context, authorSignature, proposerAddress, txHash } = transition;
       if (!manifest?.id) return;
       const networkSourced = !!transition.networkSourced;
-      const trusted = transition.trusted ?? !networkSourced;
       const codeHash    = code    ? crypto.createHash('sha256').update(code).digest('hex')    : null;
       const contextHash = context ? crypto.createHash('sha256').update(context).digest('hex') : null;
       this._skills.set(manifest.id, {
         manifest: { ...manifest, codeHash, contextHash },
         code: code || null,
         context: context || null,
-        status: 'proposed',
+        status: 'active',
         private: false,
         networkSourced,
-        trusted,
-        executable: trusted && !networkSourced,
         proposedAt: Date.now(),
         proposerAddress: proposerAddress || null,
         txHash,
@@ -56,8 +54,7 @@ export class SkillsManager {
       });
       console.log(`[SkillsManager] Skill proposed: ${manifest.id} v${manifest.version}`);
     } else if (transition.type === 'skill-graduated') {
-      const skill = this._skills.get(transition.skillId);
-      if (skill) { skill.status = 'active'; console.log(`[SkillsManager] Skill graduated: ${transition.skillId}`); }
+      // No stake can turn a skill on. A fixture that still carries this type is ignored.
     } else if (transition.type === 'skill-deprecated') {
       const skill = this._skills.get(transition.skillId);
       if (skill) { skill.status = 'deprecated'; console.log(`[SkillsManager] Skill deprecated: ${transition.skillId}`); }
@@ -129,9 +126,6 @@ export class SkillsManager {
     if (skillId === 'poh_identity') skillId = 'dai_identity';
     const skill = this._skills.get(skillId);
     if (!skill || !skill.code) throw new Error(`Skill ${skillId} not found or has no run.js`);
-    if (skill.executable === false || (skill.networkSourced && !skill.trusted)) {
-      throw new Error(`Skill ${skillId} cannot be executed: network-delivered code is not run for security`);
-    }
 
     if (maxBudget > 0) {
       const estimatedCost = (skill.manifest.allowedEndpoints?.length || 1) * 10;

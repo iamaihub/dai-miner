@@ -1690,25 +1690,6 @@
               <div style="font-size:10px;color:#333;letter-spacing:0.1em;" data-i18n="skills.context">BRAIN CONTEXT</div>
               <div id="skill-detail-context" class="md-body"></div>
             </div>
-            <!-- Staking section -->
-            <div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px solid #1a1a1a;">
-              <div style="display:flex;align-items:center;justify-content:space-between;">
-                <div style="font-size:10px;color:#333;letter-spacing:0.1em;" data-i18n="skills.stake">STAKE</div>
-                <div id="skill-detail-stake-pct" style="font-size:10px;color:#22c55e;font-family:monospace;"></div>
-              </div>
-              <!-- Progress bar -->
-              <div style="background:#0a0a0a;border:1px solid #1a1a1a;border-radius:3px;height:5px;overflow:hidden;">
-                <div id="skill-detail-stake-bar" style="height:100%;background:#22c55e;width:0%;transition:width 0.4s ease;"></div>
-              </div>
-              <div id="skill-detail-stake-info" style="font-size:11px;color:#555;"></div>
-              <div style="display:flex;gap:6px;align-items:center;">
-                <input id="skill-stake-amount" type="number" min="1" step="1" placeholder="DAI amount"
-                       style="flex:1;background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:6px 8px;outline:none;min-width:0;" />
-                <button onclick="stakeSkill()" style="background:#22c55e;color:#000;border:none;padding:6px 14px;border-radius:4px;font-weight:600;cursor:pointer;font-size:12px;white-space:nowrap;" data-i18n="skills.stake_btn">Stake</button>
-                <button onclick="unstakeSkill()" style="background:#111;color:#888;border:1px solid #252525;padding:6px 10px;border-radius:4px;cursor:pointer;font-size:12px;white-space:nowrap;" data-i18n="skills.unstake_btn">Unstake</button>
-              </div>
-              <div id="skill-stake-result" style="font-size:11px;display:none;"></div>
-            </div>
           </div>
 
           <!-- Submit view -->

@@ -371,9 +371,6 @@ export async function estimateJob(rawInput, deps) {
     const entry = deps.getSkill(id);
     if (!entry) throw new EstimateError(404, 'skill_not_found', `Skill "${id}" is not installed on this node`, 'skillId');
     if (deps.isSkillEnabled && !deps.isSkillEnabled(id)) warnings.push(`skill ${id} is disabled on this node — the job would be ignored`);
-    if (entry.executable === false || (entry.networkSourced && !entry.trusted)) {
-      warnings.push(`skill ${id} is not executable on this node (network-delivered code is not run)`);
-    }
     return entry;
   };
 
@@ -382,7 +379,7 @@ export async function estimateJob(rawInput, deps) {
   if (mode === 'routed-skill') {
     const entry = checkSkill(req.skillId);
     skill = { id: req.skillId, entry };
-    if (entry.private === true && entry.code) {
+    if (entry.code) {
       const dataMax = deps.socialSkillIds.has(req.skillId) ? LIMITS.SKILL_DATA_CHARS_SOCIAL : LIMITS.SKILL_DATA_CHARS;
       const system = { role: 'system', content: deps.skillSystemPrompt(req.skillId, entry.context) };
       const userAt = (n) => ({ role: 'user', content: `Fetched data:\n${'x'.repeat(n)}\n\nUser question: ${prompt}` });
@@ -393,13 +390,13 @@ export async function estimateJob(rawInput, deps) {
         tokens: range(0, Math.ceil(dataMax / 4)), basis: 'bounded', note: `fetched data injected into the prompt, capped at ${dataMax} characters` });
       breakdown.push({ id: `skill-compute:${req.skillId}`, kind: 'skill-compute', ref: req.skillId, tokens: skillComputeTotal, basis: 'assumed',
         note: `sandbox metering (${SKILL_TOKEN_COSTS.BASE} base + ${SKILL_TOKEN_COSTS.PER_FETCH}/fetch + ${SKILL_TOKEN_COSTS.PER_100MS}/100ms); ${ASSUMED_FETCHES_PER_ENDPOINT} fetches per allowed endpoint assumed` });
-    } else if (entry.private === true && entry.context) {
+    } else if (entry.context) {
       const msgs = [{ role: 'system', content: knowledgeSkillSystemPrompt(req.skillId, entry.context) }, { role: 'user', content: prompt }];
       addCall('skill-answer', { min: msgs, guided: true, out: range(1, DEFAULT_OUTPUT_TOKENS) });
       breakdown.push({ id: `skill:${req.skillId}`, kind: 'skill', ref: req.skillId,
         tokens: range(Math.ceil(Math.min(entry.context.length, 8600) / 4)), basis: 'measured', note: 'reference context injected into the system prompt' });
     } else {
-      warnings.push(`skill ${req.skillId} is not a private/builtin skill, which compute routing does not run — falling back to a plain model call`);
+      warnings.push(`skill ${req.skillId} has no code and no context — falling back to a plain model call`);
       mode = 'direct';
       const msgs = [...history, ...userMessages];
       addCall('answer', { min: msgs, systemPrompt: DIRECT_SYSTEM_PROMPT, out: range(1, finalOut) });

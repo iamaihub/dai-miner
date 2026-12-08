@@ -5703,84 +5703,9 @@ async function showSkillDetail(id) {
     ctxWrap.style.display = 'none';
   }
 
-  // Staking section
-  const gradDai = window._skillEconomics?.graduationThresholdDai || 1000;
-  const STAKE_THRESHOLD = gradDai * 1e9;
-  const staked    = s.totalStaked || 0;
-  const myStake   = s.myStake || 0;
-  const pct       = Math.min(100, Math.round((staked / STAKE_THRESHOLD) * 100));
-  const stakedDai = (staked / 1e9).toFixed(2);
-  const myDai     = (myStake / 1e9).toFixed(2);
-
-  document.getElementById('skill-detail-stake-bar').style.width = `${pct}%`;
-  document.getElementById('skill-detail-stake-pct').textContent = pct > 0 ? `${pct}%` : '';
-  document.getElementById('skill-detail-stake-info').textContent =
-    `${stakedDai} / ${gradDai.toLocaleString()} DAI staked${myStake > 0 ? ` · yours: ${myDai} DAI` : ''}`;
-  document.getElementById('skill-stake-amount').value = '';
-  const resultEl = document.getElementById('skill-stake-result');
-  resultEl.style.display = 'none';
-  resultEl.textContent = '';
-
   window._currentSkillId = id;
   skillsView('detail');
 }
-
-async function stakeSkill() {
-  const port       = window._minerApiPort || 3456;
-  const skillId    = window._currentSkillId;
-  const amount     = parseFloat(document.getElementById('skill-stake-amount').value);
-  const resultEl   = document.getElementById('skill-stake-result');
-  resultEl.style.display = 'none';
-  if (!skillId || !amount || amount <= 0) { _stakeMsg('Enter a valid amount', '#ef4444'); return; }
-  if (!window._localWallet) { _stakeMsg('Wallet not loaded', '#ef4444'); return; }
-  try {
-    const res = await fetch(`http://localhost:${port}/api/skills/${encodeURIComponent(skillId)}/stake`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount, stakerAddress: window._localWallet }),
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) { _stakeMsg(data.error || 'Stake failed', '#ef4444'); return; }
-    const totalDai = (data.total / 1e9).toFixed(2);
-    const myDai    = (data.myStake / 1e9).toFixed(2);
-    _stakeMsg(`Staked! Total: ${totalDai} DAI · yours: ${myDai} DAI${data.txHash ? ` · tx: ${data.txHash.slice(0,12)}…` : ''}`, '#22c55e');
-    // Refresh skill data
-    loadSkills().then(() => {
-      if (window._skillsData[skillId]) showSkillDetail(skillId);
-    });
-  } catch (e) { _stakeMsg(e.message, '#ef4444'); }
-}
-
-async function unstakeSkill() {
-  const port       = window._minerApiPort || 3456;
-  const skillId    = window._currentSkillId;
-  const amount     = parseFloat(document.getElementById('skill-stake-amount').value);
-  if (!skillId || !amount || amount <= 0) { _stakeMsg('Enter a valid amount', '#ef4444'); return; }
-  if (!window._localWallet) { _stakeMsg('Wallet not loaded', '#ef4444'); return; }
-  try {
-    const res = await fetch(`http://localhost:${port}/api/skills/${encodeURIComponent(skillId)}/unstake`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ amount, stakerAddress: window._localWallet }),
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) { _stakeMsg(data.error || 'Unstake failed', '#ef4444'); return; }
-    const totalDai = (data.total / 1e9).toFixed(2);
-    const myDai    = ((data.myStake || 0) / 1e9).toFixed(2);
-    _stakeMsg(`Unstaked! Total: ${totalDai} DAI · yours: ${myDai} DAI${data.txHash ? ` · tx: ${data.txHash.slice(0,12)}…` : ''}`, '#22c55e');
-    loadSkills().then(() => {
-      if (window._skillsData[skillId]) showSkillDetail(skillId);
-    });
-  } catch (e) { _stakeMsg(e.message, '#ef4444'); }
-}
-
-function _stakeMsg(msg, color) {
-  const el = document.getElementById('skill-stake-result');
-  el.textContent = msg;
-  el.style.color = color || '#22c55e';
-  el.style.display = 'block';
-}
-
 
 /** How many cards to add per batch. Small enough to stay responsive on a slow box. */
 const SKILLS_BATCH = 24;
@@ -5838,8 +5763,7 @@ async function loadSkills() {
     const wallet = window._localWallet || '';
     const res = await fetch(`http://localhost:${port}/api/skills?wallet=${encodeURIComponent(wallet)}`);
     if (!res.ok) return;
-    const { skills, stakeVault, economics } = await res.json();
-    if (stakeVault) window._stakeVault = stakeVault;
+    const { skills, economics } = await res.json();
     if (economics) window._skillEconomics = economics;
     const activeEl   = document.getElementById('skills-active-list');
     const proposedEl = document.getElementById('skills-proposed-list');
@@ -5857,22 +5781,16 @@ async function loadSkills() {
     window._skillsData = {};
     skills.forEach(s => { window._skillsData[s.id] = s; });
 
-    const gradDai = window._skillEconomics?.graduationThresholdDai || 1000;
-    const STAKE_THRESHOLD = gradDai * 1e9;
     const card = (s) => {
-      const staked = s.totalStaked || 0;
-      const pct = Math.min(100, Math.round((staked / STAKE_THRESHOLD) * 100));
       const enabled = s.enabled || false;
       const toggleId = `skill-toggle-${s.id.replace(/[^a-z0-9]/gi, '_')}`;
       return `
       <div onclick="showSkillDetail('${s.id}')"
            style="position:relative;overflow:hidden;background:#0c0c0c;border:1px solid ${enabled ? '#1a3a27' : '#1e1e1e'};border-radius:6px;padding:10px 12px;cursor:pointer;transition:border-color 0.15s;"
            onmouseenter="this.style.borderColor='#333'" onmouseleave="this.style.borderColor='${enabled ? '#1a3a27' : '#1e1e1e'}'">
-        <div style="position:absolute;left:0;top:0;bottom:0;width:${pct}%;background:rgba(34,197,94,0.08);pointer-events:none;"></div>
         <div style="position:relative;display:flex;align-items:center;gap:8px;margin-bottom:4px;">
           <span style="font-size:12px;font-weight:600;color:#fff;">${s.id}</span>
           <span style="font-size:10px;color:${s.status === 'active' ? '#22c55e' : '#666'};border:1px solid;border-color:${s.status === 'active' ? '#1a3a27' : '#252525'};border-radius:3px;padding:1px 6px;">${s.status || 'proposed'}</span>
-          ${pct > 0 ? `<span style="font-size:10px;color:#22c55e;font-family:monospace;">${pct}%</span>` : ''}
           <label onclick="event.stopPropagation()" style="margin-left:auto;display:flex;align-items:center;gap:5px;cursor:pointer;user-select:none;">
             <input id="${toggleId}" type="checkbox" ${enabled ? 'checked' : ''} onchange="toggleSkill('${s.id}', this.checked, event)" style="accent-color:#22c55e;cursor:pointer;">
             <span style="font-size:10px;color:${enabled ? '#22c55e' : '#444'};">${enabled ? 'enabled' : 'disabled'}</span>

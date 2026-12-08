@@ -166,8 +166,13 @@ describe('skills', () => {
     expect(guided.tokens.prompt.max).toBeGreaterThan(plain.tokens.prompt.max);
   });
 
-  it('warns about a skill this node will not execute, and 404s an unknown one', async () => {
-    expect((await run({ prompt: 'x', skillId: 'netskill' })).warnings.join(' ')).toMatch(/not executable/);
+  it('prices an enabled network skill as runnable, and warns when the switch is off', async () => {
+    const enabled = await run({ prompt: 'x', skillId: 'netskill' });
+    expect(enabled.route.mode).toBe('routed-skill');
+    expect(enabled.tokens.skillCompute.min).toBe(SKILL_TOKEN_COSTS.BASE);
+    expect(enabled.warnings.join(' ')).not.toMatch(/not executable/);
+    const disabled = await run({ prompt: 'x', skillId: 'netskill' }, { isSkillEnabled: () => false });
+    expect(disabled.warnings.join(' ')).toMatch(/disabled/);
     expect(await fail({ prompt: 'x', skillId: 'nope' })).toMatchObject({ status: 404, code: 'skill_not_found' });
   });
 

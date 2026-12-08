@@ -43,9 +43,7 @@ import {
   BLOCK_REWARD_DAI,
   DAI_DECIMALS,
   SKILL_PROPOSE_FEE_UDAI,
-  SKILL_GRADUATION_THRESHOLD_UDAI,
   SKILL_PROPOSE_FEE_DAI,
-  SKILL_GRADUATION_THRESHOLD_DAI,
 } from './rewards/reward.js';
 import { computeChainWork, compareChains, getTipChainWork } from './consensus/chain-selection.js';
 import { createGenesisBlock, buildMigrationGenesis, loadSnapshot, defaultMigrationSnapshot, EXPECTED_GENESIS_HASH } from './consensus/genesis.js';
@@ -3664,7 +3662,6 @@ export class DAIMinerNode {
           stakeVault: this.SKILL_STAKE_VAULT,
           economics: {
             proposeFeeDai: SKILL_PROPOSE_FEE_DAI,
-            graduationThresholdDai: SKILL_GRADUATION_THRESHOLD_DAI,
           },
         }));
       }
@@ -4237,108 +4234,11 @@ export class DAIMinerNode {
         return res.end(JSON.stringify({ skillId, total: info.total || 0, stakers }));
       }
 
-      // ── Skill stake: POST /api/skills/:skillId/stake ─────────────────────────
-      const skillStakeMatch = url.pathname.match(/^\/api\/skills\/([^/]+)\/stake$/);
-      if (req.method === 'POST' && skillStakeMatch) {
-        let body = '';
-        req.on('data', c => body += c);
-        req.on('end', () => {
-          try {
-            const skillId = decodeURIComponent(skillStakeMatch[1]);
-            const { amount } = JSON.parse(body || '{}');
-            if (!amount || amount <= 0) { res.statusCode = 400; return res.end(JSON.stringify({ error: 'amount must be positive' })); }
-
-            // Staker is always this node's own wallet — staking is a local-node action
-            const stakerAddress = this.config.daiWallet || this.config.wallet;
-            if (!stakerAddress) { res.statusCode = 400; return res.end(JSON.stringify({ error: 'node wallet not initialized' })); }
-
-            const amountRaw = Math.round(parseFloat(amount) * DAI_DECIMALS);
-
-            // Debit node wallet → credit stake vault. Balance change is immediate;
-            // the on-chain record is the skill-staked stateTransition in the next block.
-            if (!this.walletManager.debit(stakerAddress, amountRaw)) {
-              res.statusCode = 400; return res.end(JSON.stringify({ error: 'insufficient balance' }));
-            }
-            if (this.SKILL_STAKE_VAULT) this.walletManager.credit(this.SKILL_STAKE_VAULT, amountRaw);
-            const txHash = crypto.createHash('sha256')
-              .update(`stake:${skillId}:${stakerAddress}:${amountRaw}:${Date.now()}`)
-              .digest('hex');
-
-            if (!this._skillStakes.has(skillId)) this._skillStakes.set(skillId, { total: 0, stakers: new Map() });
-            const entry = this._skillStakes.get(skillId);
-            entry.stakers.set(stakerAddress, (entry.stakers.get(stakerAddress) || 0) + amountRaw);
-            entry.total = (entry.total || 0) + amountRaw;
-
-            if (entry.total >= SKILL_GRADUATION_THRESHOLD_UDAI) {
-              const skill = skillsManager.getAllSkills().find(s => s.id === skillId);
-              if (skill && skill.status !== 'active') {
-                const transition = { type: 'skill-graduated', skillId };
-                this.pendingBrainTransitions.push(transition);
-                skillsManager.processTransition(transition);
-              }
-            }
-
-            this._saveSkillStakes();
-            const stakeSignMsg = JSON.stringify({ skillId, stakerAddress, amount: amountRaw, txHash });
-            const stakeSignature = this.identityWallet?.sign
-              ? this.identityWallet.sign(stakeSignMsg)
-              : null;
-            const stakeSigningPublicKey = this.identityWallet?.signingPublicKey || null;
-            const stakeTransition = {
-              type: 'skill-staked', skillId, staker: stakerAddress, amount: amountRaw, txHash, ts: Date.now(),
-              signature: stakeSignature, signingPublicKey: stakeSigningPublicKey,
-            };
-            this.pendingBrainTransitions.push(stakeTransition);
-            this._appliedStakeTxs.add(txHash);
-            this.gossip.publish('skill-staked', {
-              skillId, stakerAddress, amount: amountRaw, txHash,
-              signature: stakeSignature, signingPublicKey: stakeSigningPublicKey,
-            }).catch(() => {});
-            console.log(`[DAI-Miner] Skill stake: ${(amountRaw / DAI_DECIMALS).toFixed(2)} DAI → ${skillId} (staker=${stakerAddress.slice(0,10)}…)`);
-            return res.end(JSON.stringify({ ok: true, total: entry.total, myStake: entry.stakers.get(stakerAddress), txHash }));
-          } catch (e) { res.statusCode = 400; res.end(JSON.stringify({ error: e.message })); }
-        });
-        return;
-      }
-
-      // ── Skill unstake: POST /api/skills/:skillId/unstake ─────────────────────
-      const skillUnstakeMatch = url.pathname.match(/^\/api\/skills\/([^/]+)\/unstake$/);
-      if (req.method === 'POST' && skillUnstakeMatch) {
-        let body = '';
-        req.on('data', c => body += c);
-        req.on('end', () => {
-          try {
-            const skillId = decodeURIComponent(skillUnstakeMatch[1]);
-            const { amount } = JSON.parse(body || '{}');
-            if (!amount || amount <= 0) { res.statusCode = 400; return res.end(JSON.stringify({ error: 'amount must be positive' })); }
-
-            const stakerAddress = this.config.daiWallet || this.config.wallet;
-            if (!stakerAddress) { res.statusCode = 400; return res.end(JSON.stringify({ error: 'node wallet not initialized' })); }
-
-            const amountRaw = Math.round(parseFloat(amount) * DAI_DECIMALS);
-            const entry = this._skillStakes.get(skillId);
-            const currentStake = entry?.stakers?.get(stakerAddress) || 0;
-            if (currentStake < amountRaw) { res.statusCode = 400; return res.end(JSON.stringify({ error: 'insufficient stake' })); }
-
-            // Debit vault → credit node wallet back
-            if (this.SKILL_STAKE_VAULT) this.walletManager.debit(this.SKILL_STAKE_VAULT, amountRaw);
-            this.walletManager.credit(stakerAddress, amountRaw);
-            const txHash = crypto.createHash('sha256')
-              .update(`unstake:${skillId}:${stakerAddress}:${amountRaw}:${Date.now()}`)
-              .digest('hex');
-
-            entry.stakers.set(stakerAddress, currentStake - amountRaw);
-            entry.total = Math.max(0, (entry.total || 0) - amountRaw);
-
-            this._saveSkillStakes();
-            const unstakeTransition = { type: 'skill-unstaked', skillId, staker: stakerAddress, amount: amountRaw, txHash, ts: Date.now() };
-            this.pendingBrainTransitions.push(unstakeTransition);
-            this._appliedStakeTxs.add(txHash);
-            this.gossip.publish('skill-unstaked', { skillId, stakerAddress, amount: amountRaw, total: entry.total, txHash }).catch(() => {});
-            console.log(`[DAI-Miner] Skill unstake: ${(amountRaw / DAI_DECIMALS).toFixed(2)} DAI returned from ${skillId} (staker=${stakerAddress.slice(0,10)}…)`);
-            return res.end(JSON.stringify({ ok: true, total: entry.total, myStake: entry.stakers.get(stakerAddress), txHash }));
-          } catch (e) { res.statusCode = 400; res.end(JSON.stringify({ error: e.message })); }
-        });
+      // Graduation stake is gone. These routes must not move a balance or emit skill-graduated.
+      const skillStakeGone = url.pathname.match(/^\/api\/skills\/([^/]+)\/(stake|unstake)$/);
+      if (req.method === 'POST' && skillStakeGone) {
+        res.statusCode = 410;
+        res.end(JSON.stringify({ error: 'Skill graduation is removed' }));
         return;
       }
 
@@ -6717,16 +6617,15 @@ export class DAIMinerNode {
           ...transition,
           manifest: { ...transition.manifest, id: safeId },
           networkSourced: true,
-          trusted: false,
         };
         skillsManager.processTransition(safeTransition);
         this.pendingBrainTransitions.push(safeTransition);
-        // Persist metadata only — network code is stored but never executed
+        // Every node stores the bytes. This node runs them only when the switch is on.
         try {
           const brainDir = getBrainDataDir();
           const skillsDir = path.join(brainDir, 'skills');
           writeSkillFile(skillsDir, safeTransition.manifest, transition.code || null, transition.context || '');
-          console.log(`[DAI-Miner] Persisted skill ${safeId} to ${skillsDir} (not executable until locally trusted)`);
+          console.log(`[DAI-Miner] Persisted skill ${safeId} to ${skillsDir} (runs only if this node enables it)`);
         } catch (err) {
           console.warn('[DAI-Miner] Failed to persist skill to disk:', err.message);
         }
@@ -6818,39 +6717,9 @@ export class DAIMinerNode {
       this._persistPendingTransitions();
     });
 
-    // Skill stake events from peers — apply immediately for UX, mark txHash so
-    // block replay (processStateTransition) skips the same event to prevent double-apply.
-    this.gossip.subscribe('skill-staked', ({ skillId, stakerAddress, amount, txHash, signature, signingPublicKey }) => {
-      if (!skillId || !stakerAddress || !amount) return;
-      if (!signature || !signingPublicKey) return;
-      const stakeMsg = JSON.stringify({ skillId, stakerAddress, amount, txHash });
-      if (!Wallet.verifySignature(signingPublicKey, stakeMsg, signature)) return;
-      if (txHash && this._appliedStakeTxs.has(txHash)) return;
-      if (!this._skillStakes.has(skillId)) this._skillStakes.set(skillId, { total: 0, stakers: new Map() });
-      const entry = this._skillStakes.get(skillId);
-      entry.stakers.set(stakerAddress, (entry.stakers.get(stakerAddress) || 0) + amount);
-      entry.total = (entry.total || 0) + amount;
-      if (txHash) this._appliedStakeTxs.add(txHash);
-      this._saveSkillStakes();
-      if (entry.total >= SKILL_GRADUATION_THRESHOLD_UDAI) {
-        const skill = skillsManager.getAllSkills().find(s => s.id === skillId);
-        if (skill && skill.status !== 'active') {
-          const transition = { type: 'skill-graduated', skillId };
-          skillsManager.processTransition(transition);
-          this.pendingBrainTransitions.push(transition);
-        }
-      }
-    });
-
-    this.gossip.subscribe('skill-unstaked', ({ skillId, stakerAddress, amount, total, txHash }) => {
-      if (!skillId || !stakerAddress || !amount) return;
-      const entry = this._skillStakes.get(skillId);
-      if (!entry) return;
-      entry.stakers.set(stakerAddress, Math.max(0, (entry.stakers.get(stakerAddress) || 0) - amount));
-      entry.total = (total !== undefined) ? total : Math.max(0, (entry.total || 0) - amount);
-      if (txHash) this._appliedStakeTxs.add(txHash);
-      this._saveSkillStakes();
-    });
+    // Graduation is removed. A stake or unstake gossip must not move a balance.
+    this.gossip.subscribe('skill-staked', () => {});
+    this.gossip.subscribe('skill-unstaked', () => {});
 
     // P2P exchange order/trade sync
     this.gossip.subscribe('p2p-order', (order) => {
@@ -9180,7 +9049,19 @@ export class DAIMinerNode {
       // A pinned skill is a compute subprocess. dai_identity is the scan above.
       if (job.skillId && !isIdentitySkill(job.skillId)) {
         if (!this.isSkillEnabled(job.skillId)) return null;
-        const { output, tokensUsed, computeMs = 0 } = await skillsManager.runSkill(job.skillId, job.payload, this.config, job.maxBudget);
+        const boardEntry = skillsManager.getSkill(job.skillId);
+        let output, tokensUsed, computeMs = 0;
+        if (boardEntry && !boardEntry.code && boardEntry.context) {
+          const ran = await this._runSkillForCascade(job.skillId, job.payload || {}, { model: job.model || this.config.model });
+          output = ran.output;
+          tokensUsed = ran.tokensUsed || 0;
+          computeMs = ran.computeMs || 0;
+        } else {
+          const ran = await skillsManager.runSkill(job.skillId, job.payload, this.config, job.maxBudget);
+          output = ran.output;
+          tokensUsed = ran.tokensUsed;
+          computeMs = ran.computeMs || 0;
+        }
         const skillMs = computeMs || (Date.now() - start);
         const receipt = buildReceipt({
           skill: { id: job.skillId, tokensUsed, computeMs: skillMs, output, ok: true },
@@ -9463,7 +9344,19 @@ export class DAIMinerNode {
       }
       try {
         console.log(`[DAI-Miner] Running skill ${job.skillId} for job ${job.id}`);
-        const { output, tokensUsed, computeMs = 0 } = await skillsManager.runSkill(job.skillId, job.payload, this.config, job.maxBudget);
+        const skillEntryForRun = skillsManager.getSkill(job.skillId);
+        let output, tokensUsed, computeMs = 0;
+        if (skillEntryForRun && !skillEntryForRun.code && skillEntryForRun.context) {
+          const ran = await this._runSkillForCascade(job.skillId, job.payload || {}, { model: job.model || this.config.model });
+          output = ran.output;
+          tokensUsed = ran.tokensUsed || 0;
+          computeMs = ran.computeMs || 0;
+        } else {
+          const ran = await skillsManager.runSkill(job.skillId, job.payload, this.config, job.maxBudget);
+          output = ran.output;
+          tokensUsed = ran.tokensUsed;
+          computeMs = ran.computeMs || 0;
+        }
         const skillMs = computeMs || (Date.now() - start);
 
         // If the job carries a user question, generate a natural-language LLM response
@@ -10924,51 +10817,16 @@ export class DAIMinerNode {
       return;
     }
 
-    // Layer 6: skill lifecycle transitions
-    if (transition.type === 'skill-proposed' || transition.type === 'skill-graduated' || transition.type === 'skill-deprecated') {
+    // Published skills are stored. Graduation and stake transitions are not applied,
+    // and they must not mint a balance.
+    if (transition.type === 'skill-graduated' || transition.type === 'skill-staked' || transition.type === 'skill-unstaked') {
+      return;
+    }
+    if (transition.type === 'skill-proposed' || transition.type === 'skill-deprecated') {
       const replayTransition = transition.type === 'skill-proposed'
-        ? { ...transition, networkSourced: true, trusted: false }
+        ? { ...transition, networkSourced: true }
         : transition;
       skillsManager.processTransition(replayTransition);
-      return;
-    }
-
-    // Skill stake tally — replayed on all nodes so stake state is deterministic.
-    // txHash dedup prevents double-apply when both gossip and block carry the same event.
-    if (transition.type === 'skill-staked') {
-      const { skillId, staker, amount, txHash, signature, signingPublicKey } = transition;
-      if (!skillId || !staker || !amount) return;
-      if (!signature || !signingPublicKey) return;
-      const stakeMsg = JSON.stringify({ skillId, stakerAddress: staker, amount, txHash });
-      if (!Wallet.verifySignature(signingPublicKey, stakeMsg, signature)) return;
-      if (txHash && this._appliedStakeTxs.has(txHash)) return;
-      if (!this._skillStakes.has(skillId)) this._skillStakes.set(skillId, { total: 0, stakers: new Map() });
-      const entry = this._skillStakes.get(skillId);
-      entry.stakers.set(staker, (entry.stakers.get(staker) || 0) + amount);
-      entry.total = (entry.total || 0) + amount;
-      if (txHash) this._appliedStakeTxs.add(txHash);
-      if (entry.total >= SKILL_GRADUATION_THRESHOLD_UDAI) {
-        const skill = skillsManager.getAllSkills().find(s => s.id === skillId);
-        if (skill && skill.status !== 'active') {
-          const grad = { type: 'skill-graduated', skillId };
-          skillsManager.processTransition(grad);
-          this.pendingBrainTransitions.push(grad);
-        }
-      }
-      this._saveSkillStakes();
-      return;
-    }
-
-    if (transition.type === 'skill-unstaked') {
-      const { skillId, staker, amount, txHash } = transition;
-      if (!skillId || !staker || !amount) return;
-      if (txHash && this._appliedStakeTxs.has(txHash)) return;
-      const entry = this._skillStakes.get(skillId);
-      if (!entry) return;
-      entry.stakers.set(staker, Math.max(0, (entry.stakers.get(staker) || 0) - amount));
-      entry.total = Math.max(0, (entry.total || 0) - amount);
-      if (txHash) this._appliedStakeTxs.add(txHash);
-      this._saveSkillStakes();
       return;
     }
 
