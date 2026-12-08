@@ -2090,6 +2090,26 @@
           <!-- DATASETS -->
           <div class="settings-subpage" id="settings-sub-datasets">
             <div style="margin-bottom:12px;">
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">ADD A FILE</div>
+              <div style="font-size:10px;color:#444;margin-bottom:8px;">The original bytes stay on this node. There is no Hugging Face conversion.</div>
+              <input id="local-dataset-title" type="text" placeholder="Title"
+                     style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;margin-bottom:6px;">
+              <input id="local-dataset-description" type="text" placeholder="One-line description"
+                     style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;margin-bottom:6px;">
+              <div style="display:flex;gap:6px;margin-bottom:6px;">
+                <select id="local-dataset-sensitivity"
+                        style="flex:1;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;min-width:0;">
+                  <option value="local">local — only this node</option>
+                  <option value="leased">leased — queries, no raw file</option>
+                  <option value="public">public — file may be shared</option>
+                </select>
+                <button id="local-dataset-add-btn" onclick="addLocalDataset()"
+                        style="padding:5px 10px;background:rgba(37,99,235,0.15);color:#60a5fa;border:none;border-radius:4px;cursor:pointer;font-size:10px;white-space:nowrap;flex-shrink:0;">Choose file</button>
+              </div>
+              <div id="local-dataset-status" style="font-size:10px;min-height:14px;color:#666;"></div>
+              <div id="local-datasets-list" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;"></div>
+            </div>
+            <div style="margin-bottom:12px;border-top:1px solid #1a1a1a;padding-top:12px;">
               <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">INSTALL DATASET</div>
               <div style="display:flex;gap:6px;margin-bottom:6px;">
                 <input id="hf-dataset-install-id" type="text" placeholder="Dataset ID (e.g. imdb or rajpurkar/squad)"

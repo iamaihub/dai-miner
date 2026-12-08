@@ -1130,6 +1130,7 @@ window.switchSettingsSubpage = function(name) {
   document.querySelectorAll('.settings-subpage').forEach(el => el.classList.toggle('active', el.id === `settings-sub-${name}`));
   document.querySelectorAll('.settings-subtab').forEach(el => el.classList.toggle('active', el.dataset.sub === name));
   if (name === 'devices') refreshClusterPanel(false);
+  if (name === 'datasets') { refreshLocalDatasets(); refreshHfDatasetsSettings(); }
 };
 
 async function loadSettingsPanel() {
@@ -2193,6 +2194,94 @@ async function initMcpServersUI() {
 initMcpServersUI();
 
 // =====================================================
+// File-picker datasets (original bytes, not Hugging Face)
+// =====================================================
+
+async function refreshLocalDatasets() {
+  const list = document.getElementById('local-datasets-list');
+  if (!list) return;
+  const port = window._minerApiPort || 3456;
+  let datasets = [];
+  try {
+    const r = await fetch(`http://localhost:${port}/api/datasets`);
+    if (r.ok) datasets = (await r.json()).datasets || [];
+  } catch { /* miner API not reachable yet */ }
+  list.innerHTML = '';
+  if (!datasets.length) {
+    list.innerHTML = `<div style="font-size:10px;color:#444;">No files added yet.</div>`;
+    return;
+  }
+  for (const d of datasets) {
+    const row = document.createElement('div');
+    row.style.cssText = 'background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;';
+    row.innerHTML = `
+      <div style="min-width:0;">
+        <div style="font-size:11px;color:#ddd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${d.title || d.id}</div>
+        <div style="font-size:10px;color:#666;font-family:monospace;">${d.id} · ${d.sensitivity} · ${d.enabled ? 'on' : 'off'}</div>
+      </div>
+      <button data-action="toggle" style="padding:4px 8px;background:#1a1a1a;color:#9ca3af;border:1px solid #2a2a2a;border-radius:4px;cursor:pointer;font-size:10px;flex-shrink:0;">${d.enabled ? 'Disable' : 'Enable'}</button>
+    `;
+    row.querySelector('[data-action="toggle"]').addEventListener('click', async () => {
+      try {
+        await fetch(`http://localhost:${port}/api/datasets/${encodeURIComponent(d.id)}/${d.enabled ? 'disable' : 'enable'}`, { method: 'POST' });
+      } catch { /* best effort */ }
+      refreshLocalDatasets();
+    });
+    list.appendChild(row);
+  }
+}
+
+async function addLocalDataset() {
+  const titleEl = document.getElementById('local-dataset-title');
+  const descEl = document.getElementById('local-dataset-description');
+  const sensEl = document.getElementById('local-dataset-sensitivity');
+  const status = document.getElementById('local-dataset-status');
+  const btn = document.getElementById('local-dataset-add-btn');
+  if (!titleEl || !status || !btn) return;
+  const title = titleEl.value.trim();
+  if (!title) { status.style.color = '#f87171'; status.textContent = 'Enter a title'; return; }
+  if (!window.daiMinerAPI?.datasets?.pickFile) {
+    status.style.color = '#f87171';
+    status.textContent = 'File dialog is unavailable';
+    return;
+  }
+  const filePath = await window.daiMinerAPI.datasets.pickFile();
+  if (!filePath) { status.textContent = ''; return; }
+  const port = window._minerApiPort || 3456;
+  btn.disabled = true;
+  status.style.color = '#facc15';
+  status.textContent = 'Adding…';
+  try {
+    const r = await fetch(`http://localhost:${port}/api/datasets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        path: filePath,
+        title,
+        description: descEl?.value.trim() || '',
+        sensitivity: sensEl?.value || 'local',
+      }),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || !data.ok) {
+      status.style.color = '#f87171';
+      status.textContent = data.error || 'add failed';
+    } else {
+      status.style.color = '#4ade80';
+      status.textContent = `Stored ${data.dataset.id}. Turn it on to serve it.`;
+      titleEl.value = '';
+      if (descEl) descEl.value = '';
+    }
+  } catch (e) {
+    status.style.color = '#f87171';
+    status.textContent = e.message || 'add failed';
+  } finally {
+    btn.disabled = false;
+  }
+  refreshLocalDatasets();
+}
+
+// =====================================================
 // Installed HF Datasets (Settings panel)
 // =====================================================
 
@@ -2287,7 +2376,7 @@ function switchTab(name) {
   if (name === 'chat')     { loadChatModels(true); document.getElementById('chat-input')?.focus(); }
   if (name === 'send')     { syncSendWallet(); showSendView(); }
   if (name === 'skills')   { loadSkills(); }
-  if (name === 'settings') { loadSettingsPanel(); refreshHfDatasetsSettings(); }
+  if (name === 'settings') { loadSettingsPanel(); refreshHfDatasetsSettings(); refreshLocalDatasets(); }
   if (name === 'p2p')      { p2pInit(); }
   if (name === 'explorer') { explorerInit(); }
 }

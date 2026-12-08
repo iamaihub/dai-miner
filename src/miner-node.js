@@ -120,6 +120,7 @@ import {
 import { needsDatasetLookup, searchDatasets, disambiguateDataset } from './datasets/hf-dataset-search.js';
 import { needsHfModelLookup, searchModelsWithFallback, pickRelevantModels, formatModelSuggestions } from './datasets/hf-model-search.js';
 import * as hfDatasetManager from './datasets/hf-dataset-manager.js';
+import { handleLocalDataset, queryDataset, enabledDatasetIds, servedDatasets } from './datasets/local-dataset.js';
 import { serveHfDataset, pullHfDatasetFromPeer } from './datasets/hf-dataset-peer-serve.js';
 import * as hfModelManager from './datasets/hf-model-manager.js';
 import { applyCorsHeaders, rejectNonLocalStateChange, isTrulyLocalRequest } from './security/api-security.js';
@@ -1206,6 +1207,7 @@ export class DAIMinerNode {
       mcpTools,
       catalogCards,
       brainDataDir: getBrainDataDir(),
+      localDatasetIds: (() => { try { return enabledDatasetIds(getBrainDataDir()); } catch { return []; } })(),
       plannerEnabled: catalogCfg.plannerEnabled !== false && catalogCfg.enabled !== false,
       retrieveK: catalogCfg.retrieveK || 12,
       maxTasks: catalogCfg.maxTasks || 6,
@@ -1359,6 +1361,28 @@ export class DAIMinerNode {
     try {
       const selModel = model || this.config.model;
       const brainDataDir = getBrainDataDir();
+      const namedLocal = !forcedDatasetId && brainDataDir
+        ? enabledDatasetIds(brainDataDir).find(id => String(message || route?.query || '').toLowerCase().includes(String(id).toLowerCase()))
+        : null;
+      const earlyId = forcedDatasetId || namedLocal;
+      if (earlyId && brainDataDir) {
+        const localHit = await queryDataset(brainDataDir, earlyId, { query: route.query || message, local: true });
+        if (!localHit.notLocal) {
+          if (localHit.enabled === false) return null;
+          const systemContent = [
+            'You are answering from a file the operator added on this node.',
+            'Use only the rows below. Do not invent columns that are not in the rows.',
+            `\nDataset: ${earlyId}\nRows:\n${localHit.slice || '(no matching rows)'}`,
+          ].join('\n');
+          const reply = (await this._llmChat(
+            [{ role: 'system', content: systemContent }, { role: 'user', content: message }],
+            { model: selModel, timeoutMs: 40_000 },
+          )).trim();
+          if (!reply) return null;
+          const tokensUsed = Math.ceil((systemContent.length + String(message || '').length + reply.length) / 4);
+          return { reply, skillId: 'dataset', tokensUsed, datasetId: earlyId };
+        }
+      }
       const candidates = forcedDatasetId ? [] : await searchDatasets(route.query);
       const datasetId = forcedDatasetId || await disambiguateDataset(route.query, candidates, { model: selModel });
 
@@ -1536,6 +1560,7 @@ export class DAIMinerNode {
     const runners = {
       model: model || this.config.model,
       getBrainDataDir,
+      queryLocalDataset: (datasetId, opts) => this._queryLocalDataset(datasetId, opts),
       // Used by runOneTask's 'hf-model' case to tell the user when a peer
       // already has a matching generation model installed, instead of only
       // ever suggesting a model to go install themselves.
@@ -1693,6 +1718,14 @@ export class DAIMinerNode {
       },
       datasetSlice: async (datasetId, prompt) => {
         const dir = getBrainDataDir();
+        if (dir) {
+          try {
+            const local = await queryDataset(dir, datasetId, { query: prompt, local: true });
+            if (!local.notLocal) {
+              return { installed: local.enabled !== false, enabled: local.enabled !== false, slice: local.enabled ? (local.slice || null) : null };
+            }
+          } catch { /* a bad id is not a local dataset */ }
+        }
         if (!dir || !hfDatasetManager.isInstalled(dir, datasetId)) return { installed: false, slice: null };
         return { installed: true, slice: hfDatasetManager.loadRelevantSlice(dir, datasetId, prompt) };
       },
@@ -2997,6 +3030,7 @@ export class DAIMinerNode {
             walletApiPort: port,
             version: 'dai-miner-network',
             installedHfDatasets,
+            servedDatasets: brainDataDirForStatus ? servedDatasets(brainDataDirForStatus) : [],
             installedHfModels,
             capabilities,
             capabilityModels,
@@ -4587,6 +4621,17 @@ export class DAIMinerNode {
           }
         });
         return;
+      }
+
+      // ── File-picker datasets (original bytes + sidecar, not Hugging Face) ──
+      {
+        const brainDir = getBrainDataDir();
+        if (brainDir && handleLocalDataset(req, res, {
+          root: brainDir,
+          url,
+          isLocal: isTrulyLocalRequest(req),
+          torrentBin: this.config?.torrentBin || process.env.DAI_TORRENT_BIN || null,
+        })) return;
       }
 
       // ── Dataset serving (/api/dataset, /api/dataset/:file) ───────────────────
@@ -7972,8 +8017,34 @@ export class DAIMinerNode {
 
   // Sibling of _relayToPeerChat, filtered by installedHfDatasets instead of model.
   // No raw dataset bytes move here — just the question and the peer's answer.
-  async _relayToPeerForDataset(message, history = [], datasetId) {
+  async _relayToPeerForDataset(message, history = [], datasetId, query = null) {
     try {
+      // A file dataset answers { filters, columns, limit }. Rows come back.
+      // The raw file stays on the seeder unless sensitivity is public.
+      if (query && typeof query === 'object') {
+        const peers = await this._peersWithStatus(s =>
+          (s?.servedDatasets || []).some(d => d.id === datasetId && d.sensitivity !== 'local')
+        );
+        for (const base of peers) {
+          try {
+            const r = await fetch(`${base}/api/datasets/${encodeURIComponent(datasetId)}/query`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                filters: query.filters || {},
+                columns: query.columns,
+                limit: query.limit,
+                query: query.query || message || '',
+              }),
+              signal: AbortSignal.timeout(15000),
+            });
+            if (!r.ok) continue;
+            const data = await r.json();
+            if (Array.isArray(data.rows)) return data;
+          } catch { /* try the next peer */ }
+        }
+        return null;
+      }
       const peers = await this._peersWithStatus(s => s?.installedHfDatasets?.includes(datasetId));
       if (!peers.length) return null;
 
@@ -7993,6 +8064,40 @@ export class DAIMinerNode {
       }
     } catch { /* ignore */ }
     return null;
+  }
+
+  /**
+   * Read a file-picker dataset on this node. When the id is not stored here,
+   * ask a peer that serves it. A Hugging Face id returns notLocal so the
+   * caller can keep the catalog path.
+   */
+  async _queryLocalDataset(datasetId, opts = {}) {
+    const root = getBrainDataDir();
+    let local = { notLocal: true };
+    try {
+      if (root) local = await queryDataset(root, datasetId, { ...opts, local: true });
+    } catch (err) {
+      if (err.status === 403) throw err;
+      local = { notLocal: true };
+    }
+    if (!local?.notLocal) return local;
+    const peer = await this._relayToPeerForDataset(opts.query || '', [], datasetId, {
+      filters: opts.filters || {},
+      columns: opts.columns,
+      limit: opts.limit,
+      query: opts.query || '',
+    });
+    if (peer?.rows) {
+      return {
+        notLocal: false,
+        enabled: true,
+        fromPeer: true,
+        id: datasetId,
+        rows: peer.rows,
+        slice: JSON.stringify(peer.rows).slice(0, 6000),
+      };
+    }
+    return { notLocal: true };
   }
 
   // Sibling of _relayToPeerForDataset, filtered by enabledSkillIds instead of
@@ -9382,15 +9487,27 @@ export class DAIMinerNode {
         let datasetUsed = null;
         if (dataset) {
           const brainDataDir = getBrainDataDir();
-          if (!brainDataDir || !hfDatasetManager.isInstalled(brainDataDir, dataset)) {
-            throw new Error(`Dataset "${dataset}" is not installed on this miner`);
+          const localHit = brainDataDir
+            ? await queryDataset(brainDataDir, dataset, { query: prompt, local: true }).catch(() => ({ notLocal: true }))
+            : { notLocal: true };
+          if (!localHit.notLocal) {
+            if (localHit.enabled === false) throw new Error(`Dataset "${dataset}" is stored on this miner and not enabled`);
+            messages.push({
+              role: 'system',
+              content: `You are answering from a file the operator added on this node.\nUse only these rows.\n\nDataset: ${dataset}\nRows:\n${localHit.slice || '(no matching rows)'}`,
+            });
+            datasetUsed = dataset;
+          } else {
+            if (!brainDataDir || !hfDatasetManager.isInstalled(brainDataDir, dataset)) {
+              throw new Error(`Dataset "${dataset}" is not installed on this miner`);
+            }
+            const slice = hfDatasetManager.loadRelevantSlice(brainDataDir, dataset, prompt);
+            messages.push({
+              role: 'system',
+              content: datasetJobSystemPrompt(dataset, slice),
+            });
+            datasetUsed = dataset;
           }
-          const slice = hfDatasetManager.loadRelevantSlice(brainDataDir, dataset, prompt);
-          messages.push({
-            role: 'system',
-            content: datasetJobSystemPrompt(dataset, slice),
-          });
-          datasetUsed = dataset;
         }
 
         let history = Array.isArray(job.payload?.history) ? job.payload.history : [];
@@ -9496,6 +9613,7 @@ export class DAIMinerNode {
         const runners = {
           model: job.model || this.config.model,
           getBrainDataDir,
+          queryLocalDataset: (datasetId, opts) => this._queryLocalDataset(datasetId, opts),
           runExec: async (spec) => this._runExecJob({
             exec: spec?.exec || spec,
             channel: spec?.channel || job.channel,
@@ -9812,15 +9930,27 @@ export class DAIMinerNode {
           const messages = [];
           if (dataset) {
             const brainDataDir = getBrainDataDir();
-            if (!brainDataDir || !hfDatasetManager.isInstalled(brainDataDir, dataset)) {
-              throw new Error(`Dataset "${dataset}" is not installed on this miner`);
+            const localHit = brainDataDir
+              ? await queryDataset(brainDataDir, dataset, { query: prompt, local: true }).catch(() => ({ notLocal: true }))
+              : { notLocal: true };
+            if (!localHit.notLocal) {
+              if (localHit.enabled === false) throw new Error(`Dataset "${dataset}" is stored on this miner and not enabled`);
+              messages.push({
+                role: 'system',
+                content: `You are answering from a file the operator added on this node.\nUse only these rows.\n\nDataset: ${dataset}\nRows:\n${localHit.slice || '(no matching rows)'}`,
+              });
+              datasetUsed = dataset;
+            } else {
+              if (!brainDataDir || !hfDatasetManager.isInstalled(brainDataDir, dataset)) {
+                throw new Error(`Dataset "${dataset}" is not installed on this miner`);
+              }
+              const slice = hfDatasetManager.loadRelevantSlice(brainDataDir, dataset, prompt);
+              messages.push({
+                role: 'system',
+                content: datasetJobSystemPrompt(dataset, slice),
+              });
+              datasetUsed = dataset;
             }
-            const slice = hfDatasetManager.loadRelevantSlice(brainDataDir, dataset, prompt);
-            messages.push({
-              role: 'system',
-              content: datasetJobSystemPrompt(dataset, slice),
-            });
-            datasetUsed = dataset;
           }
 
           // Prior conversation turns — client history plus on-chain public job context.

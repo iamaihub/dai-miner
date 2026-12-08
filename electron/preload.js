@@ -48,6 +48,10 @@ contextBridge.exposeInMainWorld('daiMinerAPI', {
     deleteServer: (id) => ipcRenderer.invoke('mcp:delete-server', id),
   },
 
+  datasets: {
+    pickFile: () => ipcRenderer.invoke('datasets:pick-file'),
+  },
+
   app: {
     restart: () => ipcRenderer.invoke('app:restart'),
   },

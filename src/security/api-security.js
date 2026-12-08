@@ -22,6 +22,15 @@ const PUBLIC_POST_PATHS = new Set(['/gossip']);
  */
 const PUBLIC_POST_PREFIXES = ['/api/pair/'];
 
+/**
+ * A leased or public file dataset accepts a constrained query from a peer.
+ * Add, enable, and disable stay off this list. The handler still returns 404
+ * for sensitivity "local", and 404 for the raw file unless it is public.
+ */
+const PUBLIC_POST_PATTERNS = [
+  /^\/api\/datasets\/[^/]+\/query$/,
+];
+
 /** Origins a loopback admin UI is allowed to CORS-share with. Never https://evil. */
 function isTrustedLocalOrigin(origin) {
   if (!origin || origin === 'null' || origin === 'file://') return true;
@@ -55,7 +64,8 @@ export function isTrulyLocalRequest(req) {
 
 export function isPublicPostPath(pathname) {
   if (PUBLIC_POST_PATHS.has(pathname)) return true;
-  return PUBLIC_POST_PREFIXES.some(prefix => pathname.startsWith(prefix));
+  if (PUBLIC_POST_PREFIXES.some(prefix => pathname.startsWith(prefix))) return true;
+  return PUBLIC_POST_PATTERNS.some(re => re.test(pathname));
 }
 
 export function isStateChangingMethod(method) {

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, globalShortcut, dialog } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const fs = require('fs');
@@ -737,6 +737,20 @@ function _mcpListFromConfig(config) {
     enabled: entry.disabled !== true,
   }));
 }
+
+ipcMain.handle('datasets:pick-file', async () => {
+  const parent = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
+  const result = await dialog.showOpenDialog(parent, {
+    title: 'Add a dataset file',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Tables and text', extensions: ['csv', 'tsv', 'xlsx', 'json', 'jsonl', 'txt'] },
+      { name: 'All files', extensions: ['*'] },
+    ],
+  });
+  if (result.canceled || !result.filePaths?.length) return null;
+  return result.filePaths[0];
+});
 
 ipcMain.handle('mcp:get-servers', async () => {
   const fs = require('fs');

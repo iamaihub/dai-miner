@@ -29,6 +29,12 @@ import { argsMayBeEmpty, missingRequiredArgs, shapeArgValue } from './mcp-arg-va
 
 const MAX_MCP_FANOUT = 8;
 
+function localDatasetIdIn(text, ids) {
+  const lower = String(text || '').toLowerCase();
+  const ordered = [...(ids || [])].map(id => String(id)).sort((a, b) => b.length - a.length);
+  return ordered.find(id => id && lower.includes(id.toLowerCase())) || null;
+}
+
 const SPLIT_RE = /\s*\b(?:and also|as well as|as well|and then|then|and|also|plus|additionally|, then)\b\s*[,;]?\s*/i;
 
 /** True when the sentence asks for more than one job ("… and then …"). */
@@ -136,6 +142,7 @@ export function planTaskCascade(message, ctx = {}) {
   const skills = ctx.skills || [];
   const mcpTools = ctx.mcpTools || [];
   const catalogCards = ctx.catalogCards || [];
+  const localDatasetIds = Array.isArray(ctx.localDatasetIds) ? ctx.localDatasetIds : [];
   const full = String(message || '').trim();
   if (!full) return { type: 'chat' };
 
@@ -211,12 +218,16 @@ export function planTaskCascade(message, ctx = {}) {
       creationSegment = segment;
     }
 
-    // Dataset intent (explicit mention, or whole message)
-    if (needsDatasetLookup(segment) || (segs.length === 1 && needsDatasetLookup(full))) {
+    // Dataset intent. A file-picker id named in the message is that dataset.
+    // A Hugging Face mention still plans a dataset task with no local id.
+    const named = localDatasetIdIn(segment, localDatasetIds)
+      || (segs.length === 1 ? localDatasetIdIn(full, localDatasetIds) : null);
+    if (named || needsDatasetLookup(segment) || (segs.length === 1 && needsDatasetLookup(full))) {
       stage.push({
         kind: 'dataset',
-        id: `dataset:${segment.slice(0, 40)}`,
+        id: named ? `dataset:${named}` : `dataset:${segment.slice(0, 40)}`,
         query: segment,
+        ...(named ? { datasetId: named } : {}),
         segment,
       });
     }
@@ -303,6 +314,10 @@ export function planTaskCascade(message, ctx = {}) {
     // Whole-message fallbacks (no segment skill match)
     if (needsHfModelLookup(full)) {
       return { type: 'tasks', stages: [[{ kind: 'hf-model', id: 'hf-model:full', query: full, segment: full }]], reason: 'hf-model' };
+    }
+    const namedFull = localDatasetIdIn(full, localDatasetIds);
+    if (namedFull) {
+      return { type: 'tasks', stages: [[{ kind: 'dataset', id: `dataset:${namedFull}`, query: full, datasetId: namedFull, segment: full }]], reason: 'dataset' };
     }
     if (needsDatasetLookup(full)) {
       return { type: 'tasks', stages: [[{ kind: 'dataset', id: 'dataset:full', query: full, segment: full }]], reason: 'dataset' };
@@ -662,6 +677,35 @@ export async function runOneTask(task, runners, userMessage, priorContext, prior
     case 'dataset': {
       const brainDataDir = runners.getBrainDataDir?.() || null;
       const model = runners.model;
+      // A file-picker id stays a file-picker id. Do not replace it with a
+      // Hugging Face catalog match when this node does not have the file.
+      if (task.datasetId && typeof runners.queryLocalDataset === 'function') {
+        const local = await runners.queryLocalDataset(task.datasetId, {
+          query: task.query || userMessage,
+          filters: task.filters,
+          columns: task.columns,
+          limit: task.limit,
+        });
+        if (local && local.notLocal !== true) {
+          if (local.enabled === false) {
+            return { datasetId: task.datasetId, installed: true, enabled: false, slice: null, note: 'dataset disabled' };
+          }
+          return {
+            datasetId: task.datasetId,
+            installed: true,
+            enabled: true,
+            sensitivity: local.sensitivity,
+            slice: local.slice || JSON.stringify(local.rows || []).slice(0, 6000),
+            rows: local.rows,
+          };
+        }
+        return {
+          datasetId: task.datasetId,
+          installed: false,
+          slice: null,
+          note: `Dataset "${task.datasetId}" is not on this node`,
+        };
+      }
       const candidates = await searchDatasets(task.query || userMessage, 8);
       const datasetId = await disambiguateDataset(task.query || userMessage, candidates, { model });
       if (!datasetId) return { datasetId: null, note: 'No matching dataset found' };
