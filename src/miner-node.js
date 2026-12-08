@@ -108,7 +108,8 @@ import { McpManager, isMcpArgumentError } from './ai/mcp-client.js';
 import { pickToolsForMessage } from './ai/mcp-router.js';
 import { assignMcpToPeers, callPeerMcp } from './ai/mcp-disperse.js';
 import { searchCards } from './ai/mcp-catalog.js';
-import { executeTaskCascade, runOneTask } from './ai/task-cascade.js';
+import { executeTaskCascade, runOneTask, daiStep } from './ai/task-cascade.js';
+import { buildReceipt, receiptStepError } from './jobs/receipt.js';
 import { presentChatReply, presentProfile, jobPrompt } from './ai/chat-reply.js';
 import { resolveQvacTask, taskCatalog } from './ai/qvac-tasks.js';
 import { planCatalogCascade } from './ai/mcp-planner.js';
@@ -1535,14 +1536,14 @@ export class DAIMinerNode {
           if (dispatched) {
             cascadeTokens += dispatched.tokensUsed;
             contributions.push({ address: dispatched.address, tokensUsed: dispatched.tokensUsed });
-            return dispatched.output;
+            return daiStep(dispatched.output, { tokensUsed: dispatched.tokensUsed });
           }
         }
-        const { output, tokensUsed } = await this._runSkillForCascade(skillId, input, { model });
+        const { output, tokensUsed, computeMs = 0 } = await this._runSkillForCascade(skillId, input, { model });
         const used = tokensUsed || estTokens(JSON.stringify(output));
         cascadeTokens += used;
         contributions.push({ address: this.config.wallet, tokensUsed: used });
-        return output;
+        return daiStep(output, { tokensUsed: used, computeMs });
       },
       callMcp: async (toolName, args) => {
         if (remainingTokens() <= 0) throw new Error('Fee budget exhausted — skipped');
@@ -1553,14 +1554,14 @@ export class DAIMinerNode {
           if (dispatched) {
             cascadeTokens += dispatched.tokensUsed;
             contributions.push({ address: dispatched.address, tokensUsed: dispatched.tokensUsed });
-            return dispatched.output;
+            return daiStep(dispatched.output, { tokensUsed: dispatched.tokensUsed });
           }
         }
         const out = await this._dispatchMcp(toolName, args || {}, assignment);
         const used = estTokens(out);
         cascadeTokens += used;
         contributions.push({ address: this.config.wallet, tokensUsed: used });
-        return out;
+        return daiStep(out, { tokensUsed: used });
       },
       // The LLM synthesis step (including final aggregation) always stays with
       // this node — only specialist skill/MCP calls fan out to peers.
@@ -2622,9 +2623,10 @@ export class DAIMinerNode {
             this._fetchJobResultFromPeers(jobId).then(peerResult => {
               if (peerResult) {
                 rec.result = peerResult;
+                if (peerResult.receipt) rec.receipt = peerResult.receipt;
                 rec.status = 'done';
                 rec.updatedAt = Date.now();
-                res.end(JSON.stringify({ jobId, ...peerResult, _fromPeer: true }));
+                res.end(JSON.stringify({ jobId, ...peerResult, receipt: rec.receipt || null, _fromPeer: true }));
               } else {
                 res.statusCode = 202;
                 res.end(JSON.stringify({
@@ -2675,6 +2677,7 @@ export class DAIMinerNode {
             },
             minerWallet: r.minerWallet,
             deliveredAt: r.deliveredAt,
+            receipt: rec.receipt || null,
           }));
         }
 
@@ -2701,7 +2704,7 @@ export class DAIMinerNode {
         req.on('data', c => body += c);
         req.on('end', () => {
           try {
-            const { stars, comment, requesterAddress, signature, signingPublicKey, prompt, reply } = JSON.parse(body);
+            const { stars, comment, requesterAddress, signature, signingPublicKey, prompt, reply, stepId } = JSON.parse(body);
 
             if (!jobId || !Number.isInteger(stars) || stars < 1 || stars > 5) {
               res.statusCode = 400;
@@ -2754,6 +2757,12 @@ export class DAIMinerNode {
               res.statusCode = 401;
               return res.end(JSON.stringify({ error: signed.reason }));
             }
+            const stepError = receiptStepError(rec?.receipt, stepId);
+            if (stepError) {
+              res.statusCode = 400;
+              return res.end(JSON.stringify({ error: stepError }));
+            }
+            if (stepId != null && String(stepId).trim()) transition.stepId = String(stepId).trim();
             feedbackStore.apply(transition);
             this.pendingBrainTransitions.push(transition);
             this._persistPendingTransitions();
@@ -2761,6 +2770,7 @@ export class DAIMinerNode {
             res.end(JSON.stringify({
               ok: true, jobId, rating, stars, penalty,
               reputationAfter: transition.reputationAfter, minerAddress,
+              stepId: transition.stepId || null,
             }));
 
             // Fire-and-forget: update brain weights so star ratings actually teach the LLM.
@@ -2779,7 +2789,8 @@ export class DAIMinerNode {
                   stars:   transition.stars,
                   comment: transition.comment,
                   prompt:  rec?.job?.payload?.prompt || rec?.job?.payload?.message || prompt || '',
-                  reply:   rec?.result?.reply || rec?.result?.message || reply || '',
+                  reply:   rec?.result?.reply || rec?.result?.message || reply || rec?.result?.profile?.computeOutput || '',
+                  stepId:  transition.stepId || '',
                 });
               }).catch(e => console.warn('[DAI-Miner] Brain chat-feedback failed:', e.message));
             }
@@ -6758,12 +6769,13 @@ export class DAIMinerNode {
     // goes to the winner alone — a superseded run neither overwrites the result nor
     // emits job-settled (see computeAndSubmitJob), and the escrow guard makes a
     // near-simultaneous double-settle a no-op on replay.
-    this.gossip.subscribe('job-result', ({ jobId, result, miner }) => {
+    this.gossip.subscribe('job-result', ({ jobId, result, miner, receipt }) => {
       if (!jobId || !result || !result.verdict) return;
       const rec = this.jobResults?.get(jobId);
       if (rec && rec.status === 'done' && rec.result) return;   // already have a winner — ignore
       if (rec) {
         rec.result = result;
+        if (receipt) rec.receipt = receipt;
         rec.status = 'done';
         rec.resultMiner = miner || null; // who computed it — needed for fan-out contribution payouts
         rec.updatedAt = Date.now();
@@ -8863,6 +8875,7 @@ export class DAIMinerNode {
         profile,
         evidence: null,
         minerWallet: rec?.minerWallet || null,
+        receipt: rec?.receipt || null,
       } : null,
     };
   }
@@ -8889,6 +8902,7 @@ export class DAIMinerNode {
           reasoning: result.reasoning || null,
           minerWallet: s.worker || result.minerWallet || null,
           address: result.address || null,
+          receipt: result.receipt || null,
           source: s.source || 'board',
         });
       } catch { /* next bootnode */ }
@@ -9015,8 +9029,8 @@ export class DAIMinerNode {
     // Multi-skill cascade
     if (route.type === 'cascade' && route.tasks) {
       try {
-        const { reply, tokensUsed, contributions } = await this._runTaskCascade(route.tasks, { model, message: prompt, ...budget });
-        if (reply) return deliver({ reply, skillId: 'cascade', tokensUsed, contributions });
+        const { reply, results, tokensUsed, contributions } = await this._runTaskCascade(route.tasks, { model, message: prompt, ...budget });
+        if (reply) return deliver({ reply, skillId: 'cascade', results, tokensUsed, contributions });
       } catch { /* fall through */ }
     }
     if (route.type === 'cascade' && route.jobs?.length) {
@@ -9029,8 +9043,8 @@ export class DAIMinerNode {
           }))],
           reason: route.reason,
         };
-        const { reply, tokensUsed, contributions } = await this._runTaskCascade(plan, { model, message: prompt, ...budget });
-        if (reply) return deliver({ reply, skillId: 'cascade', tokensUsed, contributions });
+        const { reply, results, tokensUsed, contributions } = await this._runTaskCascade(plan, { model, message: prompt, ...budget });
+        if (reply) return deliver({ reply, skillId: 'cascade', results, tokensUsed, contributions });
       } catch { /* fall through */ }
     }
     if (route.type === 'sequence') {
@@ -9053,7 +9067,9 @@ export class DAIMinerNode {
     try {
       // Executable builtin skill: fetch its data, then let the LLM turn it into an answer.
       if (skillEntry.private === true && skillEntry.code) {
-        const { output, tokensUsed: skillTokens = 0 } = await skillsManager.runSkill(route.skillId, route.input, this.config);
+        const skillStarted = Date.now();
+        const { output, tokensUsed: skillTokens = 0, computeMs = 0 } = await skillsManager.runSkill(route.skillId, route.input, this.config);
+        const skillMs = computeMs || (Date.now() - skillStarted);
         const systemContent = _skillLlmSystemPrompt(route.skillId, skillEntry.context);
         const dataLimit = SOCIAL_SKILL_IDS.has(route.skillId) ? 12000 : 6000;
         const dataStr = JSON.stringify(output, null, 2).slice(0, dataLimit);
@@ -9064,16 +9080,33 @@ export class DAIMinerNode {
         );
         const reply = presentChatReply(prompt, (llmReply || '').trim() || _formatSkillOutputFallback(route.skillId, output));
         const tokensUsed = Math.max(skillTokens, Math.ceil((prompt.length + reply.length) / 4));
-        return { reply, skillId: route.skillId, skillOutput: output, tokensUsed };
+        return {
+          reply, skillId: route.skillId, skillOutput: output, tokensUsed, computeMs: skillMs,
+          results: [{
+            id: `skill:${route.skillId}`, kind: 'skill', skillId: route.skillId,
+            ok: true, ms: skillMs, tokensUsed, output,
+          }],
+        };
       }
       // Knowledge-only skill: answer from its reference context (no fetch).
       if (skillEntry.private === true && !skillEntry.code && skillEntry.context) {
         const systemContent = knowledgeSkillSystemPrompt(route.skillId, skillEntry.context);
+        const knowledgeStarted = Date.now();
         const reply = (await this._llmChat(
           [{ role: 'system', content: systemContent }, { role: 'user', content: prompt }],
           { model, timeoutMs: 40_000 },
         )).trim();
-        if (reply) return deliver({ reply, skillId: route.skillId, skillOutput: null, tokensUsed: Math.ceil((prompt.length + reply.length) / 4) });
+        if (reply) {
+          const tokensUsed = Math.ceil((prompt.length + reply.length) / 4);
+          const ms = Date.now() - knowledgeStarted;
+          return deliver({
+            reply, skillId: route.skillId, skillOutput: null, tokensUsed, computeMs: ms,
+            results: [{
+              id: `skill:${route.skillId}`, kind: 'skill', skillId: route.skillId,
+              ok: true, ms, tokensUsed, output: reply,
+            }],
+          });
+        }
       }
     } catch (e) {
       console.warn(`[compute-route] skill ${route.skillId} failed — falling back to raw LLM:`, e.message);
@@ -9147,8 +9180,16 @@ export class DAIMinerNode {
       // A pinned skill is a compute subprocess. dai_identity is the scan above.
       if (job.skillId && !isIdentitySkill(job.skillId)) {
         if (!this.isSkillEnabled(job.skillId)) return null;
-        const { output, tokensUsed } = await skillsManager.runSkill(job.skillId, job.payload, this.config, job.maxBudget);
-        return { type: 'skill', skillId: job.skillId, output, tokensUsed, computationTimeMs: Date.now() - start };
+        const { output, tokensUsed, computeMs = 0 } = await skillsManager.runSkill(job.skillId, job.payload, this.config, job.maxBudget);
+        const skillMs = computeMs || (Date.now() - start);
+        const receipt = buildReceipt({
+          skill: { id: job.skillId, tokensUsed, computeMs: skillMs, output, ok: true },
+          tokensUsed,
+          contributions: this.config.wallet ? [{ address: this.config.wallet, tokensUsed: tokensUsed || 0 }] : [],
+          fee: { spent: 0, cap: job.maxBudget || 0, currency: job.currency || 'DAI' },
+        });
+        this._storeReceipt(job.id, receipt);
+        return { type: 'skill', skillId: job.skillId, output, tokensUsed, computationTimeMs: skillMs, receipt };
       }
       // Compute (LLM) board jobs — run QVAC just like the /job HTTP path.
       // Anything that is not an identity scan is compute, including a job that
@@ -9213,6 +9254,7 @@ export class DAIMinerNode {
         if (!dataset && job.route !== false && job.payload?.route !== false && !hasImages) {
           const routed = await this._routeComputePrompt(prompt, model, { maxBudget: job.maxBudget, gasPrice });
           if (routed) {
+            const receipt = this._attachRoutedReceipt(job, routed, 0);
             const { encrypt: encR, encPub: encPubR, mlkemPub: mlkemR } = this._chatVisibility(job);
             const profileR = encR
               ? { computeOutput: null, replyCipher: sealChat(encPubR, routed.reply, mlkemR), encrypted: true, model, skillId: routed.skillId }
@@ -9232,6 +9274,7 @@ export class DAIMinerNode {
               // get paid their share instead of the single claiming worker
               // (this node) taking the whole fee. See _cascadeFanOutActive().
               ...(routed.contributions?.length ? { contributions: routed.contributions } : {}),
+              ...(receipt ? { receipt } : {}),
               signalsUsed: [],
               methodsHash: this.methodsManager?.getStatus().hash || 'compute',
               methodsCount: 0,
@@ -9407,7 +9450,9 @@ export class DAIMinerNode {
           const peerResult = await this._relayToPeerForSkill(job).catch(() => null);
           if (peerResult) {
             console.log(`[DAI-Miner] Skill job ${job.id} (${job.skillId}) relayed to a peer that has it enabled`);
-            this._updateJob(job.id, { status: 'done', result: peerResult, _fromPeer: true });
+            this._updateJob(job.id, {
+              status: 'done', result: peerResult, receipt: peerResult.receipt || null, _fromPeer: true,
+            });
             if (!this.jobQueue.completed.has(job.id)) this.jobQueue.markCompleted(job.id);
             return;
           }
@@ -9418,7 +9463,8 @@ export class DAIMinerNode {
       }
       try {
         console.log(`[DAI-Miner] Running skill ${job.skillId} for job ${job.id}`);
-        const { output, tokensUsed } = await skillsManager.runSkill(job.skillId, job.payload, this.config, job.maxBudget);
+        const { output, tokensUsed, computeMs = 0 } = await skillsManager.runSkill(job.skillId, job.payload, this.config, job.maxBudget);
+        const skillMs = computeMs || (Date.now() - start);
 
         // If the job carries a user question, generate a natural-language LLM response
         // before marking the job done so the fee is only released after full LLM work.
@@ -9506,10 +9552,12 @@ export class DAIMinerNode {
 
         if (!this.jobQueue.completed.has(job.id)) this.jobQueue.markCompleted(job.id);
 
+        let skillSpent = 0;
         if (job.requesterAddress && job.maxBudget > 0 && this.escrow.has(job.id)) {
           const gasPrice = this.config.gasPrice || GAS.DEFAULT_GAS_PRICE;
           // For proposal audits pay the full fee flat (not per-token) — it's a governance fee
           const fee   = job.payload?._isProposalAudit ? job.maxBudget : settleFee(tokensUsed, gasPrice, job.maxBudget).fee;
+          skillSpent = fee;
           const refund = job.maxBudget - fee;
           // 80% to miner, 20% to skill proposer (if proposer exists; builtins go 100% to miner)
           const skillEntry = skillsManager.getSkill(job.skillId);
@@ -9522,6 +9570,12 @@ export class DAIMinerNode {
           this.gossip.publish('job-transition', settled).catch(() => {});
           this._applySettlement(settled);
         }
+        this._storeReceipt(job.id, buildReceipt({
+          skill: { id: job.skillId, tokensUsed, computeMs: skillMs, output, ok: true },
+          tokensUsed,
+          contributions: this.config.wallet ? [{ address: this.config.wallet, tokensUsed: tokensUsed || 0 }] : [],
+          fee: { spent: skillSpent, cap: job.maxBudget || 0, currency: job.currency || 'DAI' },
+        }));
         return result;
       } catch (err) {
         console.error(`[DAI-Miner] Skill job ${job.id} failed:`, err.message);
@@ -9577,13 +9631,15 @@ export class DAIMinerNode {
         let routedSkillId = null;
         let datasetUsed = null;
         let routedContributions = null;
+        let routed = null;
+        let computeSpent = 0;
         if (jobTask?.reply) model = jobTask.model || model;
 
         // Auto-route through task cascade / skills (unless a dataset is pinned or route:false),
         // so "search the web: …" and multi-step cascades work via the jobs API too.
         // A QVAC task reply is already the answer — do not send /image through skills.
         if (reply == null && !dataset && job.route !== false && job.payload?.route !== false && !hasImages) {
-          const routed = await this._routeComputePrompt(prompt, model, { maxBudget: job.maxBudget, gasPrice });
+          routed = await this._routeComputePrompt(prompt, model, { maxBudget: job.maxBudget, gasPrice });
           if (routed) {
             reply = routed.reply; tokensUsed = routed.tokensUsed; routedSkillId = routed.skillId;
             if (routed.contributions?.length) routedContributions = routed.contributions;
@@ -9698,15 +9754,9 @@ export class DAIMinerNode {
         await this.submitResult(job, result);
         if (!this.jobQueue.completed.has(job.id)) this.jobQueue.markCompleted(job.id);
 
-        // We finished first — publish the result so it reaches the requester
-        // (even behind NAT, via the bootnode /inbox relay) and so peer miners
-        // still computing this job stop and adopt it. First publish wins.
-        if (job.requesterAddress) {
-          this.gossip.publish('job-result', { jobId: job.id, result, miner: this.config.wallet, ts: Date.now() }).catch(() => {});
-        }
-
         if (job.requesterAddress && job.maxBudget > 0 && this.escrow.has(job.id)) {
           const { fee, refund } = settleFee(tokensUsed, gasPrice, job.maxBudget);
+          computeSpent = fee;
           // Phase 2 fan-out payout split (see _cascadeFanOutActive).
           let contributions = null;
           let minerFee = fee;
@@ -9724,6 +9774,14 @@ export class DAIMinerNode {
           this._gossipedJobTransitions.add(`${job.id}:job-settled`);
           this.gossip.publish('job-transition', settled).catch(() => {});
           this._applySettlement(settled);
+        }
+        const receipt = this._attachRoutedReceipt(job, routed, computeSpent);
+        // Publish so the requester gets the answer and peers stop computing it.
+        // The receipt rides along. It is not part of the result hash.
+        if (job.requesterAddress) {
+          this.gossip.publish('job-result', {
+            jobId: job.id, result, receipt, miner: this.config.wallet, ts: Date.now(),
+          }).catch(() => {});
         }
         return result;
       } catch (err) {
@@ -9870,6 +9928,44 @@ export class DAIMinerNode {
 
   _getJobRecord(jobId) {
     return this.jobResults ? this.jobResults.get(jobId) : null;
+  }
+
+  _storeReceipt(jobId, receipt) {
+    if (!jobId || !receipt) return;
+    const rec = this._getJobRecord(jobId);
+    if (!rec) return;
+    rec.receipt = receipt;
+    rec.updatedAt = Date.now();
+  }
+
+  /**
+   * Receipt for a routed compute answer. Cascade `results` become the lines.
+   * A single skill that never entered the cascade becomes one line from
+   * runSkill's tokensUsed and computeMs. The reply stays on the profile.
+   */
+  _attachRoutedReceipt(job, routed, spent = 0) {
+    if (!job?.id || !routed) return null;
+    const hasLines = Array.isArray(routed.results) && routed.results.length > 0;
+    const skillId = routed.skillId;
+    const single = !hasLines && skillId && skillId !== 'cascade' && skillId !== 'task-cascade'
+      ? {
+          id: skillId,
+          tokensUsed: routed.tokensUsed,
+          computeMs: routed.computeMs,
+          output: routed.skillOutput,
+          ok: true,
+        }
+      : null;
+    if (!hasLines && !single) return null;
+    const receipt = buildReceipt({
+      results: hasLines ? routed.results : [],
+      skill: single,
+      contributions: routed.contributions,
+      tokensUsed: routed.tokensUsed,
+      fee: { spent, cap: job.maxBudget || 0, currency: job.currency || 'DAI' },
+    });
+    this._storeReceipt(job.id, receipt);
+    return receipt;
   }
 
   /**

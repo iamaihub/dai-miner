@@ -684,10 +684,35 @@ Which signal type was most misleading? One sentence max.
 // state instead: the comment is distilled into a short directive that is
 // injected into later system prompts by recentFeedbackGuidance().
 
-async function onChatFeedback({ jobId, stars, comment, prompt = '', reply = '' }) {
+function chatFeedbackDistillPrompt({ stars, comment, prompt = '', reply = '', stepId = '' }) {
+  const nStars = Number(stars);
+  const verdict = nStars >= 4 ? 'liked' : nStars <= 2 ? 'disliked' : 'was lukewarm about';
+  const step = stepId ? `The comment names step ${stepId}.` : '';
+  return `A user ${verdict} an AI answer and left a comment. Turn it into ONE short, reusable instruction for answering future questions better.
+
+${prompt ? `User asked: "${String(prompt).slice(0, 200)}"` : ''}
+${reply ? `AI answered: "${String(reply).slice(0, 300)}"` : ''}
+${step}
+Rating: ${nStars}/5
+User comment: "${comment}"
+
+Reply with a single imperative sentence, max 20 words. No preamble.
+{"directive":"..."}`;
+}
+
+function formatChatFeedbackNote({ stars, jobId, comment, directive, stepId, at }) {
+  return `\n\n### Chat Feedback — ${at}\n` +
+    `Rating: ${stars}/5${jobId ? ` (job ${jobId})` : ''}\n` +
+    (stepId ? `Step: ${stepId}\n` : '') +
+    `Comment: "${comment}"\n` +
+    (directive ? `Directive: ${directive}` : '');
+}
+
+async function onChatFeedback({ jobId, stars, comment, prompt = '', reply = '', stepId = '' }) {
   const nStars = Number(stars);
   if (!Number.isInteger(nStars) || nStars < 1 || nStars > 5) return;
   const text = (comment || '').slice(0, 300).trim();
+  const step = stepId ? String(stepId).slice(0, 200) : '';
 
   const list = getFeedback();
   list.push({
@@ -697,6 +722,7 @@ async function onChatFeedback({ jobId, stars, comment, prompt = '', reply = '' }
     comment: text || null,
     prompt: (prompt || '').slice(0, 200) || null,
     reply: (reply || '').slice(0, 300) || null,
+    stepId: step || null,
     ts: new Date().toISOString(),
   });
   saveFeedback(list);
@@ -708,16 +734,9 @@ async function onChatFeedback({ jobId, stars, comment, prompt = '', reply = '' }
   }
 
   // Ask the learner to turn the complaint/praise into one reusable directive.
-  const verdict = nStars >= 4 ? 'liked' : nStars <= 2 ? 'disliked' : 'was lukewarm about';
-  const distillPrompt = `A user ${verdict} an AI answer and left a comment. Turn it into ONE short, reusable instruction for answering future questions better.
-
-${prompt ? `User asked: "${String(prompt).slice(0, 200)}"` : ''}
-${reply ? `AI answered: "${String(reply).slice(0, 300)}"` : ''}
-Rating: ${nStars}/5
-User comment: "${text}"
-
-Reply with a single imperative sentence, max 20 words. No preamble.
-{"directive":"..."}`;
+  const distillPrompt = chatFeedbackDistillPrompt({
+    stars: nStars, comment: text, prompt, reply, stepId: step,
+  });
 
   let directive = null;
   try {
@@ -728,10 +747,9 @@ Reply with a single imperative sentence, max 20 words. No preamble.
     directive = out?.directive ? String(out.directive).slice(0, 200) : null;
   } catch { /* the raw comment is still recorded below */ }
 
-  const note = `\n\n### Chat Feedback — ${new Date().toISOString()}\n` +
-    `Rating: ${nStars}/5${jobId ? ` (job ${jobId})` : ''}\n` +
-    `Comment: "${text}"\n` +
-    (directive ? `Directive: ${directive}` : '');
+  const note = formatChatFeedbackNote({
+    stars: nStars, jobId, comment: text, directive, stepId: step, at: new Date().toISOString(),
+  });
   saveBrainState((getBrainState() + note).trim());
 
   console.log(`[brain] Chat feedback recorded: ${nStars}★${directive ? ` → "${directive}"` : ''}`);
@@ -876,4 +894,4 @@ Be direct. Name specific values. End with a one-sentence signal assessment.`;
   return reply || 'No interpretation available.';
 }
 
-module.exports = { analyzeHumanness, vibeCheck, onNewMethod, onVote, onVerdictFeedback, onChatFeedback, recentFeedbackGuidance, consolidate, getWeights, validateDescription, validateFeedback, loadSkillContexts, routeMessage, interpretSkillResult, jsonSchemaForKeys, extractJSON };
+module.exports = { analyzeHumanness, vibeCheck, onNewMethod, onVote, onVerdictFeedback, onChatFeedback, chatFeedbackDistillPrompt, formatChatFeedbackNote, recentFeedbackGuidance, consolidate, getWeights, validateDescription, validateFeedback, loadSkillContexts, routeMessage, interpretSkillResult, jsonSchemaForKeys, extractJSON };

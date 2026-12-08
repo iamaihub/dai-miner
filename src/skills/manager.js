@@ -165,10 +165,10 @@ export class SkillsManager {
             TOKENS_BASE,
             fetchCalls * TOKENS_PER_FETCH + Math.ceil(computeMs / 100) * TOKENS_PER_100MS,
           );
-          resolve({ output: msg.result, tokensUsed });
+          resolve({ output: msg.result, tokensUsed, computeMs });
         } else {
           // Legacy format (plain result, no meta)
-          resolve({ output: msg, tokensUsed: TOKENS_BASE });
+          resolve({ output: msg, tokensUsed: TOKENS_BASE, computeMs: 0 });
         }
       });
       worker.on('error', err => { clearTimeout(timer); reject(err); });

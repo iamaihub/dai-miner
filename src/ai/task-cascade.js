@@ -374,8 +374,13 @@ export async function executeTaskCascade(plan, runners, userMessage) {
         resolved = { ...task, arguments: args };
       }
       try {
-        const out = await runOneTask(resolved, runners, userMessage, priorContext, priorSnippets);
-        return { ...resolved, ok: true, output: out, ms: Date.now() - started };
+        const raw = await runOneTask(resolved, runners, userMessage, priorContext, priorSnippets);
+        const step = unwrapStep(raw);
+        const row = { ...resolved, ok: true, output: step.output, ms: Date.now() - started };
+        if (step.tokensUsed != null && Number.isFinite(Number(step.tokensUsed))) {
+          row.tokensUsed = Math.max(0, Math.floor(Number(step.tokensUsed)));
+        }
+        return row;
       } catch (e) {
         return { ...resolved, ok: false, error: e.message || String(e), ms: Date.now() - started };
       }
@@ -690,6 +695,28 @@ export async function runOneTask(task, runners, userMessage, priorContext, prior
     default:
       throw new Error(`Unknown task kind: ${task.kind}`);
   }
+}
+
+/** In-process meter the cascade runner attaches to a step result. Not a skill output. */
+export const DAI_STEP = Symbol.for('dai.receipt.step');
+
+export function daiStep(output, meta = {}) {
+  return {
+    [DAI_STEP]: {
+      tokensUsed: meta.tokensUsed,
+      computeMs: meta.computeMs,
+    },
+    output,
+  };
+}
+
+function unwrapStep(value) {
+  if (!value || typeof value !== 'object' || !value[DAI_STEP]) return { output: value };
+  return {
+    output: value.output,
+    tokensUsed: value[DAI_STEP].tokensUsed,
+    computeMs: value[DAI_STEP].computeMs,
+  };
 }
 
 /** Max characters of one specialist result the aggregator will read. */
