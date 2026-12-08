@@ -9,6 +9,7 @@ import { DAITransaction } from '../core/transaction.js';
 import { Wallet, computeTxFieldsHash } from '../wallet/wallet.js';
 import { hybridBindDecision } from '../security/hybrid-sig.js';
 import { ESCROW_ADDRESS } from '../p2p/escrow.js';
+import { applyChannelTransition, isChannelTransition } from '../jobs/channel.js';
 import { p2pTransitionKey } from '../p2p/transitions.js';
 import { normalizeCurrency, isKnownAsset, STABLE_TICKERS } from '../assets.js';
 
@@ -27,6 +28,8 @@ export class TxLedgerState {
     this.spentTxHashes = new Set();
     /** @type {Set<string>} p2pTransitionKey values already applied (idempotent replay). */
     this.appliedP2PKeys = new Set();
+    /** @type {Map<string, object>} channelId → session channel */
+    this.channels = new Map();
     this.totalMinted = 0;
     /** @type {Map<string, number>} ticker → total raw units minted (genesis allocations only) */
     this.totalMintedAssets = new Map();
@@ -43,6 +46,7 @@ export class TxLedgerState {
     copy.mldsaKeys = new Map(this.mldsaKeys);
     copy.spentTxHashes = new Set(this.spentTxHashes);
     copy.appliedP2PKeys = new Set(this.appliedP2PKeys);
+    copy.channels = new Map([...this.channels].map(([id, c]) => [id, { ...c, subject: { ...c.subject } }]));
     copy.totalMinted = this.totalMinted;
     copy.totalMintedAssets = new Map(this.totalMintedAssets);
     copy.coinbaseDust = this.coinbaseDust;
@@ -313,7 +317,11 @@ export class TxLedgerState {
     return { valid: true, tx };
   }
 
-  applyP2PEscrowTransition(t) {
+  applyP2PEscrowTransition(t, heightOrOpts = null) {
+    const opts = (heightOrOpts && typeof heightOrOpts === 'object')
+      ? heightOrOpts
+      : { height: heightOrOpts };
+    if (isChannelTransition(t)) return applyChannelTransition(this, t, opts);
     const key = p2pTransitionKey(t);
     if (key && this.appliedP2PKeys.has(key)) return true;
     // Legacy transitions carry no baseAsset → DAI. New ones set it when non-DAI.
@@ -415,7 +423,7 @@ export function replayChainLedger(chain, { applyP2P = false } = {}) {
     ledger.applyBlock(block, { strict: false, skipVerify: true });
     if (applyP2P) {
       for (const t of (block.stateTransitions || [])) {
-        ledger.applyP2PEscrowTransition(t);
+        ledger.applyP2PEscrowTransition(t, { height: block.height, miner: block.minerWallet });
       }
     }
   }
@@ -431,7 +439,7 @@ export async function replayChainLedgerAsync(chain, { applyP2P = false } = {}) {
     ledger.applyBlock(block, { strict: false, skipVerify: true });
     if (applyP2P) {
       for (const t of (block.stateTransitions || [])) {
-        ledger.applyP2PEscrowTransition(t);
+        ledger.applyP2PEscrowTransition(t, { height: block.height, miner: block.minerWallet });
       }
     }
     if ((i + 1) % 2000 === 0) await new Promise(r => setImmediate(r));

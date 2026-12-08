@@ -1939,7 +1939,8 @@ async function initMcpServersUI() {
     const cpuMs = Math.floor(Number(document.getElementById('mcp-allowance-cpu').value));
     const bytesOut = Math.floor(Number(document.getElementById('mcp-allowance-bytes').value));
     const leaves = document.getElementById('mcp-allowance-leaves').checked;
-    return { paths, hosts, days, maxDai, calls, cpuMs, bytesOut, leaves };
+    const autoSign = document.getElementById('mcp-allowance-autosign').checked;
+    return { paths, hosts, days, maxDai, calls, cpuMs, bytesOut, leaves, autoSign };
   }
 
   function paintAllowancePreview() {
@@ -1954,6 +1955,7 @@ async function initMcpServersUI() {
       'Expires: ' + (Number.isInteger(card.days) && card.days > 0 ? exp.toLocaleString() : '(invalid)'),
       'Maximum DAI: ' + (Number.isFinite(card.maxDai) ? String(card.maxDai) : '(invalid)'),
       'Output leaves this machine: ' + (card.leaves ? 'yes' : 'no'),
+      'Auto-sign session ticks: ' + (card.autoSign ? 'yes' : 'no'),
     ];
     preview.textContent = lines.join('\n');
   }
@@ -1981,7 +1983,7 @@ async function initMcpServersUI() {
       const info = document.createElement('div');
       info.style.cssText = 'min-width:0;font-size:10px;color:#aaa;font-family:monospace;word-break:break-all;';
       const when = a.expires ? new Date(a.expires * 1000).toLocaleString() : '';
-      info.textContent = `${a.subject?.kind || ''}:${a.subject?.id || ''}  ${a.resource?.digest || ''}\npaths ${ (a.paths || []).join(', ') || '(none)' }  hosts ${ (a.net || []).join(', ') || '(none)' }\nexpires ${when}  max DAI ${a.limits?.maxDai ?? 0}  leaves ${a.leavesMachine ? 'yes' : 'no'}  calls left ${a.remaining?.calls ?? 0}`;
+      info.textContent = `${a.subject?.kind || ''}:${a.subject?.id || ''}  ${a.resource?.digest || ''}\npaths ${ (a.paths || []).join(', ') || '(none)' }  hosts ${ (a.net || []).join(', ') || '(none)' }\nexpires ${when}  max DAI ${a.limits?.maxDai ?? 0}  leaves ${a.leavesMachine ? 'yes' : 'no'}  auto-sign ${a.autoSign ? 'yes' : 'no'}  calls left ${a.remaining?.calls ?? 0}`;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = 'Revoke';
@@ -2020,6 +2022,9 @@ async function initMcpServersUI() {
   }
   document.getElementById('mcp-allowance-leaves')?.addEventListener('change', () => {
     leavesTouched = true;
+    paintAllowancePreview();
+  });
+  document.getElementById('mcp-allowance-autosign')?.addEventListener('change', () => {
     paintAllowancePreview();
   });
   document.getElementById('mcp-allowance-cancel')?.addEventListener('click', () => {
@@ -2067,7 +2072,7 @@ async function initMcpServersUI() {
       const postRes = await fetch(minerApiBase() + '/api/allowances', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(signed),
+        body: JSON.stringify({ ...signed, autoSign: card.autoSign === true }),
       });
       const posted = await postRes.json();
       if (!postRes.ok) throw new Error(posted.error || 'grant rejected');
@@ -2151,6 +2156,7 @@ async function initMcpServersUI() {
     document.getElementById('mcp-allowance-cpu').value = '600000';
     document.getElementById('mcp-allowance-bytes').value = '1000000';
     document.getElementById('mcp-allowance-leaves').checked = false;
+    document.getElementById('mcp-allowance-autosign').checked = false;
     if (allowanceCard) allowanceCard.style.display = 'block';
     paintAllowancePreview();
     status.textContent = 'Review the allowance. Nothing is granted until you confirm.';

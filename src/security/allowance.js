@@ -236,6 +236,7 @@ export function publicAllowance(rec) {
     expires: rec.expires,
     leavesMachine: rec.leavesMachine,
     revoked: !!rec.revoked,
+    autoSign: rec.autoSign === true,
   };
 }
 
@@ -342,6 +343,7 @@ export class AllowanceStore {
           mldsaPublicKey: row.mldsaPublicKey,
           remaining: clampRemaining(body.limits, row.remaining),
           revoked: row.revoked === true,
+          autoSign: row.autoSign === true,
         });
       } catch {
         // A tampered or legacy row does not become a grant.
@@ -375,6 +377,7 @@ export class AllowanceStore {
         bytesOut: body.limits.bytesOut,
       },
       revoked: false,
+      autoSign: signed.autoSign === true,
     };
     this._grants.push(rec);
     this._save();

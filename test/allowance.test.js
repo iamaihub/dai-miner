@@ -130,6 +130,19 @@ describe('allowances', () => {
     expect(new AllowanceStore(dir).list()).toEqual([]);
   });
 
+  it('stores auto-sign beside the grant and keeps it out of the signed bytes', () => {
+    const signed = signGrant(wallet, { ...fields(), autoSign: true });
+    const bytes = canonicalGrantBytes(signed);
+    expect(bytes).not.toContain('autoSign');
+    const { dir, store } = tempStore();
+    const saved = store.add({ ...signed, autoSign: true });
+    expect(saved.autoSign).toBe(true);
+    const again = new AllowanceStore(dir);
+    expect(again.get(saved.id).autoSign).toBe(true);
+    const off = store.add(signGrant(wallet, fields({ subject: { kind: 'skill', id: 'other-skill' } })));
+    expect(off.autoSign).toBe(false);
+  });
+
   it('refuses a remote POST to /api/allowances', () => {
     expect(isPublicPostPath('/api/allowances')).toBe(false);
     expect(isPublicPostPath('/api/allowances/abcd/revoke')).toBe(false);
@@ -212,6 +225,9 @@ describe('allowances', () => {
     expect(html).toContain('id="mcp-allowance-hosts"');
     expect(html).toContain('Maximum DAI');
     expect(html).toContain('Output leaves this machine');
+    expect(html).toContain('id="mcp-allowance-autosign"');
+    expect(html).toContain('Auto-sign session ticks up to this maximum DAI');
+    expect(js).toContain('autoSign: card.autoSign === true');
     const addAt = js.indexOf("addBtn.addEventListener('click'");
     const importAt = js.indexOf('importBtn?.addEventListener', addAt);
     const addBody = js.slice(addAt, importAt);

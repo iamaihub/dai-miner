@@ -15,6 +15,7 @@ import os from 'os';
 import { sealWalletData, unsealWalletData } from '../security/wallet-crypto.js';
 import { deriveEncryptionKeypair } from '../security/chat-crypto.js';
 import { deriveMldsaKeypair, signMldsa, verifyMldsa } from '../security/hybrid-sig.js';
+import { autoSignChannelState as signNextChannelState } from '../jobs/channel.js';
 import { canonicalTxPreimage } from '../core/openapi-instruction.js';
 
 const WALLETS_DIR = path.join(os.homedir(), '.dai-miner', 'wallets');
@@ -234,6 +235,15 @@ export class Wallet {
       mldsaSignature: signMldsa(Buffer.from(seedB64, 'base64'), data),
       mldsaPublicKey: publicKeyB64,
     };
+  }
+
+  /**
+   * Sign the next session tick only while the operator's accepted rule holds:
+   * spent stays within the cap and the allowance DAI limit, seq is the next
+   * tick, the receipt hash chains, the subject matches, and expiry has not passed.
+   */
+  autoSignChannelState(input) {
+    return signNextChannelState(this, input);
   }
 
   /**

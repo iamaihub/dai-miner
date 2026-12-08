@@ -60,6 +60,7 @@ import {
   findParentBlock,
 } from './consensus/block-validator.js';
 import { replayChainLedger, replayChainLedgerAsync } from './consensus/tx-ledger.js';
+import { isChannelTransition, channelTransitionKey, verifyChannelTransition, runSessionStep } from './jobs/channel.js';
 import { FINALITY_DEPTH, evaluateReorg, verifyCheckpoint, chainHonorsCheckpoint } from './consensus/finality.js';
 import { p2pTransitionKey, makeP2PAuth, verifyGossipedP2PTransition, verifyP2PAuthBlob } from './p2p/transitions.js';
 import { autoForwardPort } from './net/port-forward.js';
@@ -2128,6 +2129,7 @@ export class DAIMinerNode {
             }
             delete fields.command;
             delete fields.args;
+            delete fields.autoSign;
             return res.end(JSON.stringify(signGrant(wallet, fields)));
           } catch (e) {
             res.statusCode = e.status || 400;
@@ -6860,6 +6862,11 @@ export class DAIMinerNode {
       if (!v.ok) return;
       this._queueP2PTransition(t, { appliedLocally: false });
     });
+    // Session channel. RAM does not move until the block applies the transition.
+    this.gossip.subscribe('channel-transition', (t) => {
+      if (!verifyChannelTransition(t, (addr) => this.txLedger?.mldsaKeys?.get(addr) || null)) return;
+      this._queueP2PTransition(t, { appliedLocally: false });
+    });
 
     // Layer 3: P2P block requests — serve block ranges to any peer that asks
     this.gossip.subscribe('block-request', ({ fromHeight, toHeight, requesterId }) => {
@@ -7086,7 +7093,7 @@ export class DAIMinerNode {
     const beforeSpent = new Set(this.txLedger.spentTxHashes);
     this.txLedger.applyBlock(block, { strict: false });
     for (const t of (block.stateTransitions || [])) {
-      this.txLedger.applyP2PEscrowTransition(t);
+      this.txLedger.applyP2PEscrowTransition(t, { height: block.height, miner: block.minerWallet });
       this._dropQueuedP2PTransition(t);
     }
     const newlySpent = [];
@@ -7094,6 +7101,21 @@ export class DAIMinerNode {
       if (!beforeSpent.has(h)) newlySpent.push(h);
     }
     if (newlySpent.length) this.txMempool.markSpent(newlySpent);
+  }
+
+  /**
+   * Quote one session tick, auto-sign it with the local key, queue the
+   * channel-state transition, then run the call. A refusal returns the receipt
+   * lines so far and does not run the call.
+   */
+  _sessionStep(input) {
+    const wallet = this.identityWallet;
+    if (!wallet?.autoSignChannelState) throw new Error('local wallet not found');
+    return runSessionStep({
+      ...input,
+      sign: (step) => wallet.autoSignChannelState(step),
+      gossip: (t) => { this._queueP2PTransition(t, { appliedLocally: true }); },
+    });
   }
 
   _supplyAudit() {
@@ -8938,23 +8960,32 @@ export class DAIMinerNode {
    * means this node already moved RAM (the API path); gossip receivers leave
    * RAM alone until the block lands.
    */
+  _pendingTransitionKey(t) {
+    return channelTransitionKey(t) || p2pTransitionKey(t);
+  }
+
   _queueP2PTransition(transition, { auth = null, appliedLocally = true } = {}) {
     if (!transition?.type) return false;
+    const channel = isChannelTransition(transition);
     const t = auth ? { ...transition, _auth: auth } : { ...transition };
-    const key = p2pTransitionKey(t);
-    if (key && this.pendingBrainTransitions.some(x => p2pTransitionKey(x) === key)) return false;
-    if (appliedLocally && key) this._appliedP2PIds.add(key);
+    const key = this._pendingTransitionKey(t);
+    if (key && this.pendingBrainTransitions.some(x => this._pendingTransitionKey(x) === key)) return false;
+    // A channel debit happens in the ledger when the block lands, not here.
+    if (appliedLocally && key && !channel) this._appliedP2PIds.add(key);
     this.pendingBrainTransitions.push(t);
     this._persistPendingTransitions();
-    if (appliedLocally) this.gossip?.publish?.('p2p-transition', t)?.catch?.(() => {});
+    if (appliedLocally) {
+      const topic = channel ? 'channel-transition' : 'p2p-transition';
+      this.gossip?.publish?.(topic, t)?.catch?.(() => {});
+    }
     return true;
   }
 
   _dropQueuedP2PTransition(t) {
-    const key = p2pTransitionKey(t);
+    const key = this._pendingTransitionKey(t);
     if (!key) return;
     const before = this.pendingBrainTransitions.length;
-    this.pendingBrainTransitions = this.pendingBrainTransitions.filter(x => p2pTransitionKey(x) !== key);
+    this.pendingBrainTransitions = this.pendingBrainTransitions.filter(x => this._pendingTransitionKey(x) !== key);
     if (this.pendingBrainTransitions.length !== before) this._persistPendingTransitions();
   }
 
@@ -10798,6 +10829,9 @@ export class DAIMinerNode {
    */
   async processStateTransition(transition) {
     if (!transition) return;
+    // Channel money moves only in the ledger (_advanceTxLedger). Doing it here
+    // as well would debit twice when this node both mines and applies the block.
+    if (isChannelTransition(transition)) return;
 
     // Brain mutations — replayed on all nodes so brain state stays deterministic
     if (transition.type === 'brain-feedback' || transition.type === 'brain-weight') {
