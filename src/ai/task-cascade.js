@@ -685,6 +685,10 @@ export async function runOneTask(task, runners, userMessage, priorContext, prior
       const peerCounts = await findHfModelPeerCounts(models, runners.findPeersWithModel);
       return { models, peerCounts, suggestion: formatModelSuggestions(q, models, { peerCounts }) };
     }
+    case 'exec': {
+      if (typeof runners.runExec !== 'function') throw new Error('exec runner is not available');
+      return runners.runExec(task.exec || task);
+    }
     case 'llm-generate': {
       let prompt = task.query || userMessage;
       if (task.dependsOnPrior && priorContext) {

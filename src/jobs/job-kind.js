@@ -91,6 +91,9 @@ export function prepareJob(job) {
   const skillId = canonicalSkillId(next.skillId || next.payload?.skillId || null);
   if (skillId) next.skillId = skillId;
   if (next.type === 'cascade-task') return next;
+  // exec stays on the job. The worker runs it and does not send it through
+  // the JS skill sandbox.
+  if (next.exec && typeof next.exec === 'object') next.exec = { ...next.exec };
 
   if (isIdentityIntent(next)) {
     if (!isAddressOrWeb3Domain(scanTarget(next))) throw new BadIdentityJob();

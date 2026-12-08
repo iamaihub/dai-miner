@@ -1,0 +1,36 @@
+# One rootless image for every non-wasm exec language.
+# The runner refuses a tag. It runs only dai-exec@sha256:<digest>, and only
+# when that digest is the one on the operator's allowance.
+#
+#   docker build -t dai-exec -f exec/Containerfile exec
+#
+# The base digest is the bookworm-slim manifest list. Rebuilds still produce
+# their own image digest; the allowance stores the digest the operator saw.
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1 \
+    HOME=/tmp \
+    GOCACHE=/tmp/gocache \
+    GOMODCACHE=/tmp/gomod \
+    CARGO_HOME=/tmp/cargo \
+    DOTNET_CLI_HOME=/tmp/dotnet \
+    NUGET_PACKAGES=/tmp/nuget
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      python3 \
+      nodejs \
+      gcc \
+      g++ \
+      libc6-dev \
+      rustc \
+      cargo \
+      golang-go \
+      dotnet-sdk-8.0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# The runner also passes --user, --cap-drop ALL, --read-only, and --network none.
+USER 65534:65534
+WORKDIR /work

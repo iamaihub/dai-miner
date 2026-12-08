@@ -61,6 +61,7 @@ import {
 } from './consensus/block-validator.js';
 import { replayChainLedger, replayChainLedgerAsync } from './consensus/tx-ledger.js';
 import { isChannelTransition, channelTransitionKey, verifyChannelTransition, runSessionStep } from './jobs/channel.js';
+import { runExec } from './jobs/exec-runner.js';
 import { FINALITY_DEPTH, evaluateReorg, verifyCheckpoint, chainHonorsCheckpoint } from './consensus/finality.js';
 import { p2pTransitionKey, makeP2PAuth, verifyGossipedP2PTransition, verifyP2PAuthBlob } from './p2p/transitions.js';
 import { autoForwardPort } from './net/port-forward.js';
@@ -1542,6 +1543,12 @@ export class DAIMinerNode {
         try { return await this._peersWithStatus(s => s?.installedHfModels?.includes(modelId)); }
         catch { return []; }
       },
+      runExec: async (spec) => this._runExecJob({
+        exec: spec?.exec || spec,
+        channel: spec?.channel,
+        channelId: spec?.channelId,
+        quotedTick: spec?.quotedTick,
+      }),
       runSkill: async (skillId, input) => {
         if (remainingTokens() <= 0) throw new Error('Fee budget exhausted — skipped');
         if (fanOutActive) {
@@ -7118,6 +7125,36 @@ export class DAIMinerNode {
     });
   }
 
+  /**
+   * Run a job's exec block. Container languages stay inside the image named
+   * by the allowance digest. wasm uses wasmtime on the host. The JS skill
+   * runner is not called.
+   */
+  async _runExecJob(job) {
+    const exec = job?.exec;
+    let allowances = [];
+    try { allowances = this._allowances().list(); } catch { allowances = []; }
+    const channel = job?.channel || null;
+    const channelId = job?.channelId || exec?.channelId || null;
+    return runExec({
+      exec,
+      allowances,
+      channel,
+      channelId,
+      quotedTick: job?.quotedTick || exec?.quotedTick || 1,
+      now: Math.floor(Date.now() / 1000),
+      step: channel ? (info) => this._sessionStep({
+        channel,
+        quotedTick: job?.quotedTick || exec?.quotedTick || 1,
+        line: info.line,
+        allowance: info.allowance,
+        now: Math.floor(Date.now() / 1000),
+        call: info.call,
+        receiptLines: info.receiptLines || [],
+      }) : null,
+    });
+  }
+
   _supplyAudit() {
     const ledger = this.txLedger || replayChainLedger(this.chain, { applyP2P: true });
     const inv = ledger.checkSupplyInvariant();
@@ -9201,7 +9238,7 @@ export class DAIMinerNode {
         };
       }
       // A pinned skill is a compute subprocess. dai_identity is the scan above.
-      if (job.skillId && !isIdentitySkill(job.skillId)) {
+      if (job.skillId && !job.exec && !isIdentitySkill(job.skillId)) {
         if (!this.isSkillEnabled(job.skillId)) return null;
         const boardEntry = skillsManager.getSkill(job.skillId);
         let output, tokensUsed, computeMs = 0;
@@ -9225,6 +9262,28 @@ export class DAIMinerNode {
         });
         this._storeReceipt(job.id, receipt);
         return { type: 'skill', skillId: job.skillId, output, tokensUsed, computationTimeMs: skillMs, receipt };
+      }
+      if (job.exec) {
+        const ran = await this._runExecJob(job);
+        const receipt = buildReceipt({
+          results: (ran.steps || []).map((s, i) => ({
+            id: `exec:${i}`, kind: 'exec', ref: String(job.exec.lang || 'exec'),
+            ok: s.ok !== false, ms: s.ms || 0, output: s.output, error: s.error,
+          })),
+          fee: { spent: 0, cap: job.maxBudget || 0, currency: job.currency || 'DAI' },
+        });
+        this._storeReceipt(job.id, receipt);
+        return {
+          type: 'compute',
+          verdict: 'EXEC_RESULT',
+          address: 'exec',
+          output: ran.output,
+          ok: ran.ok,
+          profile: { computeOutput: ran.output, exec: job.exec.lang, ok: ran.ok },
+          tokensUsed: 0,
+          computationTimeMs: Date.now() - start,
+          receipt,
+        };
       }
       // Compute (LLM) board jobs — run QVAC just like the /job HTTP path.
       // Anything that is not an identity scan is compute, including a job that
@@ -9437,6 +9496,12 @@ export class DAIMinerNode {
         const runners = {
           model: job.model || this.config.model,
           getBrainDataDir,
+          runExec: async (spec) => this._runExecJob({
+            exec: spec?.exec || spec,
+            channel: spec?.channel || job.channel,
+            channelId: spec?.channelId || job.channelId,
+            quotedTick: spec?.quotedTick || job.quotedTick,
+          }),
           runSkill: async (skillId, input) => {
             const { output, tokensUsed } = await this._runSkillForCascade(skillId, input, { model: job.model || this.config.model });
             taskTokens += tokensUsed || estTokens(JSON.stringify(output));
@@ -9475,7 +9540,7 @@ export class DAIMinerNode {
     // An identity scan is compute with skillId dai_identity. It is not a skill
     // subprocess and it is not a chat completion: the checker block at the
     // bottom runs it. Any other pinned skill runs inside this compute job.
-    if (job.skillId && !isIdentityScanJob(job)) {
+    if (job.skillId && !job.exec && !isIdentityScanJob(job)) {
       // Gate: skill must be enabled on this node. Before giving up, try a peer
       // that self-reports it enabled (see _relayToPeerForSkill) — skip that
       // for a job already relayed here, so a skill nobody truly has enabled
@@ -9635,6 +9700,56 @@ export class DAIMinerNode {
         }
         return null;
       }
+    }
+
+    // ── Exec subprocess of compute. Not the JS skill runner. ────────────────
+    if (job.exec && !isIdentityScanJob(job)) {
+      try {
+        const ran = await this._runExecJob(job);
+        const tokensUsed = Math.max(1, Math.ceil(String(ran.output || ran.error || '').length / 4));
+        const gasPrice = this.config.gasPrice || GAS.DEFAULT_GAS_PRICE;
+        let spent = 0;
+        if (job.requesterAddress && job.maxBudget > 0 && this.escrow?.has?.(job.id)) {
+          if (!ran.ok) {
+            const { reservation, refund } = timeoutFee(job.maxBudget);
+            const timeout = { type: 'job-timeout', jobId: job.id, requesterAddress: job.requesterAddress, minerAddress: this.config.wallet, reservationFee: reservation, refund, ...(job.currency && job.currency !== 'DAI' ? { currency: job.currency } : {}), completedAt: Date.now() };
+            this.pendingBrainTransitions.push(timeout);
+            this._applySettlement(timeout);
+            spent = reservation;
+          } else {
+            const fee = settleFee(tokensUsed, gasPrice, job.maxBudget).fee;
+            spent = fee;
+            const refund = job.maxBudget - fee;
+            const settled = { type: 'job-settled', jobId: job.id, requesterAddress: job.requesterAddress, minerAddress: this.config.wallet, actualTokens: tokensUsed, actualFee: fee, refund, gasPrice, ...(job.currency && job.currency !== 'DAI' ? { currency: job.currency } : {}), completedAt: Date.now() };
+            this.pendingBrainTransitions.push(settled);
+            this._gossipedJobTransitions.add(`${job.id}:job-settled`);
+            this.gossip.publish('job-transition', settled).catch(() => {});
+            this._applySettlement(settled);
+          }
+        }
+        const receipt = buildReceipt({
+          results: (ran.steps || []).map((s, i) => ({
+            id: `exec:${i}`, kind: 'exec', ref: String(job.exec.lang || 'exec'),
+            ok: s.ok !== false, ms: s.ms || 0, output: s.output, error: s.error,
+          })),
+          tokensUsed,
+          fee: { spent, cap: job.maxBudget || 0, currency: job.currency || 'DAI' },
+        });
+        this._storeReceipt(job.id, receipt);
+        const result = {
+          type: 'compute', verdict: 'EXEC_RESULT', address: 'exec',
+          output: ran.output, ok: ran.ok, error: ran.ok ? null : ran.error,
+          profile: { computeOutput: ran.output, exec: job.exec.lang, ok: ran.ok },
+          tokensUsed, computationTimeMs: Date.now() - start, receipt,
+        };
+        this._updateJob(job.id, { status: ran.ok ? 'done' : 'error', result, receipt, ...(ran.ok ? {} : { error: ran.error }) });
+        if (ran.ok && !this.jobQueue.completed.has(job.id)) this.jobQueue.markCompleted(job.id);
+        if (ran.ok) this.gossip.publish('job-result', { jobId: job.id, result, receipt, miner: this.config.wallet, ts: Date.now() }).catch(() => {});
+      } catch (err) {
+        console.error(`[DAI-Miner] Exec job ${job.id} failed:`, err.message);
+        this._updateJob(job.id, { status: 'error', error: err.message });
+      }
+      return;
     }
 
     // ── Compute job path (user-specified model + optional dataset + attachments) ─
