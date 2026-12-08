@@ -7,6 +7,12 @@ import { getNextDifficulty, MIN_BLOCK_SPACING_MS, MIN_DIFFICULTY, MAX_DIFFICULTY
 import { validateCoinbase } from './coinbase-validator.js';
 import { TxLedgerState, validateBlockLedger } from './tx-ledger.js';
 import { blockCarriesRetiredResults, validateBlockLimits } from './block-caps.js';
+import {
+  applyBlockReputation,
+  replayReputation,
+  validateBlockReputation,
+  REPUTATION_START,
+} from './reputation.js';
 
 export const MAX_BLOCK_TIMESTAMP_DRIFT_MS = 2 * 60 * 60 * 1000;
 
@@ -119,11 +125,20 @@ export function validateBlockExtended(block, context = {}) {
   const sig = validateBlockSignature(block);
   if (!sig.valid) return sig;
 
-  const coinbase = validateCoinbase(block);
+  const prior = context.chainPrefix || [];
+  const reputationView = context.reputationView || replayReputation(prior);
+  const parentHeight = context.parent?.height ?? (block.height > 0 ? block.height - 1 : 0);
+  const proposerScore = block.height === 0
+    ? REPUTATION_START
+    : reputationView.scoreAt(block.minerWallet, parentHeight);
+  const coinbase = validateCoinbase(block, { proposerScore });
   if (!coinbase.valid) return coinbase;
 
-  const limits = validateBlockLimits(block, context.chainPrefix || []);
+  const limits = validateBlockLimits(block, prior);
   if (!limits.valid) return limits;
+
+  const reputation = validateBlockReputation(block, reputationView, parentHeight);
+  if (!reputation.valid) return reputation;
 
   // Transaction ledger: reject replayed or invalid transfers in new blocks.
   const { ledger = null, strictTx = true } = context;
@@ -208,17 +223,19 @@ export function validateBlockChain(blocks, existingPrefix = [], { extended = tru
   for (const b of existingPrefix) {
     ledger.applyBlock(b, { strict: false });
   }
+  const reputationView = replayReputation(existingPrefix);
 
   for (const block of blocks) {
     const parent = chain[chain.length - 1] ?? null;
     const result = extended
-      ? validateBlockExtended(block, { parent, chainPrefix: chain, ledger, strictTx, skipPoW })
+      ? validateBlockExtended(block, { parent, chainPrefix: chain, ledger, strictTx, skipPoW, reputationView })
       : validateBlock(block, { parent, chainPrefix: chain, skipPoW });
     if (!result.valid) {
       return { valid: false, reason: result.reason, block, height: block?.height };
     }
-    // Advance ledger for the next block's tx checks.
+    // Advance ledger and reputation for the next block's checks.
     ledger.applyBlock(block, { strict: false });
+    applyBlockReputation(reputationView, block);
     chain.push(block);
   }
   return { valid: true, chain };

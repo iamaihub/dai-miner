@@ -14,6 +14,7 @@ import {
   PROPOSER_CUT,
 } from '../rewards/reward.js';
 import { ScanResult } from '../core/scanRequest.js';
+import { scaleProposerReward } from './reputation.js';
 
 function totals(coinbase) {
   const workerTotal = (coinbase.workerRewards || []).reduce((s, w) => s + (w.amount || 0), 0);
@@ -57,8 +58,10 @@ function compareWorkers(actual, expected) {
   return null;
 }
 
-function validateCoinbaseAmounts(block, coinbase, workSubmissions, proposer, sum) {
+function validateCoinbaseAmounts(block, coinbase, workSubmissions, proposer, sum, proposerScore) {
   // Real AI work present → full block reward, split by delivered compute.
+  // The proposer's share is the parent-height score over 100. Worker amounts
+  // are not scaled. The unscaled remainder is not minted.
   if (workSubmissions.length > 0) {
     if (coinbase.totalNewSupply !== BLOCK_REWARD_UDAI) {
       return { valid: false, reason: `v2 work-block totalNewSupply must be ${BLOCK_REWARD_UDAI}` };
@@ -67,8 +70,9 @@ function validateCoinbaseAmounts(block, coinbase, workSubmissions, proposer, sum
       return { valid: false, reason: 'coinbase exceeds block reward' };
     }
     const expected = calculateBlockRewards(workSubmissions, block.height, []);
-    if (proposer > expected.proposerReward) {
-      return { valid: false, reason: 'proposer reward too high for work' };
+    const scaledProposer = scaleProposerReward(expected.proposerReward, proposerScore);
+    if (proposer !== scaledProposer) {
+      return { valid: false, reason: 'proposer reward does not match reputation' };
     }
     const mismatch = compareWorkers(coinbase.workerRewards || [], expected.workerRewards || []);
     if (mismatch) return { valid: false, reason: mismatch };
@@ -84,15 +88,17 @@ function validateCoinbaseAmounts(block, coinbase, workSubmissions, proposer, sum
   }
   const workers = coinbase.workerRewards || [];
   if (workers.length === 0) {
-    if (proposer > KEEPALIVE_UDAI) {
-      return { valid: false, reason: 'idle proposer reward exceeds keepalive' };
+    const expected = scaleProposerReward(KEEPALIVE_UDAI, proposerScore);
+    if (proposer !== expected) {
+      return { valid: false, reason: 'idle proposer reward does not match reputation' };
     }
     return { valid: true };
   }
   const expectedProposer = Math.floor(KEEPALIVE_UDAI * PROPOSER_CUT);
   const pool = KEEPALIVE_UDAI - expectedProposer;
   const perWorker = Math.floor(pool / workers.length);
-  if (proposer > expectedProposer) {
+  const scaledProposer = scaleProposerReward(expectedProposer, proposerScore);
+  if (proposer > scaledProposer) {
     return { valid: false, reason: 'keepalive proposer share invalid' };
   }
   for (const w of workers) {
@@ -109,7 +115,7 @@ function validateCoinbaseAmounts(block, coinbase, workSubmissions, proposer, sum
   return { valid: true };
 }
 
-export function validateCoinbase(block) {
+export function validateCoinbase(block, { proposerScore = 100 } = {}) {
   if (block.height === 0) return { valid: true };
 
   const coinbase = block.coinbaseReward;
@@ -117,5 +123,5 @@ export function validateCoinbase(block) {
 
   const { proposer, sum } = totals(coinbase);
   const workSubmissions = workSubmissionsFromBlock(block);
-  return validateCoinbaseAmounts(block, coinbase, workSubmissions, proposer, sum);
+  return validateCoinbaseAmounts(block, coinbase, workSubmissions, proposer, sum, proposerScore);
 }

@@ -107,10 +107,12 @@ describe('reward v2 — validateCoinbase', () => {
     expect(validateCoinbase(mkBlock({ height: HEIGHT, results, coinbase: cb })).valid).toBe(false);
   });
 
-  it('allows a reputation-reduced proposer (burns the remainder)', () => {
+  it('rejects an arbitrary proposer reduction when the score is 100', () => {
     const cb = calculateBlockRewards(subsFrom(results), HEIGHT, []);
     cb.proposerReward = Math.floor(cb.proposerReward * 0.5);
-    expect(validateCoinbase(mkBlock({ height: HEIGHT, results, coinbase: cb })).valid).toBe(true);
+    const check = validateCoinbase(mkBlock({ height: HEIGHT, results, coinbase: cb }));
+    expect(check.valid).toBe(false);
+    expect(check.reason).toMatch(/reputation/);
   });
 
   it('rejects an idle block that tries to mint a full DAI', () => {

@@ -17,7 +17,19 @@ import { DAIBlock } from './core/block.js';
 import { JobQueue } from './jobs/job-queue.js';
 import { computeBoardJobPaymentHash } from './jobs/board-payment.js';
 import { RACE_REPLICAS, CLAIM_LEASE_MS } from './jobs/job-board.js';
-import { slotCapFor } from './consensus/reputation.js';
+import {
+  slotCapFor,
+  ReputationView,
+  replayReputation,
+  applyBlockReputation,
+  scaleProposerReward,
+  packJobFeedback,
+  limitJobResultsByReputation,
+  verifyFeedbackSignature,
+  feedbackSignBytes,
+  penaltyForStars,
+  REPUTATION_FLOOR,
+} from './consensus/reputation.js';
 import { selectHardwareRow, readHardwareReport } from './compute/hardware-row.js';
 import { prepareJob, isIdentitySkill, isIdentityScanJob, BadIdentityJob } from './jobs/job-kind.js';
 import { unpaidModelCallRefusal } from './jobs/model-call-gate.js';
@@ -40,7 +52,7 @@ import { createGenesisBlock, buildMigrationGenesis, loadSnapshot, defaultMigrati
 import { blockId, blocksOnTipPath, selectPeerBlockOnTip } from './consensus/chain-path.js';
 import { TxIndex } from './consensus/tx-index.js';
 import { mineBlockThreaded, getNextDifficulty, MIN_BLOCK_SPACING_MS } from './consensus/pow.js';
-import { packJobResults, packTransfers } from './consensus/block-caps.js';
+import { packJobResults, packTransfers, orderJobResultsRoundRobin } from './consensus/block-caps.js';
 import {
   validateBlock,
   validateBlockExtended,
@@ -494,7 +506,13 @@ export class DAIMinerNode {
       invalidSubmissions: 0,
       strikes: 0,                    // cumulative bad behavior count
     };
-    this.reputation = 1.0; // 1.0 = perfect, goes down on bad submissions
+    this.reputation = 1.0; // local strike float. Consensus score is the chain replay.
+    this._reputation = new ReputationView();
+    this._reputationAppliedHeights = new Set();
+    feedbackStore.bind(
+      (addr, height) => this._reputationScore(addr, height),
+      () => Math.max(0, this._chainTipHeight()),
+    );
     this.isTemporarilyRestricted = false;
     this.escrow = new Map(); // jobId → { amount, requesterAddress, minerAddress }
     this._appliedEscrowJobIds = new Set(); // prevents double-debit when block replay re-runs job-escrow
@@ -1116,8 +1134,6 @@ export class DAIMinerNode {
     console.log('[DAI-Miner] Node is live and ready to compute.');
     console.log(`[DAI-Miner] Discovered peers: ${this.peers.length}`);
 
-    // Periodic reputation recovery for good behavior (software protection)
-    setInterval(() => this.decayReputation(), 10 * 60 * 1000); // every 10 minutes
     this._startP2PPriceSampler();
   }
 
@@ -1963,6 +1979,53 @@ export class DAIMinerNode {
         return;
       }
 
+      // Sign a job rating with this node's wallet. Localhost only: the signed
+      // bytes are the canonical feedback payload, not a spend.
+      if (req.method === 'POST' && url.pathname === '/api/wallet/sign-feedback') {
+        if (!isTrulyLocalRequest(req)) {
+          res.statusCode = 403;
+          return res.end(JSON.stringify({ error: 'This endpoint is restricted to localhost.' }));
+        }
+        let body = '';
+        req.on('data', c => body += c);
+        req.on('end', () => {
+          try {
+            const { jobId, stars } = JSON.parse(body);
+            if (!jobId || !Number.isInteger(stars) || stars < 1 || stars > 5) {
+              res.statusCode = 400;
+              return res.end(JSON.stringify({ error: 'jobId and stars (1-5) required' }));
+            }
+            const minerAddress = this._workerForJob(jobId);
+            if (!minerAddress) {
+              res.statusCode = 404;
+              return res.end(JSON.stringify({ error: 'job result has no worker yet' }));
+            }
+            let wallet = this.identityWallet;
+            if (wallet) wallet = this.walletManager.ensureCanonicalAddress(wallet);
+            const requesterAddress = wallet?.address
+              || Wallet.deriveAddressFromSigningKey(wallet?.signingPublicKey)
+              || this.config.daiWallet
+              || this.config.wallet;
+            wallet = wallet || this.walletManager.resolveWallet(requesterAddress);
+            if (!wallet?.sign || !wallet.signingPublicKey) {
+              res.statusCode = 404;
+              return res.end(JSON.stringify({ error: 'local wallet not found' }));
+            }
+            const penalty = penaltyForStars(stars);
+            const bytes = feedbackSignBytes({ jobId, minerAddress, requesterAddress, stars, penalty });
+            return res.end(JSON.stringify({
+              jobId, minerAddress, requesterAddress, stars, penalty,
+              signature: wallet.sign(bytes),
+              signingPublicKey: wallet.signingPublicKey,
+            }));
+          } catch (e) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: e.message }));
+          }
+        });
+        return;
+      }
+
       if (url.pathname === '/api/wallet/transactions') {
         const address = url.searchParams.get('address');
         const limit = Math.min(500, Math.max(1, parseInt(url.searchParams.get('limit') || '50', 10) || 50));
@@ -2638,62 +2701,67 @@ export class DAIMinerNode {
         req.on('data', c => body += c);
         req.on('end', () => {
           try {
-            const { stars, rating: legacyRating, comment, requesterAddress, signature, prompt, reply } = JSON.parse(body);
+            const { stars, comment, requesterAddress, signature, signingPublicKey, prompt, reply } = JSON.parse(body);
 
-            // New: 5-star rating (1-5 int). Legacy: 'positive'|'negative' string still accepted.
-            const hasStars = Number.isInteger(stars) && stars >= 1 && stars <= 5;
-            const hasLegacy = ['positive', 'negative'].includes(legacyRating);
-            if (!jobId || (!hasStars && !hasLegacy)) {
+            if (!jobId || !Number.isInteger(stars) || stars < 1 || stars > 5) {
               res.statusCode = 400;
               return res.end(JSON.stringify({ error: 'jobId and stars (1-5) required' }));
             }
-            // Derived bucket used for slashing + brain correction: 4-5★ = positive, 1-2★ = negative, 3★ = neutral
-            const rating = hasStars
-              ? (stars >= 4 ? 'positive' : stars <= 2 ? 'negative' : 'neutral')
-              : legacyRating;
-
-            // Most replies (plain chat, task cascades, inline skills — anything answered
-            // via /chat/ask rather than a paid /job) have no backend job record at all.
-            // The client already has the prompt+reply text on screen, so accept that as a
-            // fallback instead of 404ing — otherwise most responses could never be rated.
+            const rating = stars >= 4 ? 'positive' : stars <= 2 ? 'negative' : 'neutral';
             const rec = this._getJobRecord(jobId);
-            const hasClientText = typeof prompt === 'string' && prompt.trim() && typeof reply === 'string' && reply.trim();
-            if (!rec && !hasClientText) {
+            const minerAddress = this._workerForJob(jobId);
+            if (!minerAddress) {
               res.statusCode = 404;
-              return res.end(JSON.stringify({ error: 'job not found' }));
+              return res.end(JSON.stringify({ error: 'job result has no worker yet' }));
+            }
+            if (!requesterAddress) {
+              res.statusCode = 400;
+              return res.end(JSON.stringify({ error: 'requesterAddress required' }));
             }
             if (comment && comment.length > FEEDBACK_COMMENT_MAX) {
               res.statusCode = 400;
               return res.end(JSON.stringify({ error: `comment exceeds ${FEEDBACK_COMMENT_MAX} chars` }));
             }
-            if (feedbackStore.getByJob(jobId)) {
+            if (!signature || !signingPublicKey) {
+              res.statusCode = 401;
+              return res.end(JSON.stringify({ error: 'feedback signature required' }));
+            }
+            if (this._feedbackAlreadyQueued(jobId)) {
               res.statusCode = 409;
               return res.end(JSON.stringify({ error: 'feedback already recorded for this job' }));
             }
+            const penalty = penaltyForStars(stars);
+            const nextHeight = Math.max(0, this._chainTipHeight()) + 1;
+            const previous = this._reputationScore(minerAddress, nextHeight);
             const transition = {
               type:             'job-feedback',
               jobId,
               jobTxHash:        rec?.job?.paymentTxHash || rec?.job?._paymentTxHash || null,
-              minerAddress:     this.config.wallet,
-              requesterAddress: requesterAddress || rec?.job?.requesterAddress || null,
+              minerAddress,
+              requesterAddress,
               originalVerdict:  rec?.result?.verdict || null,
-              stars:            hasStars ? stars : null,
+              stars,
               rating,
+              penalty,
+              reputationAfter:  Math.max(REPUTATION_FLOOR, previous - penalty),
               comment:          (comment || '').slice(0, FEEDBACK_COMMENT_MAX),
               timestamp:        Date.now(),
-              signature:        signature || null,
-              unverified:       !signature,
+              signature,
+              signingPublicKey,
             };
+            const signed = verifyFeedbackSignature(transition);
+            if (!signed.ok) {
+              res.statusCode = 401;
+              return res.end(JSON.stringify({ error: signed.reason }));
+            }
             feedbackStore.apply(transition);
             this.pendingBrainTransitions.push(transition);
-            // Immediately propagate to peers so reputation updates are near-real-time
+            this._persistPendingTransitions();
             this.gossip.publish('job-feedback', transition).catch(() => {});
-            // Slash own reputation if the negative feedback targets this node's work
-            if (transition.rating === 'negative' && transition.minerAddress === this.config.wallet) {
-              this.applySlashing(0.05);
-              console.log(`[DAI-Miner] Reputation slashed (${hasStars ? stars + '★' : 'dislike'} on job ${jobId}): ${this.reputation.toFixed(3)}`);
-            }
-            res.end(JSON.stringify({ ok: true, jobId, rating, stars: transition.stars }));
+            res.end(JSON.stringify({
+              ok: true, jobId, rating, stars, penalty,
+              reputationAfter: transition.reputationAfter, minerAddress,
+            }));
 
             // Fire-and-forget: update brain weights so star ratings actually teach the LLM.
             // Neutral (3★) carries no clear correction signal — skip the brain update for it.
@@ -5413,6 +5481,7 @@ export class DAIMinerNode {
     // 5. Layer 4: cold-start brain sync — find latest state-snapshot in chain and apply
     await this._applyColdStartBrainSnapshot();
 
+    this._replayReputation();
     console.log(`[DAI-Miner] Synced to height ${this.chain.length - 1}`);
   }
 
@@ -6726,28 +6795,15 @@ export class DAIMinerNode {
       this.pendingBrainTransitions.push({ type: 'skill-result-hash', ...t });
     });
 
-    // Peer feedback — only from jobs this node processed or with requester signature
+    // A signed rating waits for a block. Gossip does not move the score.
     this.gossip.subscribe('job-feedback', (transition) => {
-      if (!transition?.jobId || !transition?.rating) return;
-      if (feedbackStore.getByJob(transition.jobId)) return;
-      const localJob = this.jobResults?.get(transition.jobId);
-      if (!localJob) {
-        if (!transition.requesterAddress || !transition.signature || !transition.signingPublicKey) return;
-        const msg = JSON.stringify({
-          jobId: transition.jobId,
-          rating: transition.rating,
-          stars: transition.stars ?? null,
-          minerAddress: transition.minerAddress,
-          requesterAddress: transition.requesterAddress,
-        });
-        if (!Wallet.verifySignature(transition.signingPublicKey, msg, transition.signature)) return;
-        if (!Wallet.isAddressBoundToSigningKey(transition.requesterAddress, transition.signingPublicKey)) return;
-      }
+      if (!transition?.jobId) return;
+      if (this._feedbackAlreadyQueued(transition.jobId)) return;
+      const signed = verifyFeedbackSignature(transition);
+      if (!signed.ok) return;
       feedbackStore.apply(transition);
-      if (transition.rating === 'negative' && transition.minerAddress === this.config.wallet) {
-        this.applySlashing(0.05);
-        console.log(`[DAI-Miner] Reputation slashed via peer feedback (job ${transition.jobId}): ${this.reputation.toFixed(3)}`);
-      }
+      this.pendingBrainTransitions.push(transition);
+      this._persistPendingTransitions();
     });
 
     // Skill stake events from peers — apply immediately for UX, mark txHash so
@@ -7002,6 +7058,7 @@ export class DAIMinerNode {
         this.processStateTransition(tx).catch(() => {});
       }
     }
+    this._applyBlockReputation(block);
   }
 
   // Confirmed balance/nonce from the canonical in-memory ledger (coinbase + tx
@@ -8128,6 +8185,7 @@ export class DAIMinerNode {
 
     const rolledBack = this.chain.splice(commonHeight + 1);
     console.log(`[DAI-Miner] Reorg: rolling back ${rolledBack.length} blocks to height ${commonHeight}`);
+    this._replayReputation();
 
     // A pin learned only on the losing branch must not reject the winning one.
     // Balances and nonces stay as they were until the canonical replay below;
@@ -8300,10 +8358,68 @@ export class DAIMinerNode {
     }
   }
 
+  _reputationScore(address, height = null) {
+    if (!this._reputation) this._reputation = replayReputation(this.chain || []);
+    const h = height == null ? Math.max(0, this._chainTipHeight()) : height;
+    return this._reputation.scoreAt(address, h);
+  }
+
+  _replayReputation() {
+    this._reputation = replayReputation(this.chain || []);
+    this._reputationAppliedHeights = new Set((this.chain || []).map(b => b.height));
+    feedbackStore.rebuild(this._reputation);
+    for (const t of this.pendingBrainTransitions || []) {
+      if (t?.type === 'job-feedback' && verifyFeedbackSignature(t).ok) feedbackStore.apply(t);
+    }
+    this._saveQualityState();
+  }
+
+  _applyBlockReputation(block) {
+    if (!block || typeof block.height !== 'number') return;
+    if (!this._reputation) this._reputation = new ReputationView();
+    if (!this._reputationAppliedHeights) this._reputationAppliedHeights = new Set();
+    if (this._reputationAppliedHeights.has(block.height)) return;
+    applyBlockReputation(this._reputation, block);
+    this._reputationAppliedHeights.add(block.height);
+    for (const t of block.stateTransitions || []) {
+      if (t?.type === 'job-feedback' && !feedbackStore.getByJob(t.jobId)) feedbackStore.apply(t);
+    }
+  }
+
+  _workerForJob(jobId) {
+    if (!jobId) return null;
+    const rec = this._getJobRecord(jobId);
+    const local = rec?.result?.minerWallet || rec?.resultMiner || null;
+    if (local) return local;
+    const known = this._reputation?.workerOf(jobId);
+    if (known) return known;
+    for (const block of this.chain || []) {
+      for (const r of block.jobResults || []) {
+        if (r?.requestId === jobId && r.minerWallet) return r.minerWallet;
+      }
+    }
+    for (const r of this.pendingValidResults || []) {
+      if (r?.requestId === jobId && r.minerWallet) return r.minerWallet;
+    }
+    return null;
+  }
+
+  _feedbackAlreadyQueued(jobId) {
+    if (!jobId) return false;
+    if (feedbackStore.getByJob(jobId)) return true;
+    if (this._reputation?.hasRating(jobId)) return true;
+    return (this.pendingBrainTransitions || []).some(t => t?.type === 'job-feedback' && t.jobId === jobId);
+  }
+
   // Hardware parallel, or 1 when this node has no settled job or a score below 100.
   _localSlotCap() {
     const parallel = parseInt(this.hardwareRow?.parallel, 10) || 1;
-    return slotCapFor(this.config.wallet, parallel, this._workerHasSettledJob(this.config.wallet));
+    return slotCapFor(
+      this.config.wallet,
+      parallel,
+      this._workerHasSettledJob(this.config.wallet),
+      (addr) => this._reputationScore(addr),
+    );
   }
 
   _workerHasSettledJob(address) {
@@ -10205,7 +10321,10 @@ export class DAIMinerNode {
     // Round-robin by worker, then stop at the token, DAI-fee, or byte cap.
     const candidates = this.pendingValidResults
       .filter(r => r?.requestId && !this.minedRequestIds.has(r.requestId));
-    const dedupedResults = packJobResults(candidates, this.pendingBrainTransitions || []);
+    const repView = this._reputation || replayReputation(this.chain || []);
+    const ordered = orderJobResultsRoundRobin(candidates);
+    const eligible = limitJobResultsByReputation(ordered, repView, previous.height);
+    const dedupedResults = packJobResults(eligible, this.pendingBrainTransitions || []);
 
     // `tokens` on each result is the metered weight. The validator reads the same field.
     const validWorkSubmissions = dedupedResults.map(r => ({
@@ -10222,10 +10341,10 @@ export class DAIMinerNode {
 
     const coinbase = calculateBlockRewards(validWorkSubmissions, previous.height + 1, activePeersForReward);
 
-    // Apply local reputation to this node's proposer share (simple slashing effect)
+    // Parent-height chain score. The file in quality.json is not an input.
     if (coinbase.proposerReward > 0) {
-      const reputationMultiplier = this.reputation || 1.0;
-      coinbase.proposerReward = Math.floor(coinbase.proposerReward * reputationMultiplier);
+      const score = repView.scoreAt(this.config.wallet, previous.height);
+      coinbase.proposerReward = scaleProposerReward(coinbase.proposerReward, score);
     }
 
     // Pull any pending txs from bootnodes that we missed via gossip (e.g. after a restart)
@@ -10237,8 +10356,16 @@ export class DAIMinerNode {
     const stateRoot      = this.walletManager.getStateRoot();
     const brainStateRoot = computeBrainStateRoot(getBrainDataDir());
     // Snapshot transitions now but only consume them if PoW succeeds.
-    const brainTransitions = [...this.pendingBrainTransitions];
+    // Unsigned ratings are dropped. reputationAfter is stamped here.
+    const feedbackPack = packJobFeedback(
+      this.pendingBrainTransitions,
+      repView,
+      previous.height + 1,
+      dedupedResults,
+    );
+    const brainTransitions = [...feedbackPack.packed];
     if (brainStateRoot) brainTransitions.push({ type: 'brain-state-root', hash: brainStateRoot });
+    this._pendingFeedbackPack = feedbackPack;
 
     const newBlock = new DAIBlock({
       height: previous.height + 1,
@@ -10261,8 +10388,21 @@ export class DAIMinerNode {
 
     if (newBlock.meetsDifficultySync()) {
       // PoW succeeded — now safe to consume the transitions we snapshotted above.
-      const snapSet = new Set(brainTransitions.filter(t => t.type !== 'brain-state-root'));
-      this.pendingBrainTransitions = this.pendingBrainTransitions.filter(t => !snapSet.has(t));
+      // Packed ratings are copies, so match those by jobId. Dropped ratings leave
+      // the queue. A rating whose worker is not on chain yet stays pending.
+      const pack = this._pendingFeedbackPack || { packed: brainTransitions, drop: [] };
+      const packedFeedback = new Set(
+        pack.packed.filter(t => t?.type === 'job-feedback').map(t => t.jobId),
+      );
+      const droppedFeedback = new Set(
+        (pack.drop || []).filter(t => t?.type === 'job-feedback').map(t => t.jobId),
+      );
+      const snapSet = new Set(pack.packed.filter(t => t && t.type !== 'job-feedback' && t.type !== 'brain-state-root'));
+      this.pendingBrainTransitions = this.pendingBrainTransitions.filter(t => {
+        if (t?.type === 'job-feedback' && (packedFeedback.has(t.jobId) || droppedFeedback.has(t.jobId))) return false;
+        return !snapSet.has(t);
+      });
+      this._pendingFeedbackPack = null;
       this._persistPendingTransitions();   // the queue shrank — record that before a restart can replay them
 
       // Sign the block with our identity key after PoW is solved
@@ -10278,6 +10418,7 @@ export class DAIMinerNode {
       }
 
       this.chain.push(newBlock);
+      this._applyBlockReputation(newBlock);
       this.txIndex.addBlock(newBlock);
       this._advanceTxLedger(newBlock);
       this.chainStore.saveBlock(newBlock);
@@ -10412,8 +10553,8 @@ export class DAIMinerNode {
       peers: (this.peers || []).length,
       computeEnabled: this.config.computeEnabled,
       quality: this.qualityStats,
-      reputation: this.reputation,
-      rewardMultiplier: (this.reputation || 1.0).toFixed(2),
+      reputation: this._reputationScore(this.config.wallet) / 100,
+      rewardMultiplier: (this._reputationScore(this.config.wallet) / 100).toFixed(2),
       tflops: this.tflops || null,
       mcpIds: this.mcp?.listServerIds?.() || [],
       ctx_size: this.hardwareRow?.ctx_size || null,
@@ -10459,18 +10600,6 @@ export class DAIMinerNode {
   }
 
   /**
-   * Slowly recover reputation over time for miners that behave well.
-   * Called periodically.
-   */
-  decayReputation() {
-    if (this.reputation < 1.0 && !this.isTemporarilyRestricted) {
-      const recovery = 0.015;
-      this.reputation = Math.min(1.0, this.reputation + recovery);
-      this._saveQualityState();
-    }
-  }
-
-  /**
    * Simple challenge mechanism (software protection).
    * Other miners (or the node itself) can flag a suspicious result.
    * If many flags accumulate against a miner, it triggers slashing.
@@ -10511,7 +10640,8 @@ export class DAIMinerNode {
       if (fs.existsSync(file)) {
         const data = JSON.parse(fs.readFileSync(file, 'utf8'));
         if (data.qualityStats) this.qualityStats = data.qualityStats;
-        if (typeof data.reputation === 'number') this.reputation = data.reputation;
+        // data.reputation and data.chainScore are a cache of the replay.
+        // Deleting the file does not change the score. Replay does.
         if (Array.isArray(data.submissionHistory)) this.submissionHistory = data.submissionHistory;
       }
     } catch (e) {
@@ -10524,7 +10654,7 @@ export class DAIMinerNode {
       const file = this._getQualityStatePath();
       const data = {
         qualityStats: this.qualityStats,
-        reputation: this.reputation,
+        chainScore: this._reputationScore(this.config.wallet),
         submissionHistory: this.submissionHistory.slice(-200), // keep last 200 entries
         lastUpdated: Date.now(),
       };
@@ -10684,16 +10814,9 @@ export class DAIMinerNode {
       return;
     }
 
-    // Job payment lifecycle transitions
-    if (transition.type === 'job-feedback') {
-      if (!feedbackStore.getByJob(transition.jobId)) {
-        feedbackStore.apply(transition);
-        if (transition.rating === 'negative' && transition.minerAddress === this.config.wallet) {
-          this.applySlashing(0.05);
-        }
-      }
-      return;
-    }
+    // Job payment lifecycle transitions. The score moves in _applyBlockReputation,
+    // which replays the block. A rating does not subtract from a file.
+    if (transition.type === 'job-feedback') return;
     if (transition.type === 'job-escrow') {
       if (!transition.paymentTxHash && !this._appliedEscrowJobIds.has(transition.jobId)) return;
       void this._applyEscrow(transition).catch(err =>

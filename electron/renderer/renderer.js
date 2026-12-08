@@ -3177,13 +3177,24 @@ window._openFeedbackDialog = function(jobId, stars, container, prompt, reply) {
 window._postJobFeedback = async function(jobId, stars, comment, prompt, reply) {
   const port = window._minerApiPort || 3456;
   try {
+    const signedRes = await fetch(`http://localhost:${port}/api/wallet/sign-feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jobId, stars }),
+    });
+    const signed = await signedRes.json().catch(() => ({}));
+    if (!signedRes.ok) return signed.error || `Could not sign feedback (${signedRes.status})`;
     const r = await fetch(`http://localhost:${port}/api/jobs/${jobId}/feedback`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         stars,
         comment: (comment || '').slice(0, window.FEEDBACK_COMMENT_MAX),
-        requesterAddress: window._localWallet,
+        requesterAddress: signed.requesterAddress,
+        minerAddress: signed.minerAddress,
+        penalty: signed.penalty,
+        signature: signed.signature,
+        signingPublicKey: signed.signingPublicKey,
         prompt: prompt || undefined,
         reply: reply || undefined,
       }),
