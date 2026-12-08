@@ -21,6 +21,22 @@
 import { spawn } from 'child_process';
 import { loadBuiltinPacks, listBuiltinCards } from './builtin-mcp/index.js';
 import { defaultHttpSpecs, defaultHttpSeedCards } from './default-mcp-servers.js';
+import {
+  assertStdioAllowance,
+  openStdioProcess as openGuardedStdio,
+  stdioUse,
+} from '../security/allowance.js';
+
+/**
+ * Start a stdio MCP process after an allowance check.
+ * `opts.spawnImpl` replaces child_process.spawn in tests. It is not called
+ * when the server has no covering grant.
+ */
+export function openStdioProcess(id, spec, opts = {}) {
+  return openGuardedStdio(id, spec, { spawnImpl: spawn, allowances: null, ...opts });
+}
+
+export { assertStdioAllowance };
 
 const PROTOCOL_VERSION = '2024-11-05';
 const CLIENT_INFO = { name: 'dai-miner', version: '1.0' };
@@ -28,9 +44,10 @@ const REQUEST_TIMEOUT_MS = 30_000;
 
 /** One connection to a single MCP server. */
 class McpConnection {
-  constructor(id, spec) {
+  constructor(id, spec, getAllowances = null) {
     this.id = id;
     this.spec = spec;
+    this._getAllowances = getAllowances;
     this.transport = spec.url ? 'http' : 'stdio';
     this.proc = null;
     this.tools = [];
@@ -75,12 +92,8 @@ class McpConnection {
 
   // ── stdio transport ────────────────────────────────────────────────────────
   async _connectStdio() {
-    const { command, args = [], env = {} } = this.spec;
-    if (!command) throw new Error('stdio MCP server needs a "command"');
-    this.proc = spawn(command, args, {
-      env: { ...process.env, ...env },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    const allowances = typeof this._getAllowances === 'function' ? this._getAllowances() : null;
+    this.proc = openStdioProcess(this.id, this.spec, { allowances });
     this.proc.on('error', err => { this.error = err.message; this.connected = false; });
     this.proc.on('exit', code => {
       this.connected = false;
@@ -165,8 +178,24 @@ class McpConnection {
     }
   }
 
+  _authorizeStdioCall() {
+    if (this.transport !== 'stdio') return;
+    const store = typeof this._getAllowances === 'function' ? this._getAllowances() : null;
+    if (!store || typeof store.authorize !== 'function') {
+      throw new Error(`allowance required: no allowance for mcp "${this.id}"`);
+    }
+    try {
+      store.authorize(stdioUse(this.id, this.spec));
+    } catch (e) {
+      const msg = e?.message || String(e);
+      throw new Error(msg.startsWith('allowance required:') ? msg : `allowance required: ${msg}`);
+    }
+  }
+
   async callTool(name, args) {
     if (!this.connected) throw new Error(`MCP ${this.id} not connected`);
+    // Each stdio tool call counts down the grant. Spawn itself only checks.
+    this._authorizeStdioCall();
     const result = await this._rpc('tools/call', { name, arguments: args || {} });
     // MCP tool results are { content: [{type:'text', text}, ...], isError? }
     const text = (result?.content || [])
@@ -240,8 +269,9 @@ class BuiltinConnection {
  * Manages all configured MCP servers. One per process; connect() is idempotent.
  */
 export class McpManager {
-  constructor(getConfig) {
+  constructor(getConfig, getAllowances = null) {
     this.getConfig = getConfig;          // () => config object
+    this.getAllowances = getAllowances;  // () => AllowanceStore | null. Stdio refuses without one.
     this.connections = new Map();        // id → McpConnection | BuiltinConnection
     this._connecting = null;
     this._lastUsed = new Map();          // id → ts (LRU for user HTTP/stdio)
@@ -304,7 +334,7 @@ export class McpManager {
       console.warn(`[MCP] skipping server "${id}" — builtin id is reserved`);
       return this.connections.get(id);
     }
-    const conn = new McpConnection(id, spec);
+    const conn = new McpConnection(id, spec, this.getAllowances);
     this.connections.set(id, conn);
     this._lastUsed.set(id, Date.now());
     try {
@@ -330,7 +360,7 @@ export class McpManager {
       throw new Error(`unknown MCP server "${id}"`);
     }
     this._evictHot();
-    const conn = new McpConnection(id, spec);
+    const conn = new McpConnection(id, spec, this.getAllowances);
     this.connections.set(id, conn);
     this._lastUsed.set(id, Date.now());
     await conn.connect();

@@ -121,6 +121,7 @@ import * as hfDatasetManager from './datasets/hf-dataset-manager.js';
 import { serveHfDataset, pullHfDatasetFromPeer } from './datasets/hf-dataset-peer-serve.js';
 import * as hfModelManager from './datasets/hf-model-manager.js';
 import { applyCorsHeaders, rejectNonLocalStateChange, isTrulyLocalRequest } from './security/api-security.js';
+import { AllowanceStore, AllowanceError, signGrant, assertStdioAllowance, stdioCommandDigest } from './security/allowance.js';
 import { readLimitedBody, MAX_BODY_BYTES } from './security/bootnode-auth.js';
 import { normalizeSkillId } from './security/skill-id.js';
 import { buildWalletJobContext, promptPreviewFromJob, jobToSearchDocument, buildAllSearchDocuments, findJobRecord, extractReplyText, PROMPT_PREVIEW_MAX } from './chain/chain-job-index.js';
@@ -131,6 +132,19 @@ import { ensureMeilisearch, getMeilisearchMasterKey, resolveMeilisearchUrl } fro
 // Returns true when a message segment clearly signals it needs live internet data.
 // Prevents web_search from firing on general knowledge questions the LLM already knows.
 const SOCIAL_SKILL_IDS = new Set(['read_farcaster', 'read_paragraph', 'read_zora', 'dai_identity']);
+
+/** User MCP spec that will spawn a process. HTTP urls and disabled rows are not. */
+function _mcpStdioSpec(config, serverId) {
+  if (!serverId || !config?.mcpServers) return null;
+  const raw = config.mcpServers;
+  const spec = Array.isArray(raw)
+    ? raw.find(s => s && (s.id === serverId || s.name === serverId))
+    : raw[serverId];
+  if (!spec || typeof spec !== 'object') return null;
+  if (spec.url || !spec.command) return null;
+  if (spec.enabled === false || spec.disabled === true) return null;
+  return spec;
+}
 
 function _isFollowUpQuestion(message) {
   return /\b(link|url|that|this|it|same|previous|above|latest|most recent|last (?:one|post|cast|article)|give me|show me|what was)\b/i.test(message || '');
@@ -1611,6 +1625,15 @@ export class DAIMinerNode {
         console.warn(`[MCP] peer ${peer} failed for ${qualifiedName}: ${e.message} — local fallback`);
       }
     }
+    // A stdio server inherits this process environment. Refuse before the
+    // local call when no grant already covers that command. The cascade
+    // records the error on the specialist and keeps going. The failure
+    // string stays off the result profile that the block hash fingerprints.
+    const spec = _mcpStdioSpec(this.config, serverId);
+    if (spec) {
+      const store = typeof this._allowances === 'function' ? this._allowances() : null;
+      assertStdioAllowance(store, serverId, spec);
+    }
     return this.mcp.callTool(qualifiedName, args || {});
   }
 
@@ -2019,6 +2042,95 @@ export class DAIMinerNode {
             }));
           } catch (e) {
             res.statusCode = 400;
+            res.end(JSON.stringify({ error: e.message }));
+          }
+        });
+        return;
+      }
+
+      // Allowances are local operator grants. A proxied loopback request is
+      // not this machine: nginx makes every external socket look like 127.0.0.1.
+      if (url.pathname === '/api/allowances' && (req.method === 'GET' || req.method === 'POST')) {
+        if (!isTrulyLocalRequest(req)) {
+          res.statusCode = 403;
+          return res.end(JSON.stringify({ error: 'This endpoint is restricted to localhost.' }));
+        }
+        if (req.method === 'GET') {
+          try {
+            return res.end(JSON.stringify({ allowances: this._allowances().list() }));
+          } catch (e) {
+            res.statusCode = 500;
+            return res.end(JSON.stringify({ error: e.message }));
+          }
+        }
+        let body = '';
+        req.on('data', c => body += c);
+        req.on('end', () => {
+          try {
+            const signed = JSON.parse(body);
+            const allowance = this._allowances().add(signed);
+            return res.end(JSON.stringify({ ok: true, allowance }));
+          } catch (e) {
+            res.statusCode = e.status || 400;
+            res.end(JSON.stringify({ error: e.message }));
+          }
+        });
+        return;
+      }
+
+      const allowanceRevoke = url.pathname.match(/^\/api\/allowances\/([a-f0-9]{64})\/revoke$/);
+      if (req.method === 'POST' && allowanceRevoke) {
+        if (!isTrulyLocalRequest(req)) {
+          res.statusCode = 403;
+          return res.end(JSON.stringify({ error: 'This endpoint is restricted to localhost.' }));
+        }
+        const ok = this._allowances().revoke(allowanceRevoke[1]);
+        if (!ok) {
+          res.statusCode = 404;
+          return res.end(JSON.stringify({ error: 'allowance not found' }));
+        }
+        return res.end(JSON.stringify({ ok: true }));
+      }
+
+      // Sign an allowance with this node's wallet. Does not store it.
+      // The desktop shows the ATTENTION card, then posts the signed grant.
+      if (req.method === 'POST' && url.pathname === '/api/wallet/sign-allowance') {
+        if (!isTrulyLocalRequest(req)) {
+          res.statusCode = 403;
+          return res.end(JSON.stringify({ error: 'This endpoint is restricted to localhost.' }));
+        }
+        let body = '';
+        req.on('data', c => body += c);
+        req.on('end', () => {
+          try {
+            const input = JSON.parse(body || '{}');
+            let wallet = this.identityWallet;
+            if (wallet) wallet = this.walletManager.ensureCanonicalAddress(wallet);
+            const grantor = wallet?.address
+              || Wallet.deriveAddressFromSigningKey(wallet?.signingPublicKey)
+              || this.config.daiWallet
+              || this.config.wallet;
+            wallet = wallet || this.walletManager.resolveWallet(grantor);
+            if (!wallet?.signHybrid || !wallet.signingPublicKey) {
+              res.statusCode = 404;
+              return res.end(JSON.stringify({ error: 'local wallet not found' }));
+            }
+            const fields = { ...input, grantor: wallet.address };
+            delete fields.signingPublicKey;
+            delete fields.signature;
+            delete fields.mldsaSignature;
+            delete fields.mldsaPublicKey;
+            if (fields.command) {
+              const digest = stdioCommandDigest(fields.command, Array.isArray(fields.args) ? fields.args : []);
+              const claimed = fields.resource?.digest;
+              if (claimed && claimed !== digest) throw new AllowanceError('digest does not match the command');
+              fields.resource = { kind: fields.resource?.kind || 'mcp', digest };
+            }
+            delete fields.command;
+            delete fields.args;
+            return res.end(JSON.stringify(signGrant(wallet, fields)));
+          } catch (e) {
+            res.statusCode = e.status || 400;
             res.end(JSON.stringify({ error: e.message }));
           }
         });
@@ -7527,12 +7639,23 @@ export class DAIMinerNode {
     }
   }
 
+  /**
+   * Allowance files live under the brain dir. Created on first use so merely
+   * constructing a node does not write the miner home.
+   */
+  _allowances() {
+    if (!this._allowanceStore) {
+      this._allowanceStore = new AllowanceStore(path.join(getBrainDataDir(), 'allowances'));
+    }
+    return this._allowanceStore;
+  }
+
   /** Connect to the MCP servers in config.mcpServers (idempotent). */
   async _initMcp() {
     if (this._mcpInit) return;
     this._mcpInit = true;
     try {
-      this.mcp = new McpManager(() => this.config);
+      this.mcp = new McpManager(() => this.config, () => this._allowances());
       await this.mcp.connectAll();
     } catch (e) {
       console.warn('[MCP] init failed:', e.message);

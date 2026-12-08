@@ -3,6 +3,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { McpManager } from '../src/ai/mcp-client.js';
+import { AllowanceStore, signGrant, stdioCommandDigest } from '../src/security/allowance.js';
+import { Wallet } from '../src/wallet/wallet.js';
 
 // A minimal MCP stdio server (initialize / tools/list / tools/call) written to a
 // temp file and spawned as a real child process — exercises the actual transport.
@@ -26,23 +28,44 @@ describe('McpManager', () => {
   afterAll(() => { try { fs.unlinkSync(serverPath); } catch {} });
 
   it('connects to a stdio server, lists namespaced tools, and calls them', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dai-mcp-allow-'));
+    const store = new AllowanceStore(dir);
+    const wallet = Wallet.generate();
+    const spec = { command: 'node', args: [serverPath] };
+    store.add(signGrant(wallet, {
+      v: 1,
+      subject: { kind: 'mcp', id: 'mock' },
+      resource: { kind: 'mcp', digest: stdioCommandDigest(spec.command, spec.args) },
+      mode: 'x',
+      limits: { calls: 20, cpuMs: 60_000, bytesOut: 1_000_000, maxDai: 1 },
+      net: [],
+      paths: [],
+      expires: Math.floor(Date.now() / 1000) + 3600,
+      leavesMachine: false,
+    }));
     const mgr = new McpManager(() => ({
       mcpBuiltin: { enabled: false },
-      mcpServers: { mock: { command: 'node', args: [serverPath] } },
-    }));
-    await mgr.connectAll();
+      mcpServers: { mock: spec },
+    }), () => store);
+    try {
+      await mgr.connectAll();
 
-    const status = mgr.status();
-    expect(status.find(s => s.id === 'mock')?.connected).toBe(true);
+      const status = mgr.status();
+      expect(status.find(s => s.id === 'mock')?.connected).toBe(true);
 
-    const tools = mgr.listTools();
-    expect(tools.map(t => t.name)).toContain('mock__add');
+      const tools = mgr.listTools();
+      expect(tools.map(t => t.name)).toContain('mock__add');
 
-    expect(await mgr.callTool('mock__add', { a: 2, b: 40 })).toBe('42');
-    expect(await mgr.callTool('add', { a: 1, b: 1 })).toBe('2'); // bare unique name
+      expect(await mgr.callTool('mock__add', { a: 2, b: 40 })).toBe('42');
+      expect(await mgr.callTool('add', { a: 1, b: 1 })).toBe('2'); // bare unique name
 
-    await expect(mgr.callTool('mock__nope', {})).rejects.toThrow();
-    mgr.closeAll();
+      await expect(mgr.callTool('mock__nope', {})).rejects.toThrow();
+      // Spawn checks without decrementing. Each tool call, including the rejected one, counts down.
+      expect(store.get(store.list()[0].id).remaining.calls).toBe(17);
+    } finally {
+      mgr.closeAll();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('skips disabled servers and no-ops with none configured', async () => {

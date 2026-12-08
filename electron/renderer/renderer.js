@@ -1906,6 +1906,187 @@ async function initMcpServersUI() {
     }
   }
 
+  const allowanceCard = document.getElementById('mcp-allowance-card');
+  let pendingStdio = null;
+  let leavesTouched = false;
+
+  function minerApiBase() {
+    return `http://localhost:${window._minerApiPort || 3456}`;
+  }
+
+  function splitLines(text) {
+    return String(text || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  }
+
+  // Same bytes as node stdioCommandDigest: command and args joined by NUL.
+  async function stdioDigest(command, args) {
+    const joined = [command, ...(args || [])].join('\0');
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(joined));
+    const hex = [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+    return 'sha256:' + hex;
+  }
+
+  function pathsFromArgs(args) {
+    return (args || []).filter(a => typeof a === 'string' && (a.startsWith('/') || a.startsWith('~/') || /^[A-Za-z]:[\\/]/.test(a)));
+  }
+
+  function readAllowanceCard() {
+    const paths = splitLines(document.getElementById('mcp-allowance-paths').value);
+    const hosts = splitLines(document.getElementById('mcp-allowance-hosts').value).map(h => h.toLowerCase());
+    const days = Math.floor(Number(document.getElementById('mcp-allowance-days').value));
+    const maxDai = Number(document.getElementById('mcp-allowance-dai').value);
+    const calls = Math.floor(Number(document.getElementById('mcp-allowance-calls').value));
+    const cpuMs = Math.floor(Number(document.getElementById('mcp-allowance-cpu').value));
+    const bytesOut = Math.floor(Number(document.getElementById('mcp-allowance-bytes').value));
+    const leaves = document.getElementById('mcp-allowance-leaves').checked;
+    return { paths, hosts, days, maxDai, calls, cpuMs, bytesOut, leaves };
+  }
+
+  function paintAllowancePreview() {
+    const preview = document.getElementById('mcp-allowance-preview');
+    if (!preview || !pendingStdio) return;
+    const card = readAllowanceCard();
+    const exp = new Date(Date.now() + card.days * 86400000);
+    const lines = [
+      'Digest: ' + (document.getElementById('mcp-allowance-digest').textContent || ''),
+      'Paths: ' + (card.paths.join(', ') || '(none)'),
+      'Hosts: ' + (card.hosts.join(', ') || '(none)'),
+      'Expires: ' + (Number.isInteger(card.days) && card.days > 0 ? exp.toLocaleString() : '(invalid)'),
+      'Maximum DAI: ' + (Number.isFinite(card.maxDai) ? String(card.maxDai) : '(invalid)'),
+      'Output leaves this machine: ' + (card.leaves ? 'yes' : 'no'),
+    ];
+    preview.textContent = lines.join('\n');
+  }
+
+  async function renderAllowances() {
+    const list = document.getElementById('mcp-allowance-list');
+    if (!list) return;
+    list.textContent = '';
+    let allowances = [];
+    try {
+      const r = await fetch(minerApiBase() + '/api/allowances');
+      if (r.ok) allowances = (await r.json()).allowances || [];
+    } catch { /* miner API not reachable yet */ }
+    const live = allowances.filter(a => !a.revoked);
+    if (!live.length) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'font-size:10px;color:#444;';
+      empty.textContent = 'No allowances. A stdio server stays off until you grant one.';
+      list.appendChild(empty);
+      return;
+    }
+    for (const a of live) {
+      const row = document.createElement('div');
+      row.style.cssText = 'background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;';
+      const info = document.createElement('div');
+      info.style.cssText = 'min-width:0;font-size:10px;color:#aaa;font-family:monospace;word-break:break-all;';
+      const when = a.expires ? new Date(a.expires * 1000).toLocaleString() : '';
+      info.textContent = `${a.subject?.kind || ''}:${a.subject?.id || ''}  ${a.resource?.digest || ''}\npaths ${ (a.paths || []).join(', ') || '(none)' }  hosts ${ (a.net || []).join(', ') || '(none)' }\nexpires ${when}  max DAI ${a.limits?.maxDai ?? 0}  leaves ${a.leavesMachine ? 'yes' : 'no'}  calls left ${a.remaining?.calls ?? 0}`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Revoke';
+      btn.style.cssText = 'padding:4px 8px;background:rgba(185,28,28,0.15);color:#f87171;border:none;border-radius:4px;cursor:pointer;font-size:10px;flex-shrink:0;';
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        try {
+          const r = await fetch(`${minerApiBase()}/api/allowances/${a.id}/revoke`, { method: 'POST' });
+          if (!r.ok) throw new Error((await r.json()).error || 'revoke failed');
+          renderAllowances();
+        } catch (e) {
+          status.textContent = e.message || 'Revoke failed';
+          status.style.color = '#f87171';
+          btn.disabled = false;
+        }
+      });
+      row.appendChild(info);
+      row.appendChild(btn);
+      list.appendChild(row);
+    }
+  }
+
+  function hideAllowanceCard() {
+    pendingStdio = null;
+    if (allowanceCard) allowanceCard.style.display = 'none';
+  }
+
+  for (const id of ['mcp-allowance-paths', 'mcp-allowance-hosts', 'mcp-allowance-days', 'mcp-allowance-dai', 'mcp-allowance-calls', 'mcp-allowance-cpu', 'mcp-allowance-bytes']) {
+    document.getElementById(id)?.addEventListener('input', () => {
+      if (id === 'mcp-allowance-hosts' && !leavesTouched) {
+        const hosts = splitLines(document.getElementById('mcp-allowance-hosts').value);
+        document.getElementById('mcp-allowance-leaves').checked = hosts.length > 0;
+      }
+      paintAllowancePreview();
+    });
+  }
+  document.getElementById('mcp-allowance-leaves')?.addEventListener('change', () => {
+    leavesTouched = true;
+    paintAllowancePreview();
+  });
+  document.getElementById('mcp-allowance-cancel')?.addEventListener('click', () => {
+    hideAllowanceCard();
+    status.textContent = 'Allowance cancelled. The server was not added.';
+    status.style.color = '#9ca3af';
+  });
+  document.getElementById('mcp-allowance-confirm')?.addEventListener('click', async () => {
+    if (!pendingStdio) return;
+    const card = readAllowanceCard();
+    if (!Number.isInteger(card.days) || card.days < 1) {
+      status.textContent = 'Expiry must be at least 1 day';
+      status.style.color = '#f87171';
+      return;
+    }
+    if (!Number.isFinite(card.maxDai) || card.maxDai < 0 || !Number.isInteger(card.calls) || card.calls < 1) {
+      status.textContent = 'Maximum DAI and calls must be valid';
+      status.style.color = '#f87171';
+      return;
+    }
+    const digest = document.getElementById('mcp-allowance-digest').textContent.trim();
+    const fields = {
+      v: 1,
+      subject: { kind: 'mcp', id: pendingStdio.id },
+      resource: { kind: 'mcp', digest },
+      mode: 'x',
+      limits: { calls: card.calls, cpuMs: card.cpuMs, bytesOut: card.bytesOut, maxDai: card.maxDai },
+      net: card.hosts,
+      paths: card.paths,
+      expires: Math.floor(Date.now() / 1000) + card.days * 86400,
+      leavesMachine: card.leaves,
+      command: pendingStdio.command,
+      args: pendingStdio.args,
+    };
+    status.textContent = 'Signing allowance...';
+    status.style.color = '#888';
+    try {
+      const signRes = await fetch(minerApiBase() + '/api/wallet/sign-allowance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(fields),
+      });
+      const signed = await signRes.json();
+      if (!signRes.ok) throw new Error(signed.error || 'sign failed');
+      const postRes = await fetch(minerApiBase() + '/api/allowances', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(signed),
+      });
+      const posted = await postRes.json();
+      if (!postRes.ok) throw new Error(posted.error || 'grant rejected');
+      await window.daiMinerAPI.mcp.saveServer(pendingStdio.server);
+      document.getElementById('mcp-new-name').value = '';
+      document.getElementById('mcp-new-command').value = '';
+      document.getElementById('mcp-new-args').value = '';
+      document.getElementById('mcp-new-env').value = '';
+      hideAllowanceCard();
+      status.textContent = 'Allowance granted and MCP server added';
+      status.style.color = '#22c55e';
+      renderList();
+      renderAllowances();
+    } catch (e) {
+      status.textContent = e.message || 'Failed to grant allowance';
+      status.style.color = '#f87171';
+    }
+  });
+
   addBtn.addEventListener('click', async () => {
     const name = document.getElementById('mcp-new-name').value.trim();
     const command = document.getElementById('mcp-new-command').value.trim();
@@ -1926,24 +2107,54 @@ async function initMcpServersUI() {
     try { if (argsRaw) args = JSON.parse(argsRaw); } catch { status.textContent = 'args must be valid JSON array'; status.style.color = '#f87171'; return; }
     try { if (envRaw) env = JSON.parse(envRaw); } catch { status.textContent = 'env must be valid JSON object'; status.style.color = '#f87171'; return; }
     try { if (headersRaw) headers = JSON.parse(headersRaw); } catch { status.textContent = 'headers must be valid JSON object'; status.style.color = '#f87171'; return; }
+    if (!Array.isArray(args)) { status.textContent = 'args must be a JSON array'; status.style.color = '#f87171'; return; }
 
-    status.textContent = 'Adding...';
-    status.style.color = '#888';
-    try {
-      await window.daiMinerAPI.mcp.saveServer({ id: name, name, command, args, env, url, headers, enabled: true });
-      document.getElementById('mcp-new-name').value = '';
-      document.getElementById('mcp-new-command').value = '';
-      document.getElementById('mcp-new-args').value = '';
-      document.getElementById('mcp-new-env').value = '';
-      if (document.getElementById('mcp-new-url')) document.getElementById('mcp-new-url').value = '';
-      if (document.getElementById('mcp-new-headers')) document.getElementById('mcp-new-headers').value = '';
-      status.textContent = 'MCP server added';
-      status.style.color = '#22c55e';
-      renderList();
-    } catch {
-      status.textContent = 'Failed to add server';
-      status.style.color = '#f87171';
+    // HTTP servers do not spawn. They keep the old add path and need no grant.
+    if (url) {
+      status.textContent = 'Adding...';
+      status.style.color = '#888';
+      try {
+        await window.daiMinerAPI.mcp.saveServer({ id: name, name, command, args, env, url, headers, enabled: true });
+        document.getElementById('mcp-new-name').value = '';
+        document.getElementById('mcp-new-command').value = '';
+        document.getElementById('mcp-new-args').value = '';
+        document.getElementById('mcp-new-env').value = '';
+        if (document.getElementById('mcp-new-url')) document.getElementById('mcp-new-url').value = '';
+        if (document.getElementById('mcp-new-headers')) document.getElementById('mcp-new-headers').value = '';
+        hideAllowanceCard();
+        status.textContent = 'MCP server added';
+        status.style.color = '#22c55e';
+        renderList();
+      } catch {
+        status.textContent = 'Failed to add server';
+        status.style.color = '#f87171';
+      }
+      return;
     }
+
+    // Show the card first. POST /api/allowances runs only from Grant and add.
+    leavesTouched = false;
+    pendingStdio = {
+      id: name,
+      command,
+      args,
+      server: { id: name, name, command, args, env, url: '', headers, enabled: true },
+    };
+    const digest = await stdioDigest(command, args);
+    document.getElementById('mcp-allowance-digest').textContent = digest;
+    document.getElementById('mcp-allowance-summary').textContent = `Grant "${name}" to run ${command} ${(args || []).join(' ')}`.trim();
+    document.getElementById('mcp-allowance-paths').value = pathsFromArgs(args).join('\n');
+    document.getElementById('mcp-allowance-hosts').value = '';
+    document.getElementById('mcp-allowance-days').value = '7';
+    document.getElementById('mcp-allowance-dai').value = '0';
+    document.getElementById('mcp-allowance-calls').value = '100';
+    document.getElementById('mcp-allowance-cpu').value = '600000';
+    document.getElementById('mcp-allowance-bytes').value = '1000000';
+    document.getElementById('mcp-allowance-leaves').checked = false;
+    if (allowanceCard) allowanceCard.style.display = 'block';
+    paintAllowancePreview();
+    status.textContent = 'Review the allowance. Nothing is granted until you confirm.';
+    status.style.color = '#fbbf24';
   });
 
   importBtn?.addEventListener('click', async () => {
@@ -1954,7 +2165,12 @@ async function initMcpServersUI() {
     try {
       const r = await window.daiMinerAPI.mcp.importJson(paste);
       if (!r.success) throw new Error(r.error);
-      status.textContent = `Imported ${r.count} server(s)`;
+      const imported = JSON.parse(paste);
+      const map = imported.mcpServers && typeof imported.mcpServers === 'object' ? imported.mcpServers : imported;
+      const needsGrant = map && typeof map === 'object' && Object.values(map).some(s => s && s.command && !s.url);
+      status.textContent = needsGrant
+        ? `Imported ${r.count} server(s). Stdio servers stay off until you grant an allowance.`
+        : `Imported ${r.count} server(s)`;
       status.style.color = '#22c55e';
       document.getElementById('mcp-json-paste').value = '';
       renderList();
@@ -1965,6 +2181,7 @@ async function initMcpServersUI() {
   });
 
   renderList();
+  renderAllowances();
 }
 
 initMcpServersUI();

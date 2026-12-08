@@ -2015,7 +2015,7 @@
               <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">INCLUDED BY DEFAULT</div>
               <div id="mcp-builtin-list" style="font-size:10px;color:#666;margin-bottom:12px;">Loading builtin tools…</div>
               <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">INSTALLED MCP SERVERS</div>
-              <div style="font-size:10px;color:#444;margin-bottom:8px;">stdio: <code style="color:#666;">command</code> / <code style="color:#666;">args</code> / <code style="color:#666;">env</code>. HTTP: <code style="color:#666;">url</code> plus optional custom <code style="color:#666;">headers</code> (any header, not only Bearer).</div>
+              <div style="font-size:10px;color:#444;margin-bottom:8px;">stdio: <code style="color:#666;">command</code> / <code style="color:#666;">args</code> / <code style="color:#666;">env</code>. A stdio command does not run until you sign an allowance. HTTP: <code style="color:#666;">url</code> plus optional custom <code style="color:#666;">headers</code> (any header, not only Bearer). HTTP servers do not spawn a process.</div>
               <div id="mcp-servers-list" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px;"></div>
               <div style="background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:10px;display:flex;flex-direction:column;gap:6px;">
                 <input id="mcp-new-name" placeholder="Server id (e.g. filesystem)"
@@ -2032,7 +2032,48 @@
                        style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:11px;box-sizing:border-box;">
                 <button id="mcp-add-btn" style="padding:5px;background:#166534;color:white;border:none;border-radius:4px;cursor:pointer;font-size:11px;">Add MCP Server</button>
                 <div id="mcp-status" style="font-size:10px;color:#22c55e;min-height:12px;"></div>
+                <div id="mcp-allowance-card" style="display:none;background:#1a1206;border:1px solid #92400e;border-radius:6px;padding:10px;margin-top:4px;">
+                  <div style="font-size:11px;color:#fbbf24;font-weight:700;letter-spacing:0.08em;">ATTENTION</div>
+                  <div id="mcp-allowance-summary" style="font-size:10px;color:#e5e7eb;margin:6px 0 8px;"></div>
+                  <div style="font-size:10px;color:#9ca3af;margin-bottom:2px;">Digest</div>
+                  <div id="mcp-allowance-digest" style="font-size:10px;color:#fde68a;font-family:monospace;word-break:break-all;margin-bottom:6px;"></div>
+                  <div style="font-size:10px;color:#9ca3af;margin-bottom:2px;">Paths (one per line)</div>
+                  <textarea id="mcp-allowance-paths" rows="2" style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:10px;box-sizing:border-box;"></textarea>
+                  <div style="font-size:10px;color:#9ca3af;margin:6px 0 2px;">Hosts (one per line). Empty means no network.</div>
+                  <textarea id="mcp-allowance-hosts" rows="2" style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:10px;box-sizing:border-box;"></textarea>
+                  <div style="display:flex;gap:6px;margin-top:6px;">
+                    <label style="flex:1;font-size:10px;color:#9ca3af;">Expires in days
+                      <input id="mcp-allowance-days" type="number" min="1" value="7" style="width:100%;margin-top:2px;padding:4px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;">
+                    </label>
+                    <label style="flex:1;font-size:10px;color:#9ca3af;">Maximum DAI
+                      <input id="mcp-allowance-dai" type="number" min="0" step="0.000001" value="0" style="width:100%;margin-top:2px;padding:4px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;">
+                    </label>
+                  </div>
+                  <div style="display:flex;gap:6px;margin-top:6px;">
+                    <label style="flex:1;font-size:10px;color:#9ca3af;">Calls
+                      <input id="mcp-allowance-calls" type="number" min="1" value="100" style="width:100%;margin-top:2px;padding:4px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;">
+                    </label>
+                    <label style="flex:1;font-size:10px;color:#9ca3af;">CPU ms
+                      <input id="mcp-allowance-cpu" type="number" min="0" value="600000" style="width:100%;margin-top:2px;padding:4px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;">
+                    </label>
+                    <label style="flex:1;font-size:10px;color:#9ca3af;">Bytes out
+                      <input id="mcp-allowance-bytes" type="number" min="0" value="1000000" style="width:100%;margin-top:2px;padding:4px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;">
+                    </label>
+                  </div>
+                  <label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-size:10px;color:#e5e7eb;">
+                    <input id="mcp-allowance-leaves" type="checkbox">
+                    Output leaves this machine
+                  </label>
+                  <div id="mcp-allowance-preview" style="font-size:10px;color:#d1d5db;font-family:monospace;word-break:break-all;margin:8px 0;white-space:pre-wrap;"></div>
+                  <div style="font-size:10px;color:#9ca3af;margin-bottom:6px;">A paid or gossiped job can use only a grant that is already signed. There is no prompt while a job is running.</div>
+                  <div style="display:flex;gap:6px;">
+                    <button id="mcp-allowance-cancel" type="button" style="flex:1;padding:5px;background:#1a1a1a;color:#9ca3af;border:1px solid #2a2a2a;border-radius:4px;cursor:pointer;font-size:11px;">Cancel</button>
+                    <button id="mcp-allowance-confirm" type="button" style="flex:1;padding:5px;background:#92400e;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;">Grant and add</button>
+                  </div>
+                </div>
               </div>
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin:12px 0 8px;font-weight:600;">ALLOWANCES</div>
+              <div id="mcp-allowance-list" style="display:flex;flex-direction:column;gap:6px;"></div>
               <details style="margin-top:8px;font-size:10px;color:#555;">
                 <summary style="cursor:pointer;color:#666;">Paste full mcpServers JSON</summary>
                 <textarea id="mcp-json-paste" rows="6" placeholder='{"my-http":{"url":"https://example/mcp","headers":{"X-Api-Key":"…"}}} '
