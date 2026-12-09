@@ -114,10 +114,10 @@ QVAC SDK 0.21+ can split one model's layers across several machines over llama.c
 Each block contains:
 
 - `height`, `previousHash`, `timestamp`, `minerWallet`
-- `scanResults[]` — mined job results (verdict scans, skill outputs, compute replies): `requestId`, `verdict`, `profile`, `reasoning`, `minerWallet`, signature
+- `jobResults[]` — mined job results (paid compute, including an identity scan): `requestId`, `verdict`, `profile`, `reasoning`, `minerWallet`, signature. There is no `scanResults` field. The receipt is not in the block.
 - `stateTransitions[]` — on-chain state deltas applied by this block: `job-submitted` (public job queue metadata + `promptPreview`), escrow, brain updates, `brain-state-root`
 - `transactions[]` — signed DAI token transfers with nonces
-- `coinbaseReward` — up to 1 DAI per block, paid to the nodes that did the AI work. **Reward model v2** (active above `REWARD_V2_HEIGHT` in `src/rewards/reward.js`): if compute work exists, the proposer keeps a small `PROPOSER_CUT` (~10%) and the rest is split among workers **weighted by delivered compute** (a deterministic token estimate, so splitting into many identities earns nothing extra); a block with no real work mints only a small keepalive (`KEEPALIVE_UDAI`), not a full DAI, so emission tracks demand. Blocks at/below the flag-day boundary keep the legacy 60/40 split (history stays valid). Amounts are consensus-recomputed by every node in `src/consensus/coinbase-validator.js` — gossiped amounts are never trusted.
+- `coinbaseReward` — **1 DAI** when the block has AI work, **0.05 DAI** (`KEEPALIVE_UDAI`) when it is empty. Blocks are 5 seconds apart, 17,280 per day: **17,280 DAI/day** if every block has AI work, **864 DAI/day** if every block is empty. **Reward model v2** (active above `REWARD_V2_HEIGHT` in `src/rewards/reward.js`): the proposer keeps `PROPOSER_CUT` (10%) and the rest is split among workers **weighted by delivered compute**. A block holds at most 4,096 transfers, 1,000,000,000 metered AI tokens, and 1 DAI of settled fees (`src/consensus/block-caps.js`). Blocks at/below the flag-day boundary keep the legacy 60/40 split (history stays valid). Amounts are consensus-recomputed by every node in `src/consensus/coinbase-validator.js` — gossiped amounts are never trusted.
 - `nonce`, `difficulty`, `chainWork` — PoW fields (chainWork is cumulative hex bigint)
 - `stateRoot` — SHA-256 of sorted `{address, balance, nonce}` at this height
 - `brainStateRoot` — SHA-256 of `weights.json` + `pools.json` at this height
@@ -144,7 +144,7 @@ Each block contains:
 | Property | Implementation |
 |---|---|
 | **Consensus** | Longest-chain (heaviest chainWork) |
-| **PoW** | SHA-256, target N leading zeros, auto-adjusts to 30 s/block |
+| **PoW** | SHA-256, target N leading zeros, auto-adjusts to 5 s/block |
 | **Fork resolution** | Orphan pool + chainWork comparison; reorg with journal rollback |
 | **Transactions** | Account model with nonces (replay protection) + ed25519 signatures |
 | **Double-spend** | Pending balance lock in mempool + nonce validation at application |
@@ -168,7 +168,7 @@ Every miner exposes an HTTP API for the mobile wallet and external tools. Amount
 | `GET /api/wallet/nonce?address=<addr>` | Current nonce for transaction signing |
 | `GET /api/wallet/transactions?address=<addr>` | Transaction history |
 | `GET /api/wallet/history?address=<addr>` | Full history with block confirmations |
-| `GET /api/wallet/jobs?address=<addr>&limit=20` | Public job history for a wallet — joins `job-submitted` transitions with mined `scanResults`; returns `{jobs, latestSkillMemory, chatTurns}` |
+| `GET /api/wallet/jobs?address=<addr>&limit=20` | Public job history for a wallet — joins `job-submitted` transitions with mined `jobResults`; returns `{jobs, latestSkillMemory, chatTurns}` |
 | `POST /api/wallet/send` | Transfer DAI (`{from, to, amount, privateKey}`) |
 | `POST /api/wallet/register-key` | Register an ed25519 signing key for an address |
 | `POST /api/tx/submit` | Submit a pre-signed `DAITransaction` |
@@ -179,8 +179,8 @@ Every miner exposes an HTTP API for the mobile wallet and external tools. Amount
 
 | Mode | Context source |
 |------|----------------|
-| **Private** | In-memory chat history + `_skillMemory` from the last inline skill run on this device; chat runs synchronously |
-| **Public** | Same session memory **plus** on-chain job history for the paying wallet (`job-submitted` + mined `scanResults`), via `GET /api/wallet/jobs?address=...`; paid jobs are queued asynchronously |
+| **Private** | `POST /chat/ask` with `private: true` from this machine. The local model runs. Nothing is written to the chain. |
+| **Public** | Session memory **plus** on-chain job history for the paying wallet (`job-submitted` + mined `jobResults`), via `GET /api/wallet/jobs?address=...`; paid jobs are queued asynchronously |
 
 Public follow-ups (e.g. "give me the link") can resolve from chain-stored skill outputs when the session is new or on another device. Prompt text on chain is stored as `promptPreview` (max 500 chars) on each `job-submitted` transition. The desktop app's **Chat** tab shows a queue pill while public jobs are pending.
 
@@ -191,10 +191,12 @@ Browse the local chain from the Electron **Explorer** tab or via HTTP:
 | Endpoint | Description |
 |---|---|
 | `GET /api/explorer/blocks?page=0&limit=20` | Recent blocks (newest first); each entry includes `jobCount` when the block contains mined results |
-| `GET /api/explorer/block/:height` | Full block JSON (`scanResults`, `stateTransitions`, `transactions`, hash, miner, reward) |
+| `GET /api/explorer/block/:height` | Full block JSON (`jobResults`, `stateTransitions`, `transactions`, hash, miner, reward) |
 | `GET /api/explorer/search?q=<query>` | Lookup by block height, tx/block hash, or wallet address |
 
-Address search returns balance, recent DAI transfers, and **completed jobs** for that wallet. Block detail shows **completed jobs in block** (from `scanResults`) and any **job submissions** (`job-submitted` transitions not yet mined in the same block).
+Address search returns balance, recent DAI transfers, and **completed jobs** for that wallet. Block detail shows **completed jobs in block** (from `jobResults`) and any **job submissions** (`job-submitted` transitions not yet mined in the same block).
+
+Reputation on `GET /status` is an integer in hundredths. 100 means 1.00. It starts at 100 and does not go below 5. Stars 1 or 2 on a job apply a penalty of 5. The score recovers by 1 every 120 blocks after a slash. `quality.json` is a cache. It is not an input to the score.
 
 ### Chat history search (Meilisearch — bundled, auto-starts)
 
@@ -255,23 +257,41 @@ P2P market also supports: **USDT**, **USDC**, **GELT** (off-chain).
 
 | Endpoint | Description |
 |---|---|
-| `POST /job` | Submit a job, returns `{jobId, statusUrl, resultUrl}`. `type: 'verdict'` (default) is a scan request; `type: 'skill'` runs a skill; `type: 'compute'` runs a user-specified `model` (and optional `dataset`) — see below. |
+| `POST /job` | Submit a paid compute job, returns `{jobId, statusUrl, resultUrl}`. An identity scan is `skillId: "dai_identity"`. Optional fields: `maxOutputTokens`, `contextTokens`, `exec`, `programId`, `dataset`. |
 | `GET /job/:id/status` | Poll: `queued / computing / done / error` |
 | `GET /job/:id/result` | Full verdict + profile + evidence when done |
 | `GET /jobs` | List active jobs |
 | `POST /gossip` | Receive P2P gossip envelopes from peers |
 
-`skill` and `compute` jobs always require a fee (`maxBudget > 0`, in raw units
-of the job's `currency` — μDAI for DAI, the default) and a
-signed payment proof — the node rejects the request outright (the job never
-runs) unless it includes a valid Ed25519 signature, from a key already
-registered via `POST /api/wallet/register-key`, over a hash binding the
-payment to that exact `jobId` + this node's wallet + `maxBudget` + the
-requester's current nonce (`GET /api/wallet/nonce`). This debits the
-requester's DAI balance and pays the miner network; there is no unverified
-fallback for these job types. `verdict` jobs may optionally carry the same
-`maxBudget`/`paymentTx` fields, but a fee isn't required for them (the
-default identity scan / LLM chat is free).
+A network job is paid compute. That includes an identity scan (`skillId`
+`dai_identity` on an address or a web3 domain). The job needs `maxBudget > 0`
+(μDAI for DAI) and a signed `paymentTx`. The node rejects the request (the job
+never runs) unless the signature is valid, from a key registered via
+`POST /api/wallet/register-key`, over a hash binding the payment to that
+`jobId` + this node's wallet + `maxBudget` + the requester's current nonce
+(`GET /api/wallet/nonce`). There is no free identity scan.
+
+`maxOutputTokens` is a positive integer up to 4,096. If it is omitted,
+generation stops at 512. `contextTokens` is rejected when it is larger than
+the loaded per-slot context (`ctx_size / parallel` from the hardware row).
+The hardware row also caps how many jobs this machine runs at once.
+
+`POST /chat/ask` with `private: true` from this machine calls the local model
+and writes nothing to the chain. Any other unpaid caller gets 402 before the
+model runs.
+
+The result carries a receipt beside the profile. The receipt is not part of
+the block hash. `POST /api/jobs/:id/feedback` takes stars 1–5 and an optional
+`stepId`. Stars 1 or 2 set a penalty of 5. Stars 3 set a penalty of 0.
+`stepId` must be a receipt line id or the node returns 400. It is stored on
+the feedback transition and is not inside the signature bytes.
+
+A long run can lock a session channel instead of a one-shot `paymentTx`.
+`channel-open` is a ledger transition, not an HTTP route. The requester signs
+the SHA-256 hex of the canonical state JSON. Open requires seq 0, spent 0,
+and the empty receipt hash. A tick is `channel-state`. A top-up raises the
+cap. Close starts a 120-block challenge, then settle pays the provider what
+was spent and refunds the rest. The chain stores the receipt hash, not the lines.
 
 **Pricing (gas).** Paid jobs are metered per AI compute token at
 `gasPrice` **μDAI per token** — default **1 μDAI/token** (μDAI is the smallest
@@ -323,10 +343,12 @@ curl -s localhost:3456/api/estimate -d '{
 | `prompt` / `messages` | A compute job's prompt, or an OpenAI-style `messages[]` (`type: "chat"`, floors at the prompt alone) |
 | `history`, `requesterAddress` | Prior turns; with an address the on-chain public turns the executor merges in are counted too |
 | `attachments` | Same shapes as chat (`text`, `contentBase64`, `dataUrl`). Text is inlined and measured; images are not metered |
-| `skillId`, `type: "skill"` | A specific skill (else the router picks one from the prompt, as a job would) |
+| `skillId` | A specific skill (else the router picks one from the prompt, as a job would) |
 | `mcp` | MCP tool names (`server__tool`) to run in a cascade |
-| `dataset` | An installed Hugging Face dataset — the exact rows the job would inject are measured |
-| `currency`, `maxOutputTokens`, `route`, `model`, `address` | Fee currency (quoted off the live P2P book), output reserve, `false` to skip routing, model, `/job` address |
+| `dataset` | An installed Hugging Face dataset, or a local dataset id — the rows the job would inject are measured |
+| `currency`, `maxOutputTokens`, `contextTokens`, `route`, `model`, `address` | Fee currency (quoted off the live P2P book), output cap (up to 4,096), context cap, `false` to skip routing, model, `/job` address |
+| `exec` | `{ lang, entry, files?, imageDigest?, limitMs?, channelId? }`. `lang` is `node`, `python`, `csharp`, `c`, `cpp`, `rust`, `go`, or `wasm` |
+| `programId` | Kept on the job. If this node has stored that program, routing names the id so the first cascade step is `program-launch` |
 
 The response has `tokens` (`prompt`, `output`, `skillCompute`, `total`, each `{min, max}`),
 `calls` (every model call the pipeline makes), a `breakdown` per contributor tagged
@@ -342,14 +364,37 @@ SDKs: `estimate()` in the JS, Python, Rust, Kotlin and Swift SDKs wraps this end
 
 Skills are on-demand agent modules that extend what miners can compute. Builtin skills include `dai_identity`, `read_farcaster`, `read_zora`, `read_paragraph`, `code_audit`, and `web_search`.
 
-**Economics:** deploy a public skill for **1 DAI** (escrowed for network `code_audit`); the community stakes toward a **10 DAI** graduation threshold before the skill goes live on all nodes.
+**Economics:** publishing a public skill costs **1 DAI**. A skill with code still runs `code_audit` before it is gossiped. A knowledge-only skill publishes immediately. There is no graduation stake. Every node stores a synced skill. This node runs it only when the enable switch is on. Builtin skills that ship with the node stay sandboxed JavaScript.
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/skills` | List available skills with context summaries and `economics` (`proposeFeeDai`, `graduationThresholdDai`) |
-| `GET /api/skills/prefs` | Skill staking preferences for an address |
-| `POST /api/skills/propose` | Propose a new skill `{manifest, code, private}` — **1 DAI** for public proposals |
-| `POST /api/skills/:id/stake` | Stake DAI toward graduation (**10 DAI** total activates the skill) |
+| `GET /api/skills` | Skills stored on this node. Each row has `enabled`. `economics.proposeFeeDai` is 1. |
+| `GET /api/skills/prefs` | The enable set for this node |
+| `POST /api/skills/propose` | Propose a skill `{manifest, code, private}` — **1 DAI** for a public proposal |
+| `POST /api/skills/:id/enable` and `/disable` | The run gate on this node |
+| `POST /api/skills/:id/stake` and `/unstake` | Removed. Both return **410**. |
+
+### Allowances
+
+A privileged run (stdio MCP, exec, browser, dataset subject, program) needs a hybrid-signed allowance: Ed25519 and ML-DSA-65 over the canonical grant JSON. `maxDai` is in DAI. `autoSign` is a local flag and is not inside the signed bytes. `GET` and `POST /api/allowances`, revoke, and `POST /api/wallet/sign-allowance` are local. Sign does not store the grant. A missing grant fails closed. Knowledge skills and the JS fetch builtins do not need an allowance beyond the enable switch.
+
+### Exec
+
+`exec.lang` is `node`, `python`, `csharp`, `c`, `cpp`, `rust`, `go`, or `wasm`. The container image is pinned by digest (`dai-exec@sha256:…`). A tag is refused. A missing runtime returns the receipt line `runtime unavailable` and does not run on the host. `c`, `cpp`, `rust`, `go`, and `csharp` need a channel. A one-shot wall clock is 30 seconds. Wasm runs on the host with fuel. A net grant is not a per-host firewall.
+
+### File datasets
+
+`POST /api/datasets` is local. The body is `{ path, title, description, sensitivity, id?, columns?, infohash? }`. `path` is an existing file on this node. The original bytes are copied beside a sidecar. Sensitivity is `local` (this machine only), `leased` (query only; the file URL is 404), or `public`. Email columns are omitted unless `columns` lists them. The enable switch is the serve gate. Query does not require an allowance. This is separate from `GET /api/hf-dataset`.
+
+### browser-use
+
+The builtin MCP tool is `browser-use` / `browse`. The allowance subject is `browser` (or `mcp` / `browser-use`) and names the image digest and the allowed origins. The window is headless unless the caller is on this machine and sets `headed`. The container does not receive an outside model key and does not mount the operator's Chrome profile. A session writes one receipt line per action, up to 8. browser-use is not deterministic.
+
+### Programs
+
+A program record (`programs/<id>/program.json`) is separate from `artifact.bin`. `GET /api/programs` lists records. `POST /api/programs/publish` is local and requires `confirmed: true`. `POST /api/programs/:id/launch` is local. Opening a record does not need a channel. Playing, or launching Unreal, needs an allowance of kind `program` for that id and a session channel. A missing Unreal binary returns `{ need: "unreal", version: "5.4" }` and does not start a process. Chess moves are checked before they enter the room log. A document patch whose parent hash is stale is rejected. A follower that sees a bad `prevHash` stops and reports `desync`. A program may set `deterministic: true` only with a named profile. Pixels and frames are not in blocks.
+
+A job field `programId` is kept on the job. Before routing, the node appends that id to the prompt when the text does not already name it. If this node has stored the program, the first cascade step is `program-launch`.
 
 ### Chat & Skill Routing
 
@@ -516,7 +561,7 @@ The `.deb` needs no inference engine — QVAC runs in-process and the model down
 ```
 src/
   core/           block.js, scanRequest.js, transaction.js
-  chain/          chain-job-index.js (join job-submitted + scanResults for wallet/explorer)
+  chain/          chain-job-index.js (join job-submitted + jobResults for wallet/explorer)
   search/         meilisearch-server.js (auto-start), chat-history-search.js
   consensus/      pow.js, chain-selection.js
   network/        p2p-gossip.js
@@ -526,13 +571,13 @@ src/
   storage/        chain-store.js, balance-journal.js, ipfs-store.js,
                   ipfs-sync.js, dataset-sync.js
   wallet/         wallet.js (ed25519 keys, nonces, balances)
-  rewards/        reward.js (1 DAI/block, 60/40 split)
+  rewards/        reward.js (1 DAI when the block has AI work, 0.05 DAI when empty)
   jobs/           job-queue.js, geo.js, gas-estimator.js
   validation/     result-validator.js
   rpc/            resolver.js, networks.js
   p2p/            order-store.js, escrow.js  ← P2P exchange
   skills/
-    manager.js       skill lifecycle (install, stake, run)
+    manager.js       skill lifecycle (publish, enable, run)
     loader.js        load builtin + user skills at startup
     sandbox/         skill-runner.js (sandboxed execution)
     builtin/         dai_identity.md, read_farcaster.md, read_zora.md,

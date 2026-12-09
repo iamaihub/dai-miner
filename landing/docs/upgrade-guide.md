@@ -97,7 +97,7 @@ These landed **after** the security release. You still **do not** need to wipe y
 - **Private vs Public are different modes now:**
   - **Private** — synchronous chat on this device; context stays in local session memory.
   - **Public** — paid jobs are **queued asynchronously**; a queue pill appears in Chat while work is pending.
-- **On-chain job history (Public):** Submissions are recorded as `job-submitted` state transitions (`promptPreview`, model, dataset). Completed verdict work appears in `scanResults`. Public follow-ups (e.g. "give me the link") can use chain-stored outputs via `GET /api/wallet/jobs?address=...`.
+- **On-chain job history (Public):** Submissions are recorded as `job-submitted` state transitions (`promptPreview`, model, dataset). Completed work appears in `jobResults`. Public follow-ups (e.g. "give me the link") can use chain-stored outputs via `GET /api/wallet/jobs?address=...`. Private chat writes nothing to the chain.
 - **Signed payments required** for `skill` and `compute` jobs — no unverified fee fallback. API/SDK callers must sign `paymentTx` bound to `jobId + miner wallet + maxBudget + nonce`. Register your signing key first: `POST /api/wallet/register-key`.
 - **Hugging Face datasets:** Install datasets under **Settings → Datasets**; compute jobs can reference them by id. Chat can suggest installs when a dataset is missing.
 
@@ -140,7 +140,7 @@ Default `~/.dai-miner/config.json` (auto-merged on upgrade):
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /api/explorer/blocks` | Paginated block list (`jobCount` when block has mined results) |
-| `GET /api/explorer/block/:height` | Full block (`scanResults`, `stateTransitions`, `transactions`) |
+| `GET /api/explorer/block/:height` | Full block (`jobResults`, `stateTransitions`, `transactions`) |
 | `GET /api/explorer/search?q=` | Address, tx hash, or block height lookup |
 | `GET /api/wallet/jobs?address=` | Wallet job history + `latestSkillMemory` + `chatTurns` |
 | `GET /api/search/suggest?q=&wallet=` | Chat autocomplete from indexed job history |
@@ -362,7 +362,7 @@ A: Use the `mcpServers` object in **Settings → MCP Servers** (paste full JSON)
 A: No. Only one miner per data directory is allowed by design. Quit the running instance or use a separate `DAI_CONFIG` / data folder if you truly need two nodes.
 
 **Q: Where do I see jobs I paid for on-chain?**  
-A: **Explorer** → search your DAI address, or `GET /api/wallet/jobs?address=<addr>`. Block detail shows `scanResults` (completed verdict work) and `job-submitted` transitions in that block.
+A: **Explorer** → search your DAI address, or `GET /api/wallet/jobs?address=<addr>`. Block detail shows `jobResults` (completed work) and `job-submitted` transitions in that block.
 
 **Q: Chat suggestions never appear — why?**  
 A: You need indexed history first (public/paid jobs with `promptPreview` on chain, or local completed jobs). Type at least 2 characters. Check `GET /api/search/suggest?q=test&wallet=<your-address>`. Meilisearch is optional; local index works without Docker.

@@ -168,6 +168,12 @@
         <a href="#search" data-i18n="doc.toc.search">History Search</a>
         <a href="#explorer" data-i18n="doc.toc.explorer">Explorer</a>
         <a href="#skills" data-i18n="doc.toc.skills">Skills</a>
+        <a href="#allowances" data-i18n="doc.toc.allow">Allowances</a>
+        <a href="#channel" data-i18n="doc.toc.channel">Session channel</a>
+        <a href="#exec" data-i18n="doc.toc.exec">Exec</a>
+        <a href="#local-datasets" data-i18n="doc.toc.files">File datasets</a>
+        <a href="#browser" data-i18n="doc.toc.browser">browser-use</a>
+        <a href="#programs" data-i18n="doc.toc.program">Programs</a>
         <a href="#hf-datasets" data-i18n="doc.toc.hf">HF Datasets</a>
         <a href="#llm-brain" data-i18n-html="doc.toc.llm">LLM &amp; Brain</a>
         <a href="#p2p" data-i18n="doc.toc.p2p">P2P Exchange</a>
@@ -443,7 +449,8 @@ run();</div>
 
           <div class="endpoint-card">
             <div class="mb-2"><span class="method method-get">GET</span> <code class="text-[#171717]">/api/wallet/jobs?address=&lt;addr&gt;&amp;limit=20</code></div>
-            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.chain.jobs">Public job history — joins <code>job-submitted</code> transitions with mined <code>scanResults</code>. Returns <code>{ jobs, latestSkillMemory, chatTurns }</code>.</p>
+            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.chain.jobs">Public job history — joins <code>job-submitted</code> transitions with mined <code>jobResults</code>. Returns <code>{ jobs, latestSkillMemory, chatTurns }</code>.</p>
+            <p class="text-[#525252] text-[18px] mt-3" data-i18n-html="doc.reputation.note">Reputation is an integer in hundredths. 100 means 1.00. It starts at 100 and does not go below 5. After a penalty it recovers by 1 every 120 blocks. <code>quality.json</code> is a cache, not an input to the score.</p>
           </div>
 
           <div class="endpoint-card">
@@ -488,15 +495,14 @@ run();</div>
         <section id="jobs" class="mb-16">
           <h2 class="text-[32px] mb-6 neon" data-i18n="doc.jobs.title">Jobs</h2>
           <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.jobs.intro">
-            Submit compute work to the network. Types: <code>verdict</code> (identity scan, free), <code>skill</code>, <code>compute</code>.
-            <code>skill</code> and <code>compute</code> jobs require a signed payment proof (<code>maxBudget</code> in μDAI).
+            Submit paid compute. An identity scan is paid compute with skill id <code>dai_identity</code>, not a free scan. Private chat (<code>POST /chat/ask</code> with <code>private: true</code> on this machine) calls the local model and writes nothing to the chain. A job may set <code>maxOutputTokens</code> and <code>contextTokens</code>.
           </p>
 
           <div class="glass rounded-[4px] p-5 mb-6 text-[17px] text-[#525252]">
             <div class="neon mb-2 text-[20px]" data-i18n="doc.jobs.pricing.title">Pricing &amp; fees</div>
             <p class="mb-2" data-i18n-html="doc.jobs.pricing.p1">Paid jobs are metered per AI compute token at <strong>1&nbsp;μDAI&nbsp;per&nbsp;token</strong> (the default <code>gasPrice</code>; μDAI is the smallest unit, so this is the floor). Since <strong>1&nbsp;DAI&nbsp;=&nbsp;1&nbsp;000&nbsp;000&nbsp;000&nbsp;μDAI</strong>, one DAI buys up to <strong>1&nbsp;billion&nbsp;tokens</strong>.</p>
             <p class="mb-2" data-i18n-html="doc.jobs.pricing.p2">The fee is <code>tokensUsed × gasPrice</code> and is <strong>never less than the tokens actually used</strong> (1&nbsp;000 tokens ⇒ ≥ 1&nbsp;000&nbsp;μDAI). Unused budget is refunded. A <code>maxBudget</code> too small to cover the job's token cost is rejected with <code>402 FEE_TOO_LOW</code>.</p>
-            <p class="mb-2" data-i18n-html="doc.jobs.pricing.p3"><strong>Block reward.</strong> On top of the fee, each block's ~1&nbsp;DAI subsidy is <strong>split among the workers who completed jobs, weighted by delivered compute</strong> (a deterministic token estimate — splitting into many nodes earns nothing extra), minus a small (~10%) proposer cut. Blocks with no real work mint only a small keepalive, so emission tracks demand.</p>
+            <p class="mb-2" data-i18n-html="doc.jobs.pricing.p3"><strong>Block reward.</strong> A block with AI work mints <strong>1 DAI</strong>. The proposer keeps 10% and the rest is split among the workers who completed jobs, weighted by delivered compute. An empty block mints <strong>0.05 DAI</strong>. At one block per 5 seconds that is 17,280 blocks a day: 17,280 DAI/day if every block has AI work, and 864 DAI/day if every block is empty.</p>
             <p class="mb-2" data-i18n-html="doc.jobs.pricing.p4">DAI has no fixed price — the market defines it via the best open P2P order (see <code>GET /api/p2p/price</code>).</p>
             <p data-i18n-html="doc.jobs.pricing.currency">Job fees can be paid in DAI or any stablecoin: set <code>currency</code> on the job payload. The fee floor is priced per currency, and <strong>the miner receives exactly the currency paid</strong> — no conversion.</p>
           </div>
@@ -525,7 +531,7 @@ run();</div>
   "mcp": ["shop__search"],        // optional MCP tools
   "dataset": "some-org/some-dataset", // optional, must be installed
   "currency": "DAI",              // or a stablecoin — quoted off the live P2P book
-  "maxOutputTokens": 512, "route": true
+  "maxOutputTokens": 512, "contextTokens": 2048, "route": true
 }</div>
             <div class="code-block mt-3">{
   "route":  { "mode": "routed-skill", "predicted": true, "skillId": "web_search" },
@@ -538,6 +544,7 @@ run();</div>
   "warnings": ["routing is predicted from the deterministic planner"]
 }</div>
             <p class="text-[#525252] text-[16px] mt-3" data-i18n-html="doc.jobs.estimate.basis">Each contributor is tagged <code>measured</code> (counted exactly — prompt, attachment text, dataset rows), <code>bounded</code> (what a skill fetched or an MCP tool returned is capped by the executing code, so it is a <code>{min,max}</code> range) or <code>assumed</code>. <code>fees.minimum</code> is what the node rejects below; <code>fees.recommended</code> covers the worst case. A currency nobody quotes on the P2P book is reported <code>unavailable</code> rather than priced. Errors: <code>422 dataset_not_installed</code>, <code>404 skill_not_found</code>, <code>400</code> for bad input. Available on nodes newer than 0.4.36.</p>
+            <p class="text-[#525252] text-[16px] mt-3" data-i18n-html="doc.jobs.caps">The hardware row sets the context window and how many jobs run at once (<code>parallel</code>). Each slot may use <code>ctx_size / parallel</code> tokens. <code>contextTokens</code> above that slot is rejected. <code>maxOutputTokens</code> is a positive integer up to 4,096. If it is omitted, generation stops at 512. A block holds at most 4,096 transfers, 1,000,000,000 AI tokens, and 1 DAI of settled fees.</p>
           </div>
 
           <div class="glass rounded-[4px] p-5 mb-6 text-[17px] text-[#525252]">
@@ -558,6 +565,12 @@ run();</div>
           <div class="endpoint-card">
             <div class="mb-2"><span class="method method-get">GET</span> <code class="text-[#171717]">/job/:id/result</code></div>
             <p class="text-[#525252] text-[18px]" data-i18n-html="doc.jobs.result">Full result when the job is done. Cleartext replies are in <code>profile.computeOutput</code>. Sealed replies are in <code>profile.replyCipher</code> (<code>computeOutput</code> is null) — open that envelope with the requester's X25519 key.</p>
+            <p class="text-[#525252] text-[18px] mt-3" data-i18n-html="doc.jobs.receipt">The receipt sits beside the profile. It is not part of the block hash. The chain stores a receipt hash for a session, not the lines.</p>
+          </div>
+
+          <div class="endpoint-card">
+            <div class="mb-2"><span class="method method-post">POST</span> <code class="text-[#171717]">/api/jobs/:id/feedback</code></div>
+            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.jobs.feedback">Stars from 1 to 5, and an optional <code>stepId</code>. Stars 1 or 2 set a penalty of 5. Stars 3 set a penalty of 0. <code>stepId</code> must name a line on the receipt or the node returns 400. The id is stored on the transition and is not inside the signature.</p>
           </div>
 
           <div class="endpoint-card">
@@ -583,7 +596,8 @@ run();</div>
 
           <div class="endpoint-card">
             <div class="mb-2"><span class="method method-post">POST</span> <code class="text-[#171717]">/chat/ask</code></div>
-            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.chat.ask">Full AI reply — routes to a skill or free chat. Accepts optional <code>attachments</code> (text files or images, ≤1&nbsp;MB total). Images force a vision-capable model. May return <code>{ fromChainHistory: true }</code> for cached on-chain replies.</p>
+            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.chat.ask">Local or routed reply. Accepts optional <code>attachments</code> (text files or images, ≤1&nbsp;MB total). Images force a vision-capable model. May return <code>{ fromChainHistory: true }</code> for a cached on-chain reply.</p>
+            <p class="text-[#525252] text-[18px] mt-3" data-i18n-html="doc.chat.private">Private mode is <code>POST /chat/ask</code> with <code>private: true</code> from this machine. It calls the local model, does not relay, and writes nothing to the chain. Any other caller gets 402 before the model runs.</p>
             <div class="code-block mt-3">{
   "message": "What is my on-chain reputation?",
   "wallet": "dai...",
@@ -686,7 +700,7 @@ run();</div>
 
           <div class="endpoint-card">
             <div class="mb-2"><span class="method method-get">GET</span> <code class="text-[#171717]">/api/explorer/block/:height</code></div>
-            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.explorer.block">Full block JSON — <code>scanResults</code>, <code>stateTransitions</code>, hash, miner, reward.</p>
+            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.explorer.block">Full block JSON — <code>jobResults</code>, <code>stateTransitions</code>, <code>transactions</code>, hash, miner, reward. The block has no <code>scanResults</code> field.</p>
           </div>
 
           <div class="endpoint-card">
@@ -699,18 +713,18 @@ run();</div>
         <section id="skills" class="mb-16">
           <h2 class="text-[32px] mb-6 neon" data-i18n="doc.skills.title">Skills</h2>
           <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.skills.intro">
-            On-demand agent modules. Deploy a public skill for <strong>1 DAI</strong>; community staking reaches <strong>10 DAI</strong> to graduate a skill network-wide.
+            On-demand agent modules. Publishing a public skill costs <strong>1 DAI</strong>. A skill with code still runs <code>code_audit</code> before it is gossiped. There is no graduation stake. Every node stores a synced skill. This node runs it only when its enable switch is on.
           </p>
 
           <div class="endpoint-card">
             <div class="mb-2"><span class="method method-get">GET</span> <code class="text-[#171717]">/api/skills</code></div>
-            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.skills.list">List skills with staking totals and <code>economics: { proposeFeeDai, graduationThresholdDai }</code>.</p>
+            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.skills.list">List skills stored on this node. Each row has <code>enabled</code>. <code>economics.proposeFeeDai</code> is 1. There is no <code>graduationThresholdDai</code>.</p>
             <div class="code-block mt-3">curl https://miner.iamai.kg/api/skills</div>
           </div>
 
           <div class="endpoint-card">
             <div class="mb-2"><span class="method method-get">GET</span> <code class="text-[#171717]">/api/skills/prefs?address=&lt;addr&gt;</code></div>
-            <p class="text-[#525252] text-[18px]" data-i18n="doc.skills.prefs">Skill enable/disable and staking preferences for a wallet.</p>
+            <p class="text-[#525252] text-[18px]" data-i18n="doc.skills.prefs">Enable or disable skills on this node. The switch is the only run gate.</p>
           </div>
 
           <div class="endpoint-card">
@@ -721,19 +735,48 @@ run();</div>
 
           <div class="endpoint-card">
             <div class="mb-2"><span class="method method-post">POST</span> <code class="text-[#171717]">/api/skills/:id/stake</code></div>
-            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.skills.stake">Stake DAI toward skill graduation. Amount is in <strong>DAI</strong> (not μDAI). Uses the node's own wallet.</p>
-            <div class="code-block mt-3">{ "amount": 1000 }</div>
+            <p class="text-[#525252] text-[18px]" data-i18n="doc.skills.stake">Removed. POST /api/skills/:id/stake returns 410. Graduation is gone. The enable switch is the run gate.</p>
           </div>
 
           <div class="endpoint-card">
             <div class="mb-2"><span class="method method-post">POST</span> <code class="text-[#171717]">/api/skills/:id/unstake</code></div>
-            <p class="text-[#525252] text-[18px]" data-i18n="doc.skills.unstake">Withdraw staked DAI from a proposed skill.</p>
+            <p class="text-[#525252] text-[18px]" data-i18n="doc.skills.unstake">Removed. POST /api/skills/:id/unstake returns 410.</p>
           </div>
 
           <div class="endpoint-card">
             <div class="mb-2"><span class="method method-post">POST</span> <code class="text-[#171717]">/api/skills/:id/enable</code> &nbsp;|&nbsp; <code class="text-[#171717]">/disable</code></div>
-            <p class="text-[#525252] text-[18px]" data-i18n="doc.skills.toggle">Toggle whether this node runs a skill.</p>
+            <p class="text-[#525252] text-[18px]" data-i18n="doc.skills.toggle">Toggle whether this node runs a skill. Builtin skills that ship with the node stay sandboxed JavaScript.</p>
           </div>
+        </section>
+
+        <section id="allowances" class="mb-16">
+          <h2 class="text-[32px] mb-6 neon" data-i18n="doc.allow.title">Allowances</h2>
+          <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.allow.intro">A privileged run needs a hybrid signature (Ed25519 and ML-DSA-65) over the canonical grant JSON. The grant names a subject, a resource digest, a mode, and limits. <code>maxDai</code> is in DAI. <code>autoSign</code> is a local flag and is not inside the signed bytes. <code>GET</code> and <code>POST /api/allowances</code> and <code>POST /api/wallet/sign-allowance</code> are local. Sign does not store the grant. A missing grant fails closed. Knowledge skills and the JS fetch builtins do not need an allowance beyond the enable switch.</p>
+        </section>
+
+        <section id="channel" class="mb-16">
+          <h2 class="text-[32px] mb-6 neon" data-i18n="doc.channel.title">Session channel</h2>
+          <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.channel.intro">A long job locks a cap in μDAI with a <code>channel-open</code> ledger transition. There is no HTTP open route. The requester signs the SHA-256 hex of the canonical state JSON (key order <code>v</code>, <code>channelId</code>, <code>seq</code>, <code>cap</code>, <code>spent</code>, <code>receiptHash</code>, <code>provider</code>, <code>requester</code>, <code>subject</code>, <code>expires</code>), not the JSON itself. Open requires seq 0, spent 0, and the empty receipt hash. A tick is <code>channel-state</code>. A top-up raises the cap. Close starts a challenge of 120 blocks. Settle pays the provider the amount spent and refunds the rest. The chain stores the receipt hash, not the receipt lines.</p>
+        </section>
+
+        <section id="exec" class="mb-16">
+          <h2 class="text-[32px] mb-6 neon" data-i18n="doc.exec.title">Exec</h2>
+          <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.exec.intro">A compute job may set <code>exec.lang</code> to <code>node</code>, <code>python</code>, <code>csharp</code>, <code>c</code>, <code>cpp</code>, <code>rust</code>, <code>go</code>, or <code>wasm</code>. The container image is digest-pinned. A tag is refused. A missing runtime returns the receipt line <code>runtime unavailable</code>. Compile languages need a channel. A one-shot wall clock is 30 seconds. Wasm runs on the host with fuel. Builtin skills stay sandboxed JavaScript.</p>
+        </section>
+
+        <section id="local-datasets" class="mb-16">
+          <h2 class="text-[32px] mb-6 neon" data-i18n="doc.files.title">File datasets</h2>
+          <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.files.intro"><code>POST /api/datasets</code> is local. The body names a file path on this node, plus title, description, and sensitivity <code>local</code>, <code>leased</code>, or <code>public</code>. The original bytes stay beside the sidecar. A query returns only the allowed columns. A leased file URL is 404. Email columns are omitted unless the sidecar lists them. The enable switch is the serve gate. This is separate from Hugging Face dataset installs.</p>
+        </section>
+
+        <section id="browser" class="mb-16">
+          <h2 class="text-[32px] mb-6 neon" data-i18n="doc.browser.title">browser-use</h2>
+          <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.browser.intro">A browser allowance names the origins and the image digest. The builtin tool is <code>browser-use</code> / <code>browse</code>. The run is headless unless the caller is on this machine and asks for a headed window. The container does not receive an outside model key and does not mount the operator's Chrome profile. A session writes one receipt line per action, up to 8. browser-use is not deterministic.</p>
+        </section>
+
+        <section id="programs" class="mb-16">
+          <h2 class="text-[32px] mb-6 neon" data-i18n="doc.program.title">Programs</h2>
+          <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.program.intro">A program record is separate from its artifact bytes. <code>GET /api/programs</code> lists records. <code>POST /api/programs/publish</code> is local and requires <code>confirmed: true</code>. A job field <code>programId</code> is kept on the job. If this node has stored that id, routing names it so the first cascade step is program-launch. Opening the record does not need a channel. Playing, or launching Unreal, needs a program allowance and a channel. A missing Unreal binary returns <code>{ need: "unreal", version }</code> and does not start a container. Chess moves are checked before they enter the log. A stale document parent is rejected. A program may set deterministic only with a named profile. Pixels and frames are not in blocks.</p>
         </section>
 
         <!-- HF Datasets -->

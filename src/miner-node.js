@@ -31,7 +31,7 @@ import {
   REPUTATION_FLOOR,
 } from './consensus/reputation.js';
 import { selectHardwareRow, readHardwareReport } from './compute/hardware-row.js';
-import { prepareJob, isIdentitySkill, isIdentityScanJob, BadIdentityJob } from './jobs/job-kind.js';
+import { prepareJob, isIdentitySkill, isIdentityScanJob, BadIdentityJob, withProgramId } from './jobs/job-kind.js';
 import { unpaidModelCallRefusal } from './jobs/model-call-gate.js';
 import { P2PGossip } from './network/p2p-gossip.js';
 import { DAISwarm } from './network/swarm.js';
@@ -9580,7 +9580,7 @@ export class DAIMinerNode {
 
         // Auto-route through task cascade / skills (unless dataset pinned, route:false, or image-only).
         if (!dataset && job.route !== false && job.payload?.route !== false && !hasImages) {
-          const routed = await this._routeComputePrompt(prompt, model, { maxBudget: job.maxBudget, gasPrice });
+          const routed = await this._routeComputePrompt(withProgramId(prompt, job.programId || job.payload?.programId), model, { maxBudget: job.maxBudget, gasPrice });
           if (routed) {
             const receipt = this._attachRoutedReceipt(job, routed, 0);
             const { encrypt: encR, encPub: encPubR, mlkemPub: mlkemR } = this._chatVisibility(job);
@@ -10049,7 +10049,7 @@ export class DAIMinerNode {
         // so "search the web: …" and multi-step cascades work via the jobs API too.
         // A QVAC task reply is already the answer — do not send /image through skills.
         if (reply == null && !dataset && job.route !== false && job.payload?.route !== false && !hasImages) {
-          routed = await this._routeComputePrompt(prompt, model, { maxBudget: job.maxBudget, gasPrice });
+          routed = await this._routeComputePrompt(withProgramId(prompt, job.programId || job.payload?.programId), model, { maxBudget: job.maxBudget, gasPrice });
           if (routed) {
             reply = routed.reply; tokensUsed = routed.tokensUsed; routedSkillId = routed.skillId;
             if (routed.contributions?.length) routedContributions = routed.contributions;

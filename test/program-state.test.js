@@ -13,6 +13,7 @@ import {
 } from '../src/programs/program-store.js';
 import { handleProgramHttp } from '../src/programs/program-http.js';
 import { planTaskCascade } from '../src/ai/task-cascade.js';
+import { withProgramId } from '../src/jobs/job-kind.js';
 
 const nodeRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const AFTER_E2E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1';
@@ -307,10 +308,20 @@ describe('program record', () => {
     const plan = planTaskCascade('open chess-1', { programIds: ['chess-1'], skills: [], mcpTools: [] });
     expect(plan.stages[0][0]).toMatchObject({ kind: 'program-launch', programId: 'chess-1' });
 
+    expect(withProgramId('open the record', 'chess-1')).toBe('open the record\nchess-1');
+    expect(withProgramId('open chess-1', 'chess-1')).toBe('open chess-1');
+    expect(withProgramId('my-chess-1-backup', 'chess-1')).toBe('my-chess-1-backup\nchess-1');
+    expect(withProgramId('hello', 'Chess-1')).toBe('hello');
+    expect(withProgramId('hello', '../etc')).toBe('hello');
+    const named = planTaskCascade(withProgramId('hello', 'chess-1'), { programIds: ['chess-1'], skills: [], mcpTools: [] });
+    expect(named.stages[0][0]).toMatchObject({ kind: 'program-launch', programId: 'chess-1' });
+
     const security = fs.readFileSync(path.join(nodeRoot, 'src/security/api-security.js'), 'utf8');
     expect(security.includes('/state/')).toBe(false);
 
     const miner = fs.readFileSync(path.join(nodeRoot, 'src/miner-node.js'), 'utf8');
+    const programRoutes = miner.split('withProgramId(prompt, job.programId || job.payload?.programId)').length - 1;
+    expect(programRoutes).toBe(2);
     expect(miner).toContain("subscribe('program-published'");
     expect(miner).toContain('ingestProgram');
     expect(miner).toContain("subscribe('program-op'");

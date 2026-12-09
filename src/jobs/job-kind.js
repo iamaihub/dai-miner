@@ -105,3 +105,20 @@ export function prepareJob(job) {
   if (next.type !== 'compute') next.type = 'compute';
   return next;
 }
+
+const PROGRAM_ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+/**
+ * Name a stored program on the prompt the cascade already matches.
+ * An id that is not the program-id shape is ignored.
+ * An id already present on a token boundary is left as the caller wrote it.
+ */
+export function withProgramId(prompt, programId) {
+  const id = typeof programId === 'string' ? programId : '';
+  if (!PROGRAM_ID_RE.test(id)) return prompt;
+  const text = prompt == null ? '' : String(prompt);
+  const boundary = new RegExp(`(?:^|[^a-z0-9-])${id}(?:[^a-z0-9-]|$)`);
+  if (boundary.test(text.toLowerCase())) return prompt == null ? '' : prompt;
+  if (!text) return id;
+  return `${text}\n${id}`;
+}
