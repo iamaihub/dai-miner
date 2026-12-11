@@ -137,7 +137,9 @@ async function main() {
   }
   const escrowDaiAfter = ledger.balances.get(ESCROW_ADDRESS) || 0;
 
-  if ((escrowDaiAfter > 0 || escrowAssetTotal > 0) && !argv.includes('--force-abandon-escrow')) {
+  // --include-system keeps the escrow address itself, so the balance carries
+  // instead of being dropped or assigned to someone else.
+  if ((escrowDaiAfter > 0 || escrowAssetTotal > 0) && !argv.includes('--force-abandon-escrow') && !includeSystem) {
     console.error(`[snapshot] REFUSING: P2P escrow (${ESCROW_ADDRESS}) still holds funds.`);
     console.error(`[snapshot]   DAI: ${escrowDaiAfter}${escrowAssetTotal ? `  assets: ${JSON.stringify(escrowAssets)}` : ''}`);
     console.error('[snapshot]   reset-node.sh wipes p2p/orders.json + trades.json with the chain, so');

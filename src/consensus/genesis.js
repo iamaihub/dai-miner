@@ -23,8 +23,10 @@ const BUNDLED_SNAPSHOT = fileURLToPath(new URL('./genesis-snapshot.json', import
 // on-disk genesis differs from this hash wipes chain state and rebuilds.
 // Wallets and keys are kept. Set to null to disable the pin.
 // Hash of the bundled snapshot at the legacy timestamp. Difficulty is not in
-// the hash. Allocations and the timestamp are the identity.
-export const EXPECTED_GENESIS_HASH = '4d027ade0ed9f50cf9bacb7e09c9e26796d008209962598b9ee8180ae096d9a6';
+// the hash. Allocations and the timestamp are the identity. The snapshot is
+// the canonical hk miner chain at height 58387 (2026-12-11): every non-zero
+// balance, nonce, and stable, including the escrow pool.
+export const EXPECTED_GENESIS_HASH = '6976a1e1f21b70e4c3706a64ef605549db603022e7798565d0596ba9beefe279';
 
 /** Bundled balance, nonce, and stablecoin snapshot. Same bytes on every node. */
 export function defaultMigrationSnapshot() {
