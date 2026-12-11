@@ -17,16 +17,12 @@ import { computeChainWork } from './chain-selection.js';
 const BUNDLED_SNAPSHOT = fileURLToPath(new URL('./genesis-snapshot.json', import.meta.url));
 
 // ── Active network genesis ───────────────────────────────────────────────────
-// This release starts a new genesis. The block field is jobResults. Pre-fork
-// blocks are not replayed. The bundled snapshot is minted once, as
-// genesisAllocations, so balances, nonces, and stablecoins carry. A node whose
-// on-disk genesis differs from this hash wipes chain state and rebuilds.
-// Wallets and keys are kept. Set to null to disable the pin.
-// Hash of the bundled snapshot at the legacy timestamp. Difficulty is not in
-// the hash. Allocations and the timestamp are the identity. The snapshot is
-// the canonical hk miner chain at height 58387 (2026-12-11): every non-zero
-// balance, nonce, and stable, including the escrow pool.
-export const EXPECTED_GENESIS_HASH = '6976a1e1f21b70e4c3706a64ef605549db603022e7798565d0596ba9beefe279';
+// Spends and blocks require a hybrid signature. The new chain mints a balance
+// snapshot exported from the live miner at deploy time. The pin stays null
+// until that export is hashed and set here, so this build does not wipe a
+// chain and does not mint the bundled file. Wallets and keys are kept.
+// Difficulty is not in the hash. Allocations and the timestamp are the identity.
+export const EXPECTED_GENESIS_HASH = null;
 
 /** Bundled balance, nonce, and stablecoin snapshot. Same bytes on every node. */
 export function defaultMigrationSnapshot() {
@@ -34,11 +30,11 @@ export function defaultMigrationSnapshot() {
 }
 
 /**
- * The snapshot a node will actually mint. An operator path is used only when
- * it builds this exact genesis. Anything else is ignored so a stray file
- * cannot fork the node off the network.
+ * The snapshot a node mints once a pin is set. While the pin is null, a new
+ * chain starts empty. An operator file is used only when it builds that pin.
  */
 export function networkGenesisSnapshot(override = null) {
+  if (!EXPECTED_GENESIS_HASH) return null;
   const bundled = defaultMigrationSnapshot();
   if (!override) return bundled;
   try {

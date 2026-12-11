@@ -263,14 +263,15 @@ describe('proposer packing', () => {
 });
 
 describe('new genesis', () => {
-  it('mints the bundled snapshot and is the pinned hash', () => {
+  it('mints the bundled snapshot and does not pin a fork', () => {
     const { genesis, migration } = createGenesisBlock({
       snapshot: defaultMigrationSnapshot(),
       difficulty: 3,
     });
+    expect(EXPECTED_GENESIS_HASH).toBeNull();
     expect(migration).toBe(true);
     expect(genesis.jobResults).toEqual([]);
     expect(genesis.scanResults).toBeUndefined();
-    expect(genesis.getHashSync()).toBe(EXPECTED_GENESIS_HASH);
+    expect(genesis.genesisAllocations.length).toBeGreaterThan(0);
   });
 });
