@@ -125,7 +125,11 @@ describe('paid jobs', () => {
       amount,
       nonce: miner.walletManager.getNonce(requester.address),
     });
-    return { txHash, signature: requester.sign(txHash) };
+    const signed = requester.signHybrid(txHash);
+    return {
+      txHash, signature: signed.signature,
+      mldsaPublicKey: signed.mldsaPublicKey, mldsaSignature: signed.mldsaSignature,
+    };
   }
 
   it('refuses an identity scan with no payment and does not enqueue it', async () => {

@@ -10,20 +10,41 @@
  */
 
 import fs from 'fs';
+import { fileURLToPath } from 'url';
 import { DAIBlock } from '../core/block.js';
 import { computeChainWork } from './chain-selection.js';
 
+const BUNDLED_SNAPSHOT = fileURLToPath(new URL('./genesis-snapshot.json', import.meta.url));
+
 // ── Active network genesis ───────────────────────────────────────────────────
-// This release starts a new genesis. The block field is jobResults. A pre-fork
-// chain (scanResults, the bundled balance snapshot) is not loaded. A node whose
+// This release starts a new genesis. The block field is jobResults. Pre-fork
+// blocks are not replayed. The bundled snapshot is minted once, as
+// genesisAllocations, so balances, nonces, and stablecoins carry. A node whose
 // on-disk genesis differs from this hash wipes chain state and rebuilds.
 // Wallets and keys are kept. Set to null to disable the pin.
-// Hash of createGenesisBlock() with no snapshot (jobResults: [], legacy timestamp).
-export const EXPECTED_GENESIS_HASH = '837a4e50a910c41daf9b45fa67b072ba116fc3ddb7fe9f878a7996538637f478';
+// Hash of the bundled snapshot at the legacy timestamp. Difficulty is not in
+// the hash. Allocations and the timestamp are the identity.
+export const EXPECTED_GENESIS_HASH = '4d027ade0ed9f50cf9bacb7e09c9e26796d008209962598b9ee8180ae096d9a6';
 
-/** The bundled pre-fork snapshot is not the genesis of this chain. */
+/** Bundled balance, nonce, and stablecoin snapshot. Same bytes on every node. */
 export function defaultMigrationSnapshot() {
-  return null;
+  return JSON.parse(fs.readFileSync(BUNDLED_SNAPSHOT, 'utf8'));
+}
+
+/**
+ * The snapshot a node will actually mint. An operator path is used only when
+ * it builds this exact genesis. Anything else is ignored so a stray file
+ * cannot fork the node off the network.
+ */
+export function networkGenesisSnapshot(override = null) {
+  const bundled = defaultMigrationSnapshot();
+  if (!override) return bundled;
+  try {
+    const snap = loadSnapshot(override);
+    const hash = createGenesisBlock({ snapshot: snap, difficulty: 3 }).genesis.getHashSync();
+    if (hash === EXPECTED_GENESIS_HASH) return snap;
+  } catch { /* bundled */ }
+  return bundled;
 }
 
 // The original mainnet genesis parameters (kept so an un-migrated chain is
@@ -105,9 +126,10 @@ export function loadSnapshot(pathOrObj) {
 
 /**
  * Create the height-0 block. A snapshot mints allocations only when the caller
- * passes one. The default is an empty jobResults genesis.
- * Do not point this builder at a pre-fork chain/ directory or at
- * genesis-snapshot.json — that history is not loaded.
+ * passes one. The network passes networkGenesisSnapshot(). Calling this with
+ * no snapshot still builds the empty jobResults block, which is not the pin.
+ * Do not point this builder at a pre-fork chain/ directory. Block history is
+ * not loaded. Only the bundled balance snapshot is.
  */
 export function createGenesisBlock({ snapshot = null, timestamp, difficulty = 4 } = {}) {
   const snap = loadSnapshot(snapshot);

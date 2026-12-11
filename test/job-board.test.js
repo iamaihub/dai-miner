@@ -120,11 +120,14 @@ describe('JobBoard', () => {
     const nonce = 3;
     const maxBudget = 1000;
     const txHash = computeBoardJobPaymentHash({ jobId, requesterAddress: w.address, amount: maxBudget, nonce });
-    const signature = w.sign(txHash);
+    const signed = w.signHybrid(txHash);
     const r = board.submit({
       id: jobId, type: 'skill', skillId: 'x',
       requesterAddress: w.address, maxBudget, signingPublicKey: w.signingPublicKey,
-      paymentTx: { txHash, signature, nonce, signingPublicKey: w.signingPublicKey },
+      paymentTx: {
+        txHash, signature: signed.signature, nonce, signingPublicKey: w.signingPublicKey,
+        mldsaPublicKey: signed.mldsaPublicKey, mldsaSignature: signed.mldsaSignature,
+      },
     });
     expect(r.jobId).toBe(jobId);
     board.claim(jobId, 'wkr');

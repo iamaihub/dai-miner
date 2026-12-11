@@ -138,7 +138,11 @@ describe('_settleBoardFeeJob splits the fee across contributors (was paid in ful
 
   function signedPayment(jobId, maxBudget, nonce = 0) {
     const txHash = computeBoardJobPaymentHash({ jobId, requesterAddress: requester.address, amount: maxBudget, nonce });
-    return { txHash, signature: requester.sign(txHash), nonce };
+    const signed = requester.signHybrid(txHash);
+    return {
+      txHash, signature: signed.signature, nonce,
+      mldsaPublicKey: signed.mldsaPublicKey, mldsaSignature: signed.mldsaSignature,
+    };
   }
 
   it('pays the worker only its share, credits the sub-task peer the rest', async () => {

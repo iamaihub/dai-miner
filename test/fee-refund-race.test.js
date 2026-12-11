@@ -8,11 +8,14 @@ const paidJob = (id, maxBudget) => {
   const w = Wallet.generate();
   const nonce = 0;
   const txHash = computeBoardJobPaymentHash({ jobId: id, requesterAddress: w.address, amount: maxBudget, nonce });
-  const signature = w.sign(txHash);
+  const signed = w.signHybrid(txHash);
   return {
     id, type: 'compute', model: 'm',
     requesterAddress: w.address, maxBudget, signingPublicKey: w.signingPublicKey,
-    paymentTx: { txHash, signature, nonce, signingPublicKey: w.signingPublicKey },
+    paymentTx: {
+      txHash, signature: signed.signature, nonce, signingPublicKey: w.signingPublicKey,
+      mldsaPublicKey: signed.mldsaPublicKey, mldsaSignature: signed.mldsaSignature,
+    },
   };
 };
 

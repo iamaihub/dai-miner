@@ -175,6 +175,7 @@ describe('job-feedback score', () => {
         { nodeId: WORKER, requestId: 'job-1', proofHash: result('job-1', WORKER).getResultHash(), tokens: 1 },
       ], 1, []),
     });
+    block.minerWallet = miner.address;
     block.sign(miner);
     block.blockHash = block.getHashSync();
     expect(check(block, parent).valid).toBe(true);
@@ -188,6 +189,7 @@ describe('job-feedback score', () => {
       stateTransitions: [again],
       coinbaseReward: calculateBlockRewards([], 2, []),
     });
+    second.minerWallet = miner.address;
     second.sign(miner);
     const verdict = check(second, block, [parent, block]);
     expect(verdict.valid).toBe(false);

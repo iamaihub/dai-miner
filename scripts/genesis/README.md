@@ -26,7 +26,7 @@ balances from that replay). So:
 | `reset-node.sh` | Backs up + wipes ONE node's chain state (dry-run by default). Never touches keys. |
 | `src/consensus/genesis.js` | `createGenesisBlock({snapshot})` — builds the migration genesis. |
 
-The genesis source is config/arg-gated (absent → legacy empty genesis, unchanged):
+The genesis source is the bundled `src/consensus/genesis-snapshot.json`. An override is used only when it builds the pinned hash:
 - **bootnode:** `--genesis-snapshot=<path>` or `DAI_GENESIS_SNAPSHOT=<path>`
 - **miner:** `config.json` → `"genesisSnapshot": "<path>"`
 

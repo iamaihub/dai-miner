@@ -23,14 +23,19 @@ describe('p2pTransitionKey', () => {
 describe('verifyGossipedP2PTransition', () => {
   const wallet = Wallet.generate();
   const payload = { address: wallet.address, timestamp: Date.now(), action: 'release', tradeId: 't1' };
-  const signed = JSON.stringify({ ...payload, address: wallet.address });
-  const signature = wallet.sign(signed);
+  const message = JSON.stringify({ ...payload, address: wallet.address });
+  const signed = wallet.signHybrid(message);
   const transition = {
     type: 'p2p-trade-release',
     tradeId: 't1',
     recipient: 'dai' + 'b'.repeat(40),
     daiAmount: 100,
-    _auth: makeP2PAuth({ signingPublicKey: wallet.signingPublicKey, signature }, payload),
+    _auth: makeP2PAuth({
+      signingPublicKey: wallet.signingPublicKey,
+      signature: signed.signature,
+      mldsaPublicKey: signed.mldsaPublicKey,
+      mldsaSignature: signed.mldsaSignature,
+    }, payload),
   };
 
   it('accepts a transition signed the same way as the API', () => {

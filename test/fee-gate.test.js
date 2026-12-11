@@ -42,13 +42,17 @@ describe('fee gate — paid vs unpaid compute jobs', () => {
 
     // Client builds the exact proof the proposer will later verify + settle.
     const txHash = computeBoardJobPaymentHash({ jobId, requesterAddress: requester.address, amount, nonce });
-    const signature = requester.sign(txHash);
+    const signed = requester.signHybrid(txHash);
+    const signature = signed.signature;
 
     const r = board.submit({
       id: jobId, type: 'skill', skillId: 'web_search', payload: { query: 'x' },
       requesterAddress: requester.address, maxBudget: amount,
       signingPublicKey: requester.signingPublicKey,
-      paymentTx: { txHash, signature, nonce, signingPublicKey: requester.signingPublicKey },
+      paymentTx: {
+        txHash, signature, nonce, signingPublicKey: requester.signingPublicKey,
+        mldsaPublicKey: signed.mldsaPublicKey, mldsaSignature: signed.mldsaSignature,
+      },
     });
     expect(r.error).toBeUndefined();
     expect(r.jobId).toBe(jobId);

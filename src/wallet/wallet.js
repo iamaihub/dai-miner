@@ -287,23 +287,25 @@ export class Wallet {
   }
 
   /**
-   * Ed25519, and ML-DSA-65 when those fields are present.
-   * Absent ML-DSA fields are a legacy signature and still pass.
+   * Ed25519 and ML-DSA-65 over the same bytes. Both are required.
+   * A signature with no ML-DSA fields does not pass.
    */
   static verifyHybrid(edPub, data, edSig, mldsaPub, mldsaSig) {
     return Wallet.authorizeSignature(edPub, data, edSig, mldsaPub, mldsaSig, null) === null;
   }
 
   /**
-   * Verify a spend or block signature.
+   * Verify a spend, block, payment, or checkpoint signature.
    * `pinned` is the ML-DSA public key already bound to this address, or null.
    * Returns null when the signature is acceptable, otherwise a short reason.
+   * The ML-DSA key is required even when `pinned` is null, so a carried balance
+   * cannot be spent with Ed25519 alone before the first hybrid signature.
    */
   static authorizeSignature(edPub, data, edSig, mldsaPub = null, mldsaSig = null, pinned = null) {
     if (!Wallet.verifySignature(edPub, data, edSig)) return 'invalid signature';
     const hasPk = typeof mldsaPub === 'string' && mldsaPub.length > 0;
     const hasSig = typeof mldsaSig === 'string' && mldsaSig.length > 0;
-    if (!hasPk && !hasSig) return pinned ? 'hybrid signature required' : null;
+    if (!hasPk && !hasSig) return 'hybrid signature required';
     if (!hasPk || !hasSig) return 'incomplete hybrid signature';
     if (pinned && mldsaPub !== pinned) return 'ml-dsa key mismatch';
     if (!verifyMldsa(mldsaPub, data, mldsaSig)) return 'invalid ml-dsa signature';

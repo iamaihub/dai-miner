@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { DAIMinerNode } from '../src/miner-node.js';
 import { ChainStore } from '../src/storage/chain-store.js';
-import { createGenesisBlock, EXPECTED_GENESIS_HASH } from '../src/consensus/genesis.js';
+import { createGenesisBlock, defaultMigrationSnapshot, EXPECTED_GENESIS_HASH } from '../src/consensus/genesis.js';
 
 // Minimal node harness exercising only the migration methods (no heavy start()).
 function makeNode(minerBase, chain) {
@@ -29,11 +29,19 @@ describe('chain auto-migration', () => {
   });
   afterEach(() => { try { fs.rmSync(base, { recursive: true, force: true }); } catch {} });
 
-  it('empty jobResults genesis is the pinned hash', () => {
-    const { genesis, migration } = createGenesisBlock({ difficulty: 3 });
-    expect(migration).toBe(false);
+  it('migration genesis is the pinned hash and the empty block is not', () => {
+    const { genesis, migration } = createGenesisBlock({
+      snapshot: defaultMigrationSnapshot(),
+      difficulty: 3,
+    });
+    expect(migration).toBe(true);
     expect(genesis.jobResults).toEqual([]);
+    expect(genesis.scanResults).toBeUndefined();
+    expect(genesis.genesisAllocations.length).toBeGreaterThan(0);
     expect(genesis.getHashSync()).toBe(EXPECTED_GENESIS_HASH);
+    const empty = createGenesisBlock({ difficulty: 3 });
+    expect(empty.migration).toBe(false);
+    expect(empty.genesis.getHashSync()).not.toBe(EXPECTED_GENESIS_HASH);
   });
 
   it('wipes a pre-fork chain and keeps wallets/keys', () => {
@@ -53,7 +61,7 @@ describe('chain auto-migration', () => {
   });
 
   it('is a no-op when the on-disk genesis already matches', () => {
-    const current = createGenesisBlock({ difficulty: 3 }).genesis;
+    const current = createGenesisBlock({ snapshot: defaultMigrationSnapshot(), difficulty: 3 }).genesis;
     expect(current.getHashSync()).toBe(EXPECTED_GENESIS_HASH);
     const n = makeNode(base, [current]);
     fs.writeFileSync(path.join(base, 'chain', 'chain.ndjson'), JSON.stringify(current.toJSON()) + '\n');

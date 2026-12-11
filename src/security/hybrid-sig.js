@@ -1,13 +1,15 @@
 /**
  * Hybrid chain signatures — Ed25519 + ML-DSA-65.
  *
- * Spending and block acceptance still carry an Ed25519 signature, so every
- * signature already on the chain keeps verifying. A new signature also carries
- * an ML-DSA-65 signature over the same bytes and the raw 1952-byte public key.
- * The first valid hybrid signature from an address pins that key. After the
- * pin, an Ed25519-only signature is rejected, and a different ML-DSA key is
- * rejected. A later break of Ed25519 is then not enough to spend or to sign
- * a block as that miner.
+ * A spend, a block, a payment, or a checkpoint on this chain carries Ed25519
+ * and ML-DSA-65 over the same bytes, plus the raw 1952-byte ML-DSA public key.
+ * Ed25519 alone is not accepted, including before any key is pinned: a fresh
+ * genesis has no pins, and a carried balance must not be spendable with a
+ * forged Ed25519 signature. The first accepted hybrid signature pins that key.
+ * After the pin, a different ML-DSA key is rejected. A later break of Ed25519
+ * is then not enough to spend or to sign a block as that miner.
+ * Chain replay (enforce false) records a key already stored in a block and
+ * does not re-check it. Live acceptance uses enforce true.
  *
  * The ML-DSA seed is 32 bytes: HKDF-SHA256(raw Ed25519 seed, salt empty,
  * info "dai-mldsa65-v1"). Node imports it as a PKCS#8 seed (prefix below).
@@ -122,7 +124,8 @@ export function hybridBindDecision({ mldsaPublicKey, mldsaSignature, pinned, enf
   const hasPk = typeof mldsaPublicKey === 'string' && mldsaPublicKey.length > 0;
   const hasSig = typeof mldsaSignature === 'string' && mldsaSignature.length > 0;
   if (!hasPk && !hasSig) {
-    if (enforce && pinned) return { ok: false, reason: 'hybrid signature required', pin: null };
+    // Live acceptance requires ML-DSA even when this address has no pin yet.
+    if (enforce) return { ok: false, reason: 'hybrid signature required', pin: null };
     return { ok: true, pin: null };
   }
   if (!hasPk || !hasSig) {

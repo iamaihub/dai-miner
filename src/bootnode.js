@@ -18,7 +18,7 @@ import { ChainStore } from './storage/chain-store.js';
 import { validateBlockExtended } from './consensus/block-validator.js';
 import { replayChainLedger } from './consensus/tx-ledger.js';
 import { compareChains } from './consensus/chain-selection.js';
-import { createGenesisBlock } from './consensus/genesis.js';
+import { createGenesisBlock, networkGenesisSnapshot } from './consensus/genesis.js';
 import { blocksOnTipPath } from './consensus/chain-path.js';
 import { FINALITY_DEPTH, rewindTargetHeight, signCheckpoint } from './consensus/finality.js';
 import {
@@ -68,9 +68,8 @@ const DATA_DIR = argValue('data-dir') || path.join(process.env.HOME || '.', '.da
 const PEER_SYNC_URL = argValue('peer') || null;
 const ALLOW_LOCAL_HOSTS = argv.includes('--allow-local-hosts')
   || process.env.DAI_BOOTNODE_ALLOW_LOCAL === '1';
-// Genesis migration: path to a balance/nonce snapshot. When set AND the chain is
-// empty, height-0 is built as a migration genesis that mints the snapshot. Absent
-// → legacy empty genesis (unchanged). See scripts/genesis/README.md.
+// Optional copy of the bundled balance snapshot. Used only when it hashes to
+// the pinned genesis. Absent → the snapshot shipped in this build.
 const GENESIS_SNAPSHOT = argValue('genesis-snapshot')
   || process.env.DAI_GENESIS_SNAPSHOT
   || null;
@@ -424,7 +423,7 @@ function pruneStalePeers() {
 setInterval(pruneStalePeers, 2 * 60 * 1000);
 
 if (chain.length === 0) {
-  const g = createGenesisBlock({ snapshot: GENESIS_SNAPSHOT, difficulty: 3 }); // must match miner genesis difficulty (MIN_DIFFICULTY)
+  const g = createGenesisBlock({ snapshot: networkGenesisSnapshot(GENESIS_SNAPSHOT), difficulty: 3 }); // must match miner genesis difficulty (MIN_DIFFICULTY)
   chain.push(g.genesis);
   chainStore.saveChain(chain);
   if (g.migration) {

@@ -20,7 +20,7 @@ import {
 import { calculateBlockRewards, KEEPALIVE_UDAI, workTokens } from '../src/rewards/reward.js';
 import { Wallet } from '../src/wallet/wallet.js';
 import { ScanResult } from '../src/core/scanRequest.js';
-import { createGenesisBlock, EXPECTED_GENESIS_HASH } from '../src/consensus/genesis.js';
+import { createGenesisBlock, defaultMigrationSnapshot, EXPECTED_GENESIS_HASH } from '../src/consensus/genesis.js';
 
 function parentBlock() {
   const parent = new DAIBlock({
@@ -58,6 +58,11 @@ function check(block, parent, extra = {}) {
   return validateBlockExtended(block, { parent, chainPrefix: [parent], skipPoW: true, ...extra });
 }
 
+function signAsMiner(block, wallet) {
+  block.minerWallet = wallet.address;
+  block.sign(wallet);
+}
+
 describe('block spacing and empty blocks', () => {
   it('uses a 5 second target and spacing constant', () => {
     expect(MIN_BLOCK_SPACING_MS).toBe(5_000);
@@ -76,7 +81,7 @@ describe('block spacing and empty blocks', () => {
     const parent = parentBlock();
     const block = child(parent);
     const wallet = Wallet.generate();
-    block.sign(wallet);
+    signAsMiner(block, wallet);
     const result = check(block, parent);
     expect(result.valid).toBe(true);
     expect(block.coinbaseReward.totalNewSupply).toBe(KEEPALIVE_UDAI);
@@ -94,12 +99,12 @@ describe('transfer cap', () => {
     const parent = parentBlock();
     const wallet = Wallet.generate();
     const tooMany = child(parent, { transactions: Array.from({ length: MAX_TRANSFERS_PER_BLOCK + 1 }, (_, i) => tx(i)) });
-    tooMany.sign(wallet);
+    signAsMiner(tooMany, wallet);
     expect(check(tooMany, parent).valid).toBe(false);
     expect(check(tooMany, parent).reason).toMatch(/transfer count/);
 
     const exact = child(parent, { transactions: Array.from({ length: MAX_TRANSFERS_PER_BLOCK }, (_, i) => tx(i)) });
-    exact.sign(wallet);
+    signAsMiner(exact, wallet);
     expect(check(exact, parent).valid).toBe(true);
   });
 
@@ -147,14 +152,14 @@ describe('AI section caps', () => {
     const parent = parentBlock();
     const wallet = Wallet.generate();
     const ok = workBlock(parent, [job({ requestId: 'a', tokens: MAX_BLOCK_AI_TOKENS })]);
-    ok.sign(wallet);
+    signAsMiner(ok, wallet);
     expect(check(ok, parent).valid).toBe(true);
 
     const over = workBlock(parent, [
       job({ requestId: 'a', tokens: MAX_BLOCK_AI_TOKENS }),
       job({ requestId: 'b', minerWallet: 'w2', tokens: 1 }),
     ]);
-    over.sign(wallet);
+    signAsMiner(over, wallet);
     const overCheck = check(over, parent);
     expect(overCheck.valid).toBe(false);
     expect(overCheck.reason).toMatch(/token/);
@@ -164,14 +169,14 @@ describe('AI section caps', () => {
     const parent = parentBlock();
     const wallet = Wallet.generate();
     const ok = workBlock(parent, [job({ requestId: 'a', tokens: 1, settledFee: MAX_BLOCK_AI_FEE_UDAI })]);
-    ok.sign(wallet);
+    signAsMiner(ok, wallet);
     expect(check(ok, parent).valid).toBe(true);
 
     const over = workBlock(parent, [
       job({ requestId: 'a', tokens: 1, settledFee: MAX_BLOCK_AI_FEE_UDAI }),
       job({ requestId: 'b', minerWallet: 'w2', tokens: 1, settledFee: 1 }),
     ]);
-    over.sign(wallet);
+    signAsMiner(over, wallet);
     const overCheck = check(over, parent);
     expect(overCheck.valid).toBe(false);
     expect(overCheck.reason).toMatch(/fee cap/);
@@ -184,14 +189,14 @@ describe('AI section caps', () => {
       job({ requestId: 'dai', minerWallet: 'a', tokens: 10, settledFee: MAX_BLOCK_AI_FEE_UDAI }),
       job({ requestId: 'stable', minerWallet: 'b', tokens: 25, settledFee: MAX_BLOCK_AI_FEE_UDAI * 50, currency: 'aiUSD' }),
     ]);
-    block.sign(wallet);
+    signAsMiner(block, wallet);
     expect(check(block, parent).valid).toBe(true);
 
     const tokenOver = workBlock(parent, [
       job({ requestId: 'dai', minerWallet: 'a', tokens: MAX_BLOCK_AI_TOKENS - 1, settledFee: 1 }),
       job({ requestId: 'stable', minerWallet: 'b', tokens: 2, settledFee: 1, currency: 'aiUSD' }),
     ]);
-    tokenOver.sign(wallet);
+    signAsMiner(tokenOver, wallet);
     expect(check(tokenOver, parent).reason).toMatch(/token/);
   });
 
@@ -199,7 +204,7 @@ describe('AI section caps', () => {
     const parent = parentBlock();
     const wallet = Wallet.generate();
     const huge = workBlock(parent, [job({ requestId: 'big', tokens: 1, reasoning: 'x'.repeat(MAX_JOB_RESULT_BYTES) })]);
-    huge.sign(wallet);
+    signAsMiner(huge, wallet);
     expect(check(huge, parent).reason).toMatch(/64 KiB/);
 
     const reasoning = 'y'.repeat(60_000);
@@ -214,7 +219,7 @@ describe('AI section caps', () => {
     }));
     expect(sectionBytes(results)).toBeGreaterThan(MAX_JOB_RESULTS_SECTION_BYTES);
     const wide = workBlock(parent, results);
-    wide.sign(wallet);
+    signAsMiner(wide, wallet);
     expect(check(wide, parent).reason).toMatch(/8 MiB/);
   });
 });
@@ -258,9 +263,12 @@ describe('proposer packing', () => {
 });
 
 describe('new genesis', () => {
-  it('is the empty jobResults block pinned by EXPECTED_GENESIS_HASH', () => {
-    const { genesis, migration } = createGenesisBlock({ difficulty: 3 });
-    expect(migration).toBe(false);
+  it('mints the bundled snapshot and is the pinned hash', () => {
+    const { genesis, migration } = createGenesisBlock({
+      snapshot: defaultMigrationSnapshot(),
+      difficulty: 3,
+    });
+    expect(migration).toBe(true);
     expect(genesis.jobResults).toEqual([]);
     expect(genesis.scanResults).toBeUndefined();
     expect(genesis.getHashSync()).toBe(EXPECTED_GENESIS_HASH);

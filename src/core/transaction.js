@@ -14,8 +14,9 @@
  *      signature over (from, to, amount, fee, nonce, timestamp, memo,
  *      and openapi when the transfer carries an instruction).
  *      New signatures are hybrid: Ed25519 and ML-DSA-65 over the tx hash.
- *      The ML-DSA fields are not part of the hash. A signature without them
- *      is legacy and still verifies until that address pins a key.
+ *      The ML-DSA fields are not part of the hash. Both signatures are
+ *      required. The same Ed25519 seed derives the ML-DSA key, so an existing
+ *      private key still spends. Ed25519 alone does not.
  *
  * This matches Ethereum's account-nonce model (not Bitcoin's UTXO model).
  */

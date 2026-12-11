@@ -42,7 +42,13 @@ function paidJob(id, maxBudget = 5000) {
   return {
     id, type: 'compute', model: 'm',
     requesterAddress: w.address, maxBudget, signingPublicKey: w.signingPublicKey,
-    paymentTx: { txHash, signature: w.sign(txHash), nonce, signingPublicKey: w.signingPublicKey },
+    paymentTx: (() => {
+      const signed = w.signHybrid(txHash);
+      return {
+        txHash, signature: signed.signature, nonce, signingPublicKey: w.signingPublicKey,
+        mldsaPublicKey: signed.mldsaPublicKey, mldsaSignature: signed.mldsaSignature,
+      };
+    })(),
   };
 }
 

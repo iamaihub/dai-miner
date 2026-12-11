@@ -1,6 +1,7 @@
 /**
  * Hybrid Ed25519 + ML-DSA-65 signatures.
- * Legacy signatures still spend. The first hybrid signature pins the key.
+ * A live spend or block requires both. The first hybrid signature pins the key.
+ * Replay (skipVerify) still applies a signature that is already in a stored block.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -53,7 +54,7 @@ describe('hybrid signatures', () => {
     )).toBe(true);
   });
 
-  it('keeps a legacy ed25519 spend valid and pins on the first hybrid spend', () => {
+  it('rejects an ed25519-only spend before any key is pinned, then pins the hybrid key', () => {
     const alice = Wallet.generate();
     const bob = Wallet.generate();
     const ledger = new TxLedgerState();
@@ -65,14 +66,17 @@ describe('hybrid signatures', () => {
     legacy.signature = alice.sign(legacy.txHash);
     legacy.signingPublicKey = alice.signingPublicKey;
     expect(legacy.mldsaSignature).toBeUndefined();
-    expect(legacy.verify()).toBe(true);
+    expect(legacy.verify()).toBe(false);
 
     const first = bareBlock(1, 'miner', [legacy.toJSON()]);
-    expect(ledger.applyBlock(first, { strict: true }).valid).toBe(true);
+    const rejectedLegacy = ledger.applyBlock(first, { strict: true });
+    expect(rejectedLegacy.valid).toBe(false);
+    expect(rejectedLegacy.reason).toMatch(/hybrid signature required/);
     expect(ledger.mldsaKeys.has(alice.address)).toBe(false);
+    expect(ledger.getBalance(alice.address)).toBe(1_000);
 
     const hybrid = new DAITransaction({
-      from: alice.address, to: bob.address, amount: 10, fee: 0, nonce: 2, timestamp: 2,
+      from: alice.address, to: bob.address, amount: 10, fee: 0, nonce: 1, timestamp: 2,
     });
     hybrid.sign(alice);
     const second = bareBlock(2, 'miner', [hybrid.toJSON()]);
@@ -80,7 +84,7 @@ describe('hybrid signatures', () => {
     expect(ledger.mldsaKeys.get(alice.address)).toBe(alice.mldsaPublicKey);
 
     const stripped = new DAITransaction({
-      from: alice.address, to: bob.address, amount: 10, fee: 0, nonce: 3, timestamp: 3,
+      from: alice.address, to: bob.address, amount: 10, fee: 0, nonce: 2, timestamp: 3,
     });
     stripped.signature = alice.sign(stripped.txHash);
     stripped.signingPublicKey = alice.signingPublicKey;
@@ -88,7 +92,7 @@ describe('hybrid signatures', () => {
     const rejected = ledger.applyBlock(third, { strict: true });
     expect(rejected.valid).toBe(false);
     expect(rejected.reason).toMatch(/hybrid signature required/);
-    expect(ledger.getBalance(bob.address)).toBe(20);
+    expect(ledger.getBalance(bob.address)).toBe(10);
   });
 
   it('rejects a later spend that swaps the pinned ML-DSA key', () => {
@@ -129,7 +133,7 @@ describe('hybrid signatures', () => {
     const later = bareBlock(2, miner.address);
     later.minerSignature = miner.sign(later.getHashSync());
     later.minerSigningPublicKey = miner.signingPublicKey;
-    expect(later.verifySignature()).toBe(true);
+    expect(later.verifySignature()).toBe(false);
     const rejected = ledger.applyBlock(later, { strict: true });
     expect(rejected.valid).toBe(false);
     expect(rejected.reason).toMatch(/hybrid signature required/);

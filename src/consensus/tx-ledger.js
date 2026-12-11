@@ -147,37 +147,34 @@ export class TxLedgerState {
       return { valid: false, reason: `unknown currency ${txCur}` };
     }
 
-    if (!tx.verify()) {
-      return { valid: false, reason: 'invalid tx signature' };
-    }
-
     if (tx.txHash !== computeTxFieldsHash(tx)) {
       return { valid: false, reason: 'txHash does not match transaction fields' };
     }
+
+    // The address is the hash of the Ed25519 key. A genesis allocation stores
+    // no key, so the first spend has to present the key that derives `from`.
+    // Any other key would bind itself to a carried balance and take it.
+    if (!tx.signingPublicKey || !Wallet.isAddressBoundToSigningKey(tx.from, tx.signingPublicKey)) {
+      return { valid: false, reason: 'address does not match signing public key' };
+    }
+
+    const why = Wallet.authorizeSignature(
+      tx.signingPublicKey, tx.txHash, tx.signature,
+      tx.mldsaPublicKey, tx.mldsaSignature,
+      this.mldsaKeys.get(tx.from) || null,
+    );
+    if (why) return { valid: false, reason: why };
 
     const expectedNonce = this.getNonce(tx.from) + 1;
     if (tx.nonce !== expectedNonce) {
       return { valid: false, reason: `invalid nonce: expected ${expectedNonce}, got ${tx.nonce}` };
     }
 
-    if (!tx.signingPublicKey) {
-      return { valid: false, reason: 'missing signing public key' };
-    }
-
     const knownKey = this.signingKeys.get(tx.from);
-    if (knownKey) {
-      if (tx.signingPublicKey !== knownKey) {
-        return { valid: false, reason: 'signing key mismatch' };
-      }
-      if (!Wallet.verifySignature(knownKey, tx.txHash, tx.signature)) {
-        return { valid: false, reason: 'invalid signature' };
-      }
-    } else if (!Wallet.verifySignature(tx.signingPublicKey, tx.txHash, tx.signature)) {
-      return { valid: false, reason: 'invalid signature' };
-    } else {
-      // First seen sender — bind the signing key (matches WalletManager stub registration).
-      this.signingKeys.set(tx.from, tx.signingPublicKey);
+    if (knownKey && tx.signingPublicKey !== knownKey) {
+      return { valid: false, reason: 'signing key mismatch' };
     }
+    if (!knownKey) this.signingKeys.set(tx.from, tx.signingPublicKey);
 
     const pinReason = this._bindHybrid(tx.from, tx.mldsaPublicKey, tx.mldsaSignature, { enforce: true });
     if (pinReason) return { valid: false, reason: pinReason };
@@ -258,7 +255,13 @@ export class TxLedgerState {
     // and legacy ledger replays apply coinbase blocks that were never signed.
     if (block?.height > 0 && block.minerWallet && block.minerSignature) {
       const enforce = !skipVerify;
-      if (enforce && (block.minerMldsaPublicKey || block.minerMldsaSignature)) {
+      if (enforce) {
+        if (!block.minerMldsaPublicKey || !block.minerMldsaSignature) {
+          return { valid: false, reason: `block #${block.height} hybrid signature required` };
+        }
+        if (!Wallet.isAddressBoundToSigningKey(block.minerWallet, block.minerSigningPublicKey)) {
+          return { valid: false, reason: `block #${block.height} miner address does not match signing key` };
+        }
         if (typeof block.verifySignature !== 'function' || !block.verifySignature()) {
           return { valid: false, reason: `block #${block.height} invalid miner signature` };
         }

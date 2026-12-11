@@ -46,7 +46,7 @@ import {
   SKILL_PROPOSE_FEE_DAI,
 } from './rewards/reward.js';
 import { computeChainWork, compareChains, getTipChainWork } from './consensus/chain-selection.js';
-import { createGenesisBlock, buildMigrationGenesis, loadSnapshot, defaultMigrationSnapshot, EXPECTED_GENESIS_HASH } from './consensus/genesis.js';
+import { createGenesisBlock, defaultMigrationSnapshot, networkGenesisSnapshot, EXPECTED_GENESIS_HASH } from './consensus/genesis.js';
 import { blockId, blocksOnTipPath, selectPeerBlockOnTip } from './consensus/chain-path.js';
 import { TxIndex } from './consensus/tx-index.js';
 import { mineBlockThreaded, getNextDifficulty, MIN_BLOCK_SPACING_MS } from './consensus/pow.js';
@@ -5502,9 +5502,12 @@ export class DAIMinerNode {
       // Genesis difficulty MUST be a fixed constant identical on miner + bootnode (3 = MIN_DIFFICULTY).
       // It is read by getNextDifficulty for block #1's expected difficulty; using the mutable
       // this.currentDifficulty made the miner (3) and bootnode (4) disagree → block #1 rejected.
-      // Empty jobResults genesis unless the operator passed an explicit snapshot.
-      // The bundled pre-fork snapshot is not loaded.
-      const g = createGenesisBlock({ snapshot: this.config.genesisSnapshot || null, difficulty: 3 });
+      // Bundled snapshot mints balances, nonces, and stables. An operator file
+      // is used only when it hashes to the same genesis.
+      const g = createGenesisBlock({
+        snapshot: networkGenesisSnapshot(this.config.genesisSnapshot),
+        difficulty: 3,
+      });
       this.chain.push(g.genesis);
       this.chainStore.saveChain(this.chain);
       if (g.migration) {
@@ -7714,11 +7717,12 @@ export class DAIMinerNode {
     const local = this.chain[0]?.getHashSync?.();
     if (!local || local === EXPECTED_GENESIS_HASH) return; // already on the new chain
 
-    // Safety: only wipe when this build can reproduce the pinned empty genesis.
-    // Do not rebuild it from a pre-fork chain/ directory or from genesis-snapshot.json.
+    // Safety: only wipe when this build can reproduce the pinned migration
+    // genesis from the bundled snapshot. A pre-fork chain/ directory is not
+    // replayed. Wallets and keys are kept.
     let target = null;
     try {
-      target = createGenesisBlock({ difficulty: 3 }).genesis.getHashSync();
+      target = createGenesisBlock({ snapshot: defaultMigrationSnapshot(), difficulty: 3 }).genesis.getHashSync();
     } catch { /* fall through */ }
     if (target !== EXPECTED_GENESIS_HASH) {
       console.warn('[DAI-Miner] On-disk genesis is stale but this build cannot reproduce the pinned genesis — ' +
@@ -7734,48 +7738,11 @@ export class DAIMinerNode {
 
   /** Remove chain + chain-derived caches under the miner data dir. Never wallets/keys/config/brain. */
   /**
-   * One-time TOTAL reset when the network switches to a new genesis. If the on-disk
-   * chain's genesis no longer matches EXPECTED_GENESIS_HASH — and we can reproduce the
-   * new genesis from the bundled snapshot — wipe everything derived from the old chain
-   * INCLUDING wallets and search, so the node comes up as a brand-new identity at 0.
-   * Runs in the constructor before wallet resolution (a fresh wallet is minted after).
-   * No-op on a fresh install and once already on the new genesis. Config (bootnodes,
-   * etc.) is kept; only the wallet pointer is cleared so a new one mints.
+   * Kept so an old caller cannot delete wallets. This fork does not mint a new
+   * identity. _migrateChainIfStale replaces a stale chain and keeps keys.
    */
   _hardResetIfGenesisStale() {
-    if (!EXPECTED_GENESIS_HASH) return;
-    try {
-      const chainFile = this.chainStore?.appendFile;
-      if (!chainFile || !fs.existsSync(chainFile)) return; // fresh install — nothing to reset
-      const fd = fs.openSync(chainFile, 'r');
-      const buf = Buffer.alloc(8192);
-      const n = fs.readSync(fd, buf, 0, buf.length, 0);
-      fs.closeSync(fd);
-      const firstLine = buf.subarray(0, n).toString('utf8').split('\n')[0];
-      if (!firstLine) return;
-      const onDisk = new DAIBlock(JSON.parse(firstLine)).getHashSync();
-      if (onDisk === EXPECTED_GENESIS_HASH) return; // already on the new chain
-
-      // Safety: never wipe unless we can actually build the expected genesis from the
-      // snapshot (a missing/rogue snapshot must not trigger a destructive reset).
-      const snap = loadSnapshot(this.config.genesisSnapshot || defaultMigrationSnapshot());
-      if (!snap || buildMigrationGenesis(snap, { difficulty: 3 }).genesis.getHashSync() !== EXPECTED_GENESIS_HASH) return;
-
-      const base = path.dirname(this.chainStore.dataDir); // ~/.dai-miner
-      console.warn(`[DAI-Miner] ⛓ Fresh-chain hard reset → genesis ${EXPECTED_GENESIS_HASH.slice(0, 12)}…: ` +
-        'wiping chain, WALLETS, and search. A brand-new wallet will be created.');
-      for (const t of ['chain', 'wallets', 'search', 'meilisearch-data', 'rewards', 'p2p', 'data', 'ipfs', 'ipfs_cid_cache.json']) {
-        try { fs.rmSync(path.join(base, t), { recursive: true, force: true }); } catch { /* best effort */ }
-      }
-      // Recreate the empty dirs the managers expect + clear the wallet pointer so a fresh
-      // wallet is minted (config keeps everything else — bootnodes, model, etc.).
-      try { fs.mkdirSync(this.chainStore.dataDir, { recursive: true }); } catch { /* exists */ }
-      try { fs.mkdirSync(this.walletManager.walletsDir, { recursive: true }); } catch { /* exists */ }
-      this.config.wallet = null;
-      this.config.daiWallet = null;
-    } catch (e) {
-      console.warn('[DAI-Miner] hard-reset check failed (continuing normally):', e.message);
-    }
+    return;
   }
 
   _wipeStaleChainState() {

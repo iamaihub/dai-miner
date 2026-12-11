@@ -2,6 +2,7 @@
  * Block validation — never trust gossiped chainWork, difficulty, or coinbase claims.
  */
 
+import { Wallet } from '../wallet/wallet.js';
 import { computeChainWork } from './chain-selection.js';
 import { getNextDifficulty, MIN_BLOCK_SPACING_MS, MIN_DIFFICULTY, MAX_DIFFICULTY } from './pow.js';
 import { validateCoinbase } from './coinbase-validator.js';
@@ -41,6 +42,14 @@ export function validateBlockSignature(block) {
   if (block.height === 0) return { valid: true };
   if (!block.minerSignature || !block.minerSigningPublicKey) {
     return { valid: false, reason: 'missing miner signature' };
+  }
+  // Carried balances and block rewards are not spendable with Ed25519 alone,
+  // and the signing key has to be the miner address itself.
+  if (!block.minerMldsaPublicKey || !block.minerMldsaSignature) {
+    return { valid: false, reason: 'hybrid signature required' };
+  }
+  if (!Wallet.isAddressBoundToSigningKey(block.minerWallet, block.minerSigningPublicKey)) {
+    return { valid: false, reason: 'miner address does not match signing key' };
   }
   if (!block.verifySignature()) {
     return { valid: false, reason: 'invalid miner signature' };

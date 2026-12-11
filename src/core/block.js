@@ -87,8 +87,8 @@ export class DAIBlock {
     return this;
   }
 
-  // Verify the proposer's signature over the block hash.
-  // A legacy block has no ML-DSA fields and still verifies.
+  // Verify the proposer's hybrid signature over the block hash.
+  // Ed25519 alone does not verify. Genesis (height 0) is unsigned.
   verifySignature() {
     if (!this.minerSignature || !this.minerSigningPublicKey) return false;
     return Wallet.verifyHybrid(
