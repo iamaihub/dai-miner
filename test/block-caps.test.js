@@ -140,6 +140,8 @@ function workBlock(parent, results) {
     requestId: r.requestId,
     proofHash: r.getResultHash(),
     tokens: workTokens(r),
+    settledFee: Math.floor(Number(r.settledFee)) || 0,
+    currency: r.currency || 'DAI',
   }));
   return child(parent, {
     jobResults: results,
@@ -263,12 +265,12 @@ describe('proposer packing', () => {
 });
 
 describe('new genesis', () => {
-  it('mints the bundled snapshot and does not pin a fork', () => {
+  it('mints the bundled snapshot under the pinned hash', () => {
     const { genesis, migration } = createGenesisBlock({
       snapshot: defaultMigrationSnapshot(),
       difficulty: 3,
     });
-    expect(EXPECTED_GENESIS_HASH).toBeNull();
+    expect(EXPECTED_GENESIS_HASH).toBe(genesis.getHashSync());
     expect(migration).toBe(true);
     expect(genesis.jobResults).toEqual([]);
     expect(genesis.scanResults).toBeUndefined();

@@ -127,6 +127,31 @@ export class SkillsManager {
     const skill = this._skills.get(skillId);
     if (!skill || !skill.code) throw new Error(`Skill ${skillId} not found or has no run.js`);
 
+    const lang = String(skill.manifest.language || 'javascript').toLowerCase();
+    if (lang !== 'javascript' && lang !== 'js') {
+      const { runExec, EXEC_LANGS } = await import('../jobs/exec-runner.js');
+      if (!EXEC_LANGS.includes(lang)) throw new Error(`Skill ${skillId} language ${lang} is not supported`);
+      const entries = {
+        node: 'main.js', python: 'main.py', csharp: 'main.cs', c: 'main.c',
+        cpp: 'main.cpp', rust: 'main.rs', go: 'main.go', wasm: 'main.wasm',
+      };
+      const entry = entries[lang];
+      const ran = await runExec({
+        exec: {
+          lang,
+          entry,
+          files: [{ name: entry, content: skill.code }],
+          ...(skill.manifest.imageDigest ? { imageDigest: skill.manifest.imageDigest } : {}),
+        },
+        channel: config?.channel || null,
+        channelId: config?.channelId || null,
+        allowances: config?.allowances,
+        allowance: config?.allowance,
+      });
+      if (!ran.ok) throw new Error(ran.error || 'exec failed');
+      return { output: ran.output, tokensUsed: TOKENS_BASE, computeMs: ran.steps?.reduce((s, step) => s + (step.ms || 0), 0) || 0 };
+    }
+
     if (maxBudget > 0) {
       const estimatedCost = (skill.manifest.allowedEndpoints?.length || 1) * 10;
       if (estimatedCost > maxBudget) {

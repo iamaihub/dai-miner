@@ -2268,7 +2268,7 @@ async function refreshProgramList() {
   }
   list.innerHTML = programs.map((p) => {
     const title = escHtml(p.title || p.id || '');
-    const meta = escHtml(`${p.id || ''} · ${p.state?.name || ''} · ${p.engine?.name || ''} ${p.engine?.version || ''}`.trim());
+    const meta = escHtml(`${p.id || ''} · ${p.entry || p.state?.name || 'exec'}`.trim());
     return `<div style="background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;">
       <div style="font-size:12px;color:#e5e7eb;">${title}</div>
       <div style="font-size:10px;color:#666;font-family:monospace;">${meta}</div>
@@ -2317,7 +2317,6 @@ function offerProgramPublish() {
   const title = document.getElementById('program-publish-title')?.value.trim() || '';
   const id = document.getElementById('program-publish-id')?.value.trim() || '';
   const about = document.getElementById('program-publish-about')?.value.trim() || '';
-  const kind = document.getElementById('program-publish-kind')?.value || 'chess';
   const fail = (message) => {
     if (formStatus) { formStatus.style.color = '#f87171'; formStatus.textContent = message; }
   };
@@ -2329,14 +2328,13 @@ function offerProgramPublish() {
   card.style.display = 'block';
   const summary = document.getElementById('program-publish-summary');
   const fileName = String(window._programFilePath).split(/[/\\]/).pop();
-  const kindLabel = kind === 'document' ? 'Document, text patches' : 'Chess in Unity';
   if (summary) {
     summary.textContent = [
       `${title} (${id})`,
       about,
-      kindLabel,
+      'Executable file',
       fileName ? `File: ${fileName}` : '',
-      'Publishing costs 1 DAI. The shared record is the name, the id, and the file hash. The file stays on this computer.',
+      'Publishing costs 1 DAI. The file is stored on this computer and can be fetched by its hash.',
     ].filter(Boolean).join('\n');
   }
 }
@@ -2352,8 +2350,6 @@ async function confirmProgramPublish() {
   const status = document.getElementById('program-publish-status');
   const port = window._minerApiPort || 3456;
   const id = document.getElementById('program-publish-id')?.value.trim();
-  const kind = document.getElementById('program-publish-kind')?.value || 'chess';
-  const chess = kind !== 'document';
   if (!window._localWallet) {
     if (status) { status.style.color = '#f87171'; status.textContent = 'Wallet not loaded yet. Wait for the miner, then publish.'; }
     return;
@@ -2368,12 +2364,10 @@ async function confirmProgramPublish() {
     title: document.getElementById('program-publish-title')?.value.trim(),
     requesterAddress: window._localWallet,
     path: window._programFilePath,
-    engine: chess ? { name: 'unity', version: 'mcp' } : { name: 'document', version: '1' },
+    engine: { name: 'exec', version: '1' },
     artifact: { transport: 'peer' },
-    entry: id,
-    state: chess
-      ? { name: 'chess', ops: ['move'], snapshot: 'fen' }
-      : { name: 'document', ops: ['patch'], snapshot: 'text' },
+    entry: String(window._programFilePath).split(/[/\\]/).pop() || id,
+    state: { name: 'exec', ops: [], snapshot: 'file' },
     deterministic: false,
   };
   if (status) { status.style.color = '#facc15'; status.textContent = 'Publishing…'; }
@@ -6444,7 +6438,7 @@ async function showSkillDetail(id) {
 
   document.getElementById('skill-detail-id').textContent    = s.id;
   document.getElementById('skill-detail-desc').innerHTML    = _mdParse(s.description || '');
-  document.getElementById('skill-detail-version').textContent = s.version || '1.0.0';
+  document.getElementById('skill-detail-version').textContent = `${s.version || '1.0.0'} · ${s.language || 'javascript'}`;
 
   const badge = document.getElementById('skill-detail-badge');
   badge.textContent    = (s.status || 'proposed').toUpperCase();
@@ -6659,13 +6653,32 @@ async function submitSkill() {
   const desc    = document.getElementById('skill-desc-input').value.trim();
   const code    = document.getElementById('skill-code-input').value.trim();
   const context = document.getElementById('skill-context-input').value.trim();
+  const version = document.getElementById('skill-version-input')?.value.trim() || '1.0.0';
+  const language = document.getElementById('skill-lang-input')?.value || 'javascript';
+  const triggers = (document.getElementById('skill-triggers-input')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+  const allowedEndpoints = (document.getElementById('skill-endpoints-input')?.value || '').split(',').map(s => s.trim()).filter(Boolean);
+  const imageDigest = document.getElementById('skill-digest-input')?.value.trim() || '';
   const resultEl = document.getElementById('skill-submit-result');
 
   if (!id) { resultEl.style.display = 'block'; resultEl.style.color = '#ef4444'; resultEl.textContent = 'Skill ID required'; return; }
   if (!window._localWallet) { resultEl.style.display = 'block'; resultEl.style.color = '#ef4444'; resultEl.textContent = 'Wallet not loaded — wait for miner to start'; return; }
+  const containerLang = ['node', 'python', 'c', 'cpp', 'csharp', 'rust', 'go'].includes(language);
+  if (containerLang && imageDigest && !/^sha256:[0-9a-f]{64}$/.test(imageDigest)) {
+    resultEl.style.display = 'block'; resultEl.style.color = '#ef4444';
+    resultEl.textContent = 'Image digest must look like sha256: and 64 hex characters';
+    return;
+  }
   resultEl.style.display = 'none';
 
-  const manifest = { id, version: '1.0.0', description: desc };
+  const manifest = {
+    id,
+    version,
+    description: desc,
+    language,
+    ...(triggers.length ? { triggers } : {}),
+    ...(allowedEndpoints.length ? { allowedEndpoints } : {}),
+    ...(imageDigest ? { imageDigest } : {}),
+  };
 
   try {
     const res = await fetch(`http://localhost:${port}/api/skills/propose`, {

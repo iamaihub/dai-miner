@@ -66,14 +66,16 @@ export class CoinbaseReward {
 }
 
 /**
- * Fixed block reward: exactly 1 DAI per block that contains AI work.
+ * Block subsidy: 1 DAI only when the paid DAI job fees in that block
+ * add up to at least 1 DAI. AI work that paid less mints nothing.
  * Internally represented as micro-DAI (1 DAI = 1_000_000_000 μDAI) so that
  * integer splits don't floor to zero when dividing fractions of 1.
  *
  * At one block per 5 seconds the chain produces 17,280 blocks/day.
- * 17,280 DAI/day if every block has AI work. 864 DAI/day if every block is
- * empty (each empty block mints KEEPALIVE_UDAI, 0.05 DAI). Do not scale
- * these amounts because blocks are 12 times more frequent.
+ * 17,280 DAI/day if every block's paid DAI fees are at least 1 DAI.
+ * 864 DAI/day if every block is empty (each empty block mints KEEPALIVE_UDAI,
+ * 0.05 DAI). A block with AI work and less than 1 DAI of paid fees mints
+ * nothing. Do not scale these amounts because blocks are 12 times more frequent.
  *
  * Protection: Only high-quality work (validated via validateResultWork)
  * should be allowed to contribute to or benefit from block rewards.
@@ -113,6 +115,21 @@ export function workTokens(result) {
 }
 
 /**
+ * Sum of DAI-denominated settled job fees on the work in this block.
+ * A non-DAI settlement does not count. Missing fees count as zero.
+ */
+export function paidDaiFeesUdai(workSubmissions = []) {
+  let sum = 0;
+  for (const work of workSubmissions) {
+    const currency = work?.currency || 'DAI';
+    if (currency !== 'DAI') continue;
+    const fee = Math.floor(Number(work.settledFee ?? work.daiFee));
+    if (Number.isFinite(fee) && fee > 0) sum += fee;
+  }
+  return sum;
+}
+
+/**
  * @param validWorkSubmissions  Array of { nodeId|minerWallet, proofHash|requestId, tokens }
  *                              `tokens` is the result's metered token count.
  * @param blockHeight           Block height stored on the coinbase object.
@@ -121,7 +138,12 @@ export function workTokens(result) {
  */
 export function calculateBlockRewards(validWorkSubmissions = [], blockHeight = 0, activePeers = []) {
   // Pay AI workers by delivered tokens, with a small proposer cut.
+  // The 1 DAI subsidy is minted only when this block's paid DAI job fees
+  // are at least 1 DAI. Cheaper work is still in the block, and it mints nothing.
   if (validWorkSubmissions.length > 0) {
+    if (paidDaiFeesUdai(validWorkSubmissions) < BLOCK_REWARD_UDAI) {
+      return new CoinbaseReward({ blockHeight, proposerReward: 0, workerRewards: [], totalNewSupply: 0 });
+    }
     const totalNewSupply = BLOCK_REWARD_UDAI;
     let proposerReward   = Math.floor(totalNewSupply * PROPOSER_CUT);
     const workerPool     = totalNewSupply - proposerReward;

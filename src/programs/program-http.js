@@ -9,9 +9,10 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import {
-  publishProgram, ingestProgram, listPrograms, getProgram, readArtifact,
+  publishProgram, ingestProgram, listPrograms, getProgram, readArtifact, saveArtifact,
   launchProgram, ProgramError, artifactPath,
 } from './program-store.js';
+import { findDatasetFileByHash } from '../datasets/local-dataset.js';
 import { openStateLog, roomFile } from './state-log.js';
 
 export { ingestProgram, artifactPath };
@@ -60,28 +61,21 @@ function schemaFor(ctx, programId, requested) {
   return null;
 }
 
-/** Hash a localhost path into artifact.sha256 and bytes. Does not copy the file. */
+/** Hash a localhost path into artifact.sha256 and bytes. Returns the bytes to store. */
 function hashPublishPath(body) {
   const filePath = typeof body?.path === 'string' ? body.path.trim() : '';
-  if (!filePath) return;
+  if (!filePath) return null;
   let stat;
   try { stat = fs.statSync(filePath); }
   catch { throw new ProgramError('program file is missing or unreadable'); }
   if (!stat.isFile() || stat.size <= 0) throw new ProgramError('program file is missing or unreadable');
-  const hash = crypto.createHash('sha256');
-  const fd = fs.openSync(filePath, 'r');
-  try {
-    const buf = Buffer.alloc(1024 * 1024);
-    let n = 0;
-    while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) hash.update(buf.subarray(0, n));
-  } finally {
-    fs.closeSync(fd);
-  }
+  const bytes = fs.readFileSync(filePath);
   const transport = body.artifact?.transport === 'bittorrent-v2' ? 'bittorrent-v2' : 'peer';
-  const artifact = { sha256: hash.digest('hex'), bytes: stat.size, transport };
+  const artifact = { sha256: crypto.createHash('sha256').update(bytes).digest('hex'), bytes: stat.size, transport };
   if (transport === 'bittorrent-v2' && body.artifact?.infohash) artifact.infohash = String(body.artifact.infohash);
   body.artifact = artifact;
   delete body.path;
+  return bytes;
 }
 
 /**
@@ -165,7 +159,15 @@ export function handleProgramHttp(req, res, ctx) {
 
   if (req.method === 'GET' && artifactMatch) {
     const id = decodeURIComponent(artifactMatch[1]);
-    const file = readArtifact(ctx.root, id);
+    let file = readArtifact(ctx.root, id);
+    if (!file) {
+      const rec = getProgram(ctx.root, id);
+      const found = findDatasetFileByHash(ctx.root, rec?.artifact?.sha256);
+      if (found) {
+        try { saveArtifact(ctx.root, id, found); } catch { /* hash did not match the record */ }
+        file = readArtifact(ctx.root, id);
+      }
+    }
     if (!file) { sendJson(res, 404, { error: 'artifact not stored' }); return true; }
     const rec = getProgram(ctx.root, id);
     const name = rec?.entry || id;
@@ -198,7 +200,7 @@ export function handleProgramHttp(req, res, ctx) {
       }
       let charged = false;
       try {
-        hashPublishPath(body);
+        const fileBytes = hashPublishPath(body);
         if (typeof ctx.debitPublish === 'function') {
           const paid = ctx.debitPublish(body);
           if (!paid || paid.ok !== true) {
@@ -212,6 +214,7 @@ export function handleProgramHttp(req, res, ctx) {
           charged = true;
         }
         const record = publishProgram(ctx.root, body, ctx.owner || null);
+        if (fileBytes) saveArtifact(ctx.root, record.id, fileBytes);
         if (typeof ctx.onPublish === 'function') ctx.onPublish(record);
         sendJson(res, 200, { ok: true, program: record });
       } catch (err) {

@@ -29,12 +29,12 @@ describe('chain auto-migration', () => {
   });
   afterEach(() => { try { fs.rmSync(base, { recursive: true, force: true }); } catch {} });
 
-  it('builds a migration genesis from a snapshot and leaves the pin unset', () => {
-    expect(EXPECTED_GENESIS_HASH).toBeNull();
+  it('builds the pinned migration genesis from the bundled snapshot', () => {
     const { genesis, migration } = createGenesisBlock({
       snapshot: defaultMigrationSnapshot(),
       difficulty: 3,
     });
+    expect(EXPECTED_GENESIS_HASH).toBe(genesis.getHashSync());
     expect(migration).toBe(true);
     expect(genesis.jobResults).toEqual([]);
     expect(genesis.scanResults).toBeUndefined();
@@ -44,21 +44,22 @@ describe('chain auto-migration', () => {
     expect(empty.genesis.getHashSync()).not.toBe(genesis.getHashSync());
   });
 
-  it('leaves a pre-fork chain in place while the pin is unset', () => {
+  it('wipes a pre-fork chain and keeps wallets', () => {
     const legacy = createGenesisBlock({ timestamp: 1, difficulty: 3 }).genesis;
     const n = makeNode(base, [legacy]);
     fs.writeFileSync(path.join(base, 'chain', 'chain.ndjson'), JSON.stringify(legacy.toJSON()) + '\n');
 
     n._migrateChainIfStale();
 
-    expect(n.chain).toHaveLength(1);
-    expect(fs.existsSync(path.join(base, 'chain', 'chain.ndjson'))).toBe(true);
-    expect(fs.existsSync(path.join(base, 'ipfs_cid_cache.json'))).toBe(true);
+    expect(n.chain).toHaveLength(0);
+    expect(fs.existsSync(path.join(base, 'chain', 'chain.ndjson'))).toBe(false);
+    expect(fs.existsSync(path.join(base, 'ipfs_cid_cache.json'))).toBe(false);
+    expect(fs.existsSync(path.join(base, 'meilisearch-data'))).toBe(false);
     expect(fs.readFileSync(path.join(base, 'wallets', 'w1.json'), 'utf8')).toBe('WALLET');
     expect(fs.readFileSync(path.join(base, '.wallet-key'), 'utf8')).toBe('KEY');
   });
 
-  it('leaves a migration chain in place while the pin is unset', () => {
+  it('leaves the pinned migration chain in place', () => {
     const current = createGenesisBlock({ snapshot: defaultMigrationSnapshot(), difficulty: 3 }).genesis;
     const n = makeNode(base, [current]);
     fs.writeFileSync(path.join(base, 'chain', 'chain.ndjson'), JSON.stringify(current.toJSON()) + '\n');
@@ -68,9 +69,10 @@ describe('chain auto-migration', () => {
     expect(n.chain).toHaveLength(1);
     expect(fs.existsSync(path.join(base, 'chain', 'chain.ndjson'))).toBe(true);
     expect(fs.existsSync(path.join(base, 'ipfs_cid_cache.json'))).toBe(true);
+    expect(fs.readFileSync(path.join(base, 'wallets', 'w1.json'), 'utf8')).toBe('WALLET');
   });
 
-  it('leaves a pre-fork chain in place when an operator snapshot is configured', () => {
+  it('wipes a pre-fork chain when an operator snapshot is configured', () => {
     const legacy = createGenesisBlock({ timestamp: 1, difficulty: 3 }).genesis;
     const n = makeNode(base, [legacy]);
     fs.writeFileSync(path.join(base, 'chain', 'chain.ndjson'), JSON.stringify(legacy.toJSON()) + '\n');
@@ -80,7 +82,9 @@ describe('chain auto-migration', () => {
 
     n._migrateChainIfStale();
 
-    expect(n.chain).toHaveLength(1);
-    expect(fs.existsSync(path.join(base, 'chain', 'chain.ndjson'))).toBe(true);
+    expect(n.chain).toHaveLength(0);
+    expect(fs.existsSync(path.join(base, 'chain', 'chain.ndjson'))).toBe(false);
+    expect(fs.readFileSync(path.join(base, 'wallets', 'w1.json'), 'utf8')).toBe('WALLET');
+    expect(fs.readFileSync(path.join(base, '.wallet-key'), 'utf8')).toBe('KEY');
   });
 });

@@ -328,6 +328,18 @@
     /* Search panel */
     .search-content { padding: 28px 32px; max-width: 720px; flex: 1; overflow-y: auto; }
     .panel-eyebrow { font-family: monospace; font-size: 10px; letter-spacing: 2px; color: #22c55e; margin-bottom: 8px; text-transform: uppercase; }
+    .studio-hint { position: relative; display: inline-flex; align-items: center; text-transform: none; letter-spacing: 0; }
+    .studio-hint-btn {
+      width: 16px; height: 16px; margin-left: 6px; border-radius: 50%; border: 1px solid #3f3f46;
+      background: transparent; color: #a1a1aa; font-size: 11px; line-height: 14px; padding: 0; cursor: help;
+    }
+    .studio-hint-pop {
+      display: none; position: absolute; z-index: 30; top: 22px; left: 0; width: 280px;
+      padding: 10px 12px; background: #111; border: 1px solid #333; border-radius: 8px;
+      color: #d4d4d8; font-size: 12px; line-height: 1.45; letter-spacing: 0; text-transform: none;
+      font-family: sans-serif; font-weight: 400; box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    }
+    .studio-hint:hover .studio-hint-pop, .studio-hint:focus-within .studio-hint-pop { display: block; }
     .panel-title { font-size: 28px; font-weight: 300; color: #f9fafb; margin: 0 0 20px; letter-spacing: -0.5px; }
     .search-row { display: flex; gap: 8px; margin-bottom: 20px; }
     .search-row input {
@@ -1754,29 +1766,27 @@
           </div>
 
           <div class="studio-subpage active" id="studio-sub-programs">
-            <div style="font-size:13px;color:#e5e7eb;">Publish a program</div>
-            <div style="font-size:12px;color:#71717a;line-height:1.45;">A program is a record other nodes can see. Pick the file on this computer. Publishing stores the name, the id, and a hash of that file. It costs 1 DAI, the same as publishing a skill.</div>
+            <div style="display:flex;align-items:center;">
+              <div style="font-size:13px;color:#e5e7eb;">Publish a program</div>
+              <span class="studio-hint">
+                <button type="button" class="studio-hint-btn" aria-label="How to publish a program">?</button>
+                <span class="studio-hint-pop">Pick an executable on this computer, such as a starter for a geth binary. Publishing stores the name, the id, and the file, and costs 1 DAI. The file runs on this computer. Unity is the space. It is not a program.</span>
+              </span>
+            </div>
+            <div style="font-size:12px;color:#71717a;line-height:1.45;">A program is an executable file on this computer. One example is a starter for a geth binary. Publishing stores the name, the id, and the file. It costs 1 DAI, the same as publishing a skill. Unity is built into the node as the space.</div>
             <div>
               <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">NAME</div>
-              <input id="program-publish-title" type="text" placeholder="Chess" oninput="onProgramTitleInput()" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-size:12px;box-sizing:border-box;">
+              <input id="program-publish-title" type="text" placeholder="Geth starter" oninput="onProgramTitleInput()" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-size:12px;box-sizing:border-box;">
             </div>
             <div>
               <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">PROGRAM ID</div>
-              <input id="program-publish-id" type="text" placeholder="chess" oninput="onProgramIdInput()" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-family:monospace;font-size:12px;box-sizing:border-box;">
+              <input id="program-publish-id" type="text" placeholder="geth-starter" oninput="onProgramIdInput()" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-family:monospace;font-size:12px;box-sizing:border-box;">
               <div style="font-size:10px;color:#444;margin-top:3px;">Lowercase letters, numbers, and hyphens. Filled in from the name until you edit it.</div>
             </div>
             <div>
               <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">WHAT IT IS</div>
-              <input id="program-publish-about" type="text" placeholder="A shared chess board" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-size:12px;box-sizing:border-box;">
-              <div style="font-size:10px;color:#444;margin-top:3px;">Shown on the review step. The shared record keeps the name, the id, and the file hash.</div>
-            </div>
-            <div>
-              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">KIND</div>
-              <select id="program-publish-kind" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-size:12px;box-sizing:border-box;">
-                <option value="chess">Chess — Unity, moves, board position</option>
-                <option value="document">Document — text patches</option>
-              </select>
-              <div style="font-size:10px;color:#444;margin-top:3px;">Chess shares moves on a board. Unity is the MCP server attached to this node. Document shares text patches.</div>
+              <input id="program-publish-about" type="text" placeholder="Starts a local Ethereum RPC" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-size:12px;box-sizing:border-box;">
+              <div style="font-size:10px;color:#444;margin-top:3px;">Shown on the review step. The shared record keeps the name, the id, and the file.</div>
             </div>
             <div>
               <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">FILE</div>
@@ -1806,7 +1816,13 @@
       <div id="skills-panel">
         <div style="display:flex;flex-direction:column;gap:1rem;padding:1rem;height:100%;overflow-y:auto;">
           <div style="display:flex;align-items:center;justify-content:space-between;">
-            <div class="panel-eyebrow" data-i18n="skills.title">SKILLS</div>
+            <div style="display:flex;align-items:center;">
+              <div class="panel-eyebrow" data-i18n="skills.title" style="margin-bottom:0;">SKILLS</div>
+              <span class="studio-hint">
+                <button type="button" class="studio-hint-btn" aria-label="How to use skills">?</button>
+                <span class="studio-hint-pop">A skill is a small program the model can run. Turn it on to run it on this node. Submit sets the id, the language, the triggers, and the endpoints. JavaScript runs in the sandbox. The other languages run as an exec job, and the compiled ones need a session channel. Submitting costs 1 DAI.</span>
+              </span>
+            </div>
             <div style="display:flex;gap:0.5rem;">
               <button onclick="skillsView('browse')" id="skills-browse-btn"
                       style="font-size:11px;padding:4px 10px;border-radius:4px;border:1px solid #333;background:#111;color:#aaa;cursor:pointer;" data-i18n="skills.browse">Browse</button>
@@ -1861,10 +1877,41 @@
             <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.id_lbl">SKILL ID</div>
             <input id="skill-id-input" type="text" placeholder="e.g. arena_social_activity"
                    style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
+            <div style="display:flex;gap:8px;">
+              <div style="flex:1;">
+                <div style="font-size:10px;color:#444;letter-spacing:0.1em;">VERSION</div>
+                <input id="skill-version-input" type="text" value="1.0.0"
+                       style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
+              </div>
+              <div style="flex:1;">
+                <div style="font-size:10px;color:#444;letter-spacing:0.1em;">LANGUAGE</div>
+                <select id="skill-lang-input" style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;">
+                  <option value="javascript">JavaScript — sandbox</option>
+                  <option value="node">Node</option>
+                  <option value="python">Python</option>
+                  <option value="c">C</option>
+                  <option value="cpp">C++</option>
+                  <option value="csharp">C#</option>
+                  <option value="rust">Rust</option>
+                  <option value="go">Go</option>
+                  <option value="wasm">Wasm</option>
+                </select>
+              </div>
+            </div>
+            <div style="font-size:10px;color:#555;line-height:1.4;">JavaScript runs in the sandbox. Node, Python, and Wasm run as an exec job. C, C++, C#, Rust, and Go also need a session channel. A container language needs an image digest this node already allows.</div>
             <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.desc_lbl">DESCRIPTION</div>
             <input id="skill-desc-input" type="text" placeholder="What this skill does"
                    style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
-            <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.code_lbl">run.js CODE</div>
+            <div style="font-size:10px;color:#444;letter-spacing:0.1em;">TRIGGERS</div>
+            <input id="skill-triggers-input" type="text" placeholder="words that should select this skill, comma separated"
+                   style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
+            <div style="font-size:10px;color:#444;letter-spacing:0.1em;">ALLOWED ENDPOINTS</div>
+            <input id="skill-endpoints-input" type="text" placeholder="hosts this skill may fetch, or *"
+                   style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
+            <div style="font-size:10px;color:#444;letter-spacing:0.1em;">IMAGE DIGEST</div>
+            <input id="skill-digest-input" type="text" placeholder="sha256:… for a container language"
+                   style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;font-family:monospace;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
+            <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.code_lbl">CODE</div>
             <textarea id="skill-code-input" placeholder="exports.run = async function(input, config) { ... }" rows="8"
                       style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:11px;font-family:monospace;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;resize:vertical;"></textarea>
             <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.ctx_lbl">SKILL.md CONTEXT</div>
@@ -1880,7 +1927,13 @@
 
           <div class="studio-subpage" id="studio-sub-files">
             <div style="margin-bottom:12px;">
-              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">ADD A FILE</div>
+              <div style="display:flex;align-items:center;margin-bottom:8px;">
+                <div style="font-size:10px;color:#666;letter-spacing:0.1em;font-weight:600;">ADD A FILE</div>
+                <span class="studio-hint">
+                  <button type="button" class="studio-hint-btn" aria-label="How to share a file">?</button>
+                  <span class="studio-hint-pop">Choose a file on this computer. The title and the one-line description tell the model what it is before it reads the bytes. Local stays here. Leased answers a query and does not hand out the file. Public can be read by another node. Turn the file on before a job can use it.</span>
+                </span>
+              </div>
               <div style="font-size:10px;color:#444;margin-bottom:8px;">The original bytes stay on this node. There is no Hugging Face conversion.</div>
               <input id="local-dataset-title" type="text" placeholder="Title"
                      style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;margin-bottom:6px;">
@@ -2145,7 +2198,7 @@
       <!-- WEB EXPLORER -->
       <div class="panel" id="web-panel">
         <div class="web-toolbar">
-          <button type="button" class="web-home" onclick="webHome()" title="Empty Unity space">Home</button>
+          <button type="button" class="web-home" onclick="webHome()" title="Your space">Home</button>
           <button type="button" onclick="webBack()" title="Back">←</button>
           <button type="button" onclick="webForward()" title="Forward">→</button>
           <button type="button" onclick="webReload()" title="Reload">↻</button>

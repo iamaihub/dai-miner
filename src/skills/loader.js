@@ -52,7 +52,7 @@ function extractSection(body, name) {
 function extractCode(body) {
   const section = extractSection(body, 'Code');
   if (!section) return null;
-  const m = section.match(/```(?:js|javascript)?\r?\n([\s\S]*?)```/);
+  const m = section.match(/```[a-z0-9_+-]*\r?\n([\s\S]*?)```/i);
   return m?.[1]?.trim() || null;
 }
 
@@ -81,6 +81,8 @@ export function parseSkillFile(filePath) {
     description:      fm.description || fm.id,
     allowedEndpoints: endpoints,
     triggers,
+    ...(fm.language ? { language: String(fm.language) } : {}),
+    ...(fm.imageDigest ? { imageDigest: String(fm.imageDigest) } : {}),
   };
 
   const context = extractSection(body, 'Context');
@@ -139,12 +141,15 @@ export function writeSkillFile(dir, manifest, code, context) {
 
   const endpoints = (manifest.allowedEndpoints || []).map(e => `  - ${e}`).join('\n');
   const triggers  = (manifest.triggers         || []).map(t => `  - ${t}`).join('\n');
+  const language = String(manifest.language || 'javascript');
+  const fence = language === 'javascript' || language === 'js' ? 'js' : language.replace(/[^a-z0-9_+-]/gi, '') || 'txt';
 
   const content = `---
 id: ${manifest.id}
 version: ${manifest.version || '1.0.0'}
 description: ${manifest.description || ''}
-allowedEndpoints:
+language: ${language}
+${manifest.imageDigest ? `imageDigest: ${manifest.imageDigest}\n` : ''}allowedEndpoints:
 ${endpoints || '  - \'*\''}
 triggers:
 ${triggers || '  - ' + manifest.id}
@@ -156,7 +161,7 @@ ${context || ''}
 
 ## Code
 
-\`\`\`js
+\`\`\`${fence}
 ${code || '// No sandboxed code — handled natively'}
 \`\`\`
 `;

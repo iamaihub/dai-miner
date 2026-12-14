@@ -642,6 +642,26 @@ export function readDatasetBytes(root, id, { local = false } = {}) {
   return { bytes: loaded.bytes, sha256: loaded.sidecar.sha256, file: loaded.sidecar.file };
 }
 
+/** Bytes of a dataset file whose sidecar sha256 matches. Used when a program
+ *  record names the same file but artifact.bin was never written. */
+export function findDatasetFileByHash(root, digest) {
+  const want = String(digest || '');
+  if (!root || !/^[0-9a-f]{64}$/.test(want)) return null;
+  const dir = path.join(root, 'datasets');
+  if (!fs.existsSync(dir)) return null;
+  for (const name of fs.readdirSync(dir)) {
+    let sidecar;
+    try { sidecar = JSON.parse(fs.readFileSync(path.join(dir, name, 'dataset.json'), 'utf8')); }
+    catch { continue; }
+    if (sidecar?.sha256 !== want || !sidecar.file) continue;
+    const file = path.join(dir, name, path.basename(String(sidecar.file)));
+    if (!fs.existsSync(file)) continue;
+    const bytes = fs.readFileSync(file);
+    if (sha256Hex(bytes) === want) return bytes;
+  }
+  return null;
+}
+
 export function readPublicFile(root, id) {
   const loaded = loadVerified(root, safeId(id));
   if (!loaded) {

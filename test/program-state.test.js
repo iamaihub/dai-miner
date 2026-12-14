@@ -379,7 +379,8 @@ describe('program record', () => {
     const program = JSON.parse(ok.body).program;
     expect(program.artifact.sha256).toBe(digest);
     expect(program.artifact.bytes).toBe(bytes.length);
-    expect(fs.existsSync(artifactPath(root, 'chess-1'))).toBe(false);
+    expect(fs.existsSync(artifactPath(root, 'chess-1'))).toBe(true);
+    expect(fs.readFileSync(artifactPath(root, 'chess-1')).equals(bytes)).toBe(true);
 
     const missing = post({ ...record, confirmed: true, id: 'chess-2', path: path.join(root, 'missing.bin') });
     expect(missing.statusCode).toBe(400);

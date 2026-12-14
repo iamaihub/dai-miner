@@ -1,6 +1,6 @@
 # DAI Miner Upgrade Guide (macOS, Windows, Linux)
 
-**0.5.1** is the mainnet miner. Blocks are five seconds. A block with AI work mints 1 DAI, and an empty block mints 0.05 DAI. Balances are minted from a snapshot taken when that chain is deployed. Until the deploy, the pin stays empty and a node keeps the chain it already has. Wallet files stay. The release also adds the space, file sharing, and programs. Read the [0.5.1 post](../blog/dai-0-5-1.html) and the docs sections Daipers, Space, File sharing, and Programs.
+**0.5.1** is the mainnet miner. Blocks are five seconds. A block mints 1 DAI only when the paid DAI job fees in that block add up to at least 1 DAI. A block whose paid fees are under 1 DAI does not mint 1 DAI. An empty block mints 0.05 DAI. Balances are minted from a snapshot taken when that chain is deployed. Until the deploy, the pin stays empty and a node keeps the chain it already has. Wallet files stay. The release also adds the space, file sharing, and programs. Read the [0.5.1 post](../blog/dai-0-5-1.html) and the docs sections Daipers, Space, File sharing, and Programs.
 
 **⚠️ The steps below are from the v0.4.3/v0.4.4 era.** For current v0.4.22:
 - Check the [main README](../README.md) for latest build links

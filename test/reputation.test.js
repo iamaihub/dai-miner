@@ -168,11 +168,13 @@ describe('job-feedback score', () => {
       jobId: 'job-1', minerAddress: WORKER, stars: 2, reputationAfter: 95,
     });
     const parent = parentBlock();
+    const job = result('job-1', WORKER);
+    job.settledFee = 1_000_000_000;
     const block = child(parent, {
-      jobResults: [result('job-1', WORKER)],
+      jobResults: [job],
       stateTransitions: [first],
       coinbaseReward: calculateBlockRewards([
-        { nodeId: WORKER, requestId: 'job-1', proofHash: result('job-1', WORKER).getResultHash(), tokens: 1 },
+        { nodeId: WORKER, requestId: 'job-1', proofHash: job.getResultHash(), tokens: 1, settledFee: 1_000_000_000 },
       ], 1, []),
     });
     block.minerWallet = miner.address;
@@ -260,8 +262,9 @@ describe('job-feedback score', () => {
 
   it('pays the proposer 95 percent of the proposer cut at score 95', () => {
     const job = result('job-1', WORKER, 4);
+    job.settledFee = 1_000_000_000;
     const subs = [{
-      nodeId: WORKER, requestId: 'job-1', proofHash: job.getResultHash(), tokens: 4,
+      nodeId: WORKER, requestId: 'job-1', proofHash: job.getResultHash(), tokens: 4, settledFee: 1_000_000_000,
     }];
     const full = calculateBlockRewards(subs, 2, []);
     const cut = Math.floor(BLOCK_REWARD_UDAI * PROPOSER_CUT);

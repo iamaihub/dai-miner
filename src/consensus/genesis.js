@@ -17,12 +17,12 @@ import { computeChainWork } from './chain-selection.js';
 const BUNDLED_SNAPSHOT = fileURLToPath(new URL('./genesis-snapshot.json', import.meta.url));
 
 // ── Active network genesis ───────────────────────────────────────────────────
-// Spends and blocks require a hybrid signature. The new chain mints a balance
-// snapshot exported from the live miner at deploy time. The pin stays null
-// until that export is hashed and set here, so this build does not wipe a
-// chain and does not mint the bundled file. Wallets and keys are kept.
+// Spends and blocks require a hybrid signature. This hash is the migration
+// genesis built from the bundled snapshot: the hk miner chain at height
+// 63498 on 2026-12-15, with open sell escrow returned to the makers.
+// A chain whose genesis does not match is wiped. Wallets and keys are kept.
 // Difficulty is not in the hash. Allocations and the timestamp are the identity.
-export const EXPECTED_GENESIS_HASH = null;
+export const EXPECTED_GENESIS_HASH = 'e8cd3748da7c30961e9b64935c4d7ddb7b25bfba33a76c2ba92bd18e94fbeaf4';
 
 /** Bundled balance, nonce, and stablecoin snapshot. Same bytes on every node. */
 export function defaultMigrationSnapshot() {

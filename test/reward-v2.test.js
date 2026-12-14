@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import {
   calculateBlockRewards,
   workTokens,
+  paidDaiFeesUdai,
   PROPOSER_CUT,
   KEEPALIVE_UDAI,
   BLOCK_REWARD_UDAI,
@@ -23,10 +24,16 @@ function mkResult({ wallet, req, tokens = 1, address = 'dai-addr' }) {
   sr.tokens = tokens;
   return sr;
 }
+function pay(results, udai = BLOCK_REWARD_UDAI) {
+  if (results[0]) results[0].settledFee = udai;
+  return results;
+}
 function subsFrom(results) {
   return results.map(r => ({
     nodeId: r.minerWallet, requestId: r.requestId,
     proofHash: r.getResultHash(), tokens: workTokens(r),
+    settledFee: Math.floor(Number(r.settledFee)) || 0,
+    currency: r.currency || 'DAI',
   }));
 }
 function mkBlock({ height, minerWallet = 'daiProposer', results = [], coinbase }) {
@@ -36,8 +43,8 @@ const sum = cb => (cb.proposerReward || 0) + (cb.workerRewards || []).reduce((s,
 
 describe('reward v2 — calculateBlockRewards', () => {
   it('work block: full 1 DAI, ~10% proposer, rest token-weighted, sums exactly', () => {
-    const results = [mkResult({ wallet: 'w1', req: 'r1', tokens: 1 }),
-                     mkResult({ wallet: 'w2', req: 'r2', tokens: 3 })];
+    const results = pay([mkResult({ wallet: 'w1', req: 'r1', tokens: 1 }),
+                     mkResult({ wallet: 'w2', req: 'r2', tokens: 3 })]);
     const cb = calculateBlockRewards(subsFrom(results), HEIGHT, []);
     expect(cb.totalNewSupply).toBe(BLOCK_REWARD_UDAI);
     expect(sum(cb)).toBe(BLOCK_REWARD_UDAI);            // no leakage (dust → proposer)
@@ -50,12 +57,12 @@ describe('reward v2 — calculateBlockRewards', () => {
   });
 
   it('equal work → equal split (identity-splitting earns nothing extra)', () => {
-    const one = subsFrom([mkResult({ wallet: 'solo', req: 'r1', tokens: 4 })]);
+    const one = subsFrom(pay([mkResult({ wallet: 'solo', req: 'r1', tokens: 4 })]));
     const solo = calculateBlockRewards(one, HEIGHT, []);
     const soloWorker = solo.workerRewards[0].amount;
     // same wallet split into two identities doing half the (equal) work each
-    const two = subsFrom([mkResult({ wallet: 'x', req: 'r1', tokens: 2 }),
-                          mkResult({ wallet: 'y', req: 'r2', tokens: 2 })]);
+    const two = subsFrom(pay([mkResult({ wallet: 'x', req: 'r1', tokens: 2 }),
+                          mkResult({ wallet: 'y', req: 'r2', tokens: 2 })]));
     const split = calculateBlockRewards(two, HEIGHT, []);
     const totalToWorkers = split.workerRewards.reduce((s, w) => s + w.amount, 0);
     expect(totalToWorkers).toBe(soloWorker);            // two identities share the same pool
@@ -81,11 +88,24 @@ describe('reward v2 — calculateBlockRewards', () => {
     expect(workTokens(result)).toBe(7);
     expect(workTokens({ signalsUsed: ['a', 'b'] })).toBe(0);
   });
+
+  it('work cheaper than 1 DAI of paid fees mints nothing', () => {
+    const results = pay([mkResult({ wallet: 'w1', req: 'r1', tokens: 9 })], Math.floor(BLOCK_REWARD_UDAI / 2));
+    const subs = subsFrom(results);
+    expect(paidDaiFeesUdai(subs)).toBe(Math.floor(BLOCK_REWARD_UDAI / 2));
+    const cb = calculateBlockRewards(subs, HEIGHT, []);
+    expect(cb.totalNewSupply).toBe(0);
+    expect(cb.proposerReward).toBe(0);
+    expect(cb.workerRewards).toEqual([]);
+    expect(validateCoinbase(mkBlock({ height: HEIGHT, results, coinbase: cb })).valid).toBe(true);
+    const inflated = { ...cb, totalNewSupply: BLOCK_REWARD_UDAI, proposerReward: BLOCK_REWARD_UDAI };
+    expect(validateCoinbase(mkBlock({ height: HEIGHT, results, coinbase: inflated })).valid).toBe(false);
+  });
 });
 
 describe('reward v2 — validateCoinbase', () => {
-  const results = [mkResult({ wallet: 'w1', req: 'r1', tokens: 1 }),
-                   mkResult({ wallet: 'w2', req: 'r2', tokens: 3 })];
+  const results = pay([mkResult({ wallet: 'w1', req: 'r1', tokens: 1 }),
+                   mkResult({ wallet: 'w2', req: 'r2', tokens: 3 })]);
 
   it('accepts a coinbase whose worker amounts match the tokens fields', () => {
     const cb = calculateBlockRewards(subsFrom(results), HEIGHT, []);

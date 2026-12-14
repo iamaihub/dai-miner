@@ -1,25 +1,30 @@
 {
   "version": 1,
-  "sourceHeight": 45502,
-  "tipHeight": 45602,
-  "finalizedHeight": 45502,
-  "snapshotHash": "aa2383acffd6091ada0aba84d1881ace5ac8418707771cd5b9c1782722b56957",
-  "totalMinted": 4805236450000,
-  "coinbaseDust": 23025000,
+  "sourceHeight": 63498,
+  "tipHeight": 63498,
+  "finalizedHeight": 63398,
+  "snapshotHash": "739a7c938560021aa2eac64bcd2532d770f892ad7123c7c4b32e7d63ceeeb9d8",
+  "totalMinted": 7988613425000,
+  "coinbaseDust": 112350000,
   "excludedBalance": 0,
   "excluded": [
     "daiaudit000000000000000000000000000000000001",
     "dai_p2p_escrow"
   ],
-  "sumBalances": 4805213425000,
-  "addressCount": 65,
+  "sumBalances": 7988501075000,
+  "addressCount": 80,
   "escrowCredits": {
-    "dai47676fc51706fd78864a05ae02e9fbb54d0b2893": 10000000,
-    "daib78ceafaba856c170e16c517d82a3a4b437957e4": 20000000
+    "daic5aef98055b98247435f28ccddaf1708fe734967": 3000000000,
+    "dai4d35150e0420ba098b1a2d4609f795781529a9e5": 91305000000
   },
-  "escrowCreditedTotal": 30000000,
-  "generatedAt": "2026-10-28T13:45:30.343Z",
+  "escrowCreditedTotal": 94305000000,
+  "genesisTimestamp": 1797274213977,
+  "generatedAt": "2026-12-14T18:52:05.135Z",
   "balances": {
+    "0x0fa5c19b7d674c4d210a476b8fe34cc7287c5fff": {
+      "balance": 3775677325000,
+      "nonce": 0
+    },
     "dai0f7c8c62f97a90db30ec584f6454fd6f8f4d477f": {
       "balance": 445000000,
       "nonce": 0
@@ -32,12 +37,20 @@
       "balance": 27037500000,
       "nonce": 0
     },
+    "dai1c655dbaa8c51248176cbb39c295f551cc65a033": {
+      "balance": 1000000000,
+      "nonce": 0
+    },
     "dai1f38861f3cb5b19b83ead48cc276986e88f31d9e": {
       "balance": 4095000000,
       "nonce": 0
     },
     "dai2191a9572496692575c8383781671bc754e29ad4": {
       "balance": 1360000000,
+      "nonce": 0
+    },
+    "dai2b68f4592e8ef4e7e602931bc617d39c464c5ce4": {
+      "balance": 540000000,
       "nonce": 0
     },
     "dai2bb70f8ad9303815679b38292bd1c483b78e5e76": {
@@ -231,12 +244,16 @@
       "nonce": 0
     },
     "dai3d459b3bc9c48a6695cae6b2ea4bc8f454bf00da": {
-      "balance": 2938034825000,
-      "nonce": 2
+      "balance": 1654142499999,
+      "nonce": 5
     },
     "dai40436108338303d415d89277bfa1768db88a8ebb": {
       "balance": 543185000000,
       "nonce": 3
+    },
+    "dai452b51ef0750d767096bd2d7dc8acf252ac65f73": {
+      "balance": 3060000000,
+      "nonce": 0
     },
     "dai47676fc51706fd78864a05ae02e9fbb54d0b2893": {
       "balance": 2080000000,
@@ -263,6 +280,10 @@
     },
     "dai4b34f3e262dc3c881155a24a0170f093f154194d": {
       "balance": 120000000,
+      "nonce": 0
+    },
+    "dai4d35150e0420ba098b1a2d4609f795781529a9e5": {
+      "balance": 544702500000,
       "nonce": 0
     },
     "dai519905e0d26425f679796935988163e27698bd83": {
@@ -294,7 +315,7 @@
       "nonce": 0
     },
     "dai5ad01caf3cff882dcf0fab40c767d776b2699c51": {
-      "balance": 10326975000,
+      "balance": 132967125000,
       "nonce": 1
     },
     "dai5d96888dbe12c44fde4f8722e1ab5c0cba8d830a": {
@@ -349,6 +370,10 @@
       "balance": 210000000,
       "nonce": 0
     },
+    "dai923a6bc00d38469798f6762b572ab9fb8820b1ef": {
+      "balance": 360000000,
+      "nonce": 0
+    },
     "dai9280460d83065062aaf52b32753b5c3272c828b2": {
       "balance": 15165000000,
       "nonce": 0
@@ -369,6 +394,10 @@
       "balance": 300000000,
       "nonce": 0
     },
+    "dai988fb74740d7fcb7d1bb65edf474c42831e7c347": {
+      "balance": 180000000,
+      "nonce": 0
+    },
     "dai992454116ca7a5cfef9811703a37c04bc1b489a8": {
       "balance": 3742500000,
       "nonce": 0
@@ -381,12 +410,20 @@
       "balance": 120000000,
       "nonce": 0
     },
+    "daia17f3fbb867ce32d2b97787784e240aef806a4d5": {
+      "balance": 360000000,
+      "nonce": 0
+    },
     "daiaf54d5c1737ff0ae52c0d3b1e509f3395b546d49": {
       "balance": 2080000000,
       "nonce": 0
     },
     "daib0efdfd92198dbdf2beecc2cd985bb01a4994cd9": {
       "balance": 10000000,
+      "nonce": 0
+    },
+    "daib1e0df38cc30a242f88364e5499dcb87c727746b": {
+      "balance": 2700000000,
       "nonce": 0
     },
     "daib3d535340d6b64fb3704b8b764b9eb8f41dedf09": {
@@ -401,6 +438,14 @@
       "balance": 1745000000,
       "nonce": 0
     },
+    "daic29022b98c92c3f7dfac7038f5c205989d3601ae": {
+      "balance": 761000000,
+      "nonce": 2
+    },
+    "daic5aef98055b98247435f28ccddaf1708fe734967": {
+      "balance": 6000000000,
+      "nonce": 0
+    },
     "daic625534699bcf4dd1aba0c540a6989bdaeb78fb3": {
       "balance": 8265000000,
       "nonce": 1
@@ -411,6 +456,10 @@
     },
     "daic9416d1d04bfb2a500337b6bca6e88e6004979bc": {
       "balance": 27682500000,
+      "nonce": 0
+    },
+    "daid1d79fefae9bd0047b6425eef56d30d375fa4805": {
+      "balance": 5319000000,
       "nonce": 0
     },
     "daidba45cab8f4cda3eafbd47eca8f89e15d3be0098": {
@@ -445,12 +494,20 @@
         "aiVES": 4629625000
       }
     },
+    "daie8d6dcfb39900eb3047537e1979edcbca29a7863": {
+      "balance": 1,
+      "nonce": 0
+    },
     "daieb9016fdc7527ea87b458a458db0108a306bb19e": {
       "balance": 45911250000,
       "nonce": 0
     },
     "daiec17befd1d9780c52daac57426e033ca5bdb1437": {
       "balance": 2000000000,
+      "nonce": 0
+    },
+    "daied75ec41601111e605505aa750b8a5720125da14": {
+      "balance": 720000000,
       "nonce": 0
     },
     "daif3117fd9f64dd17fde977f2ddc6586b5d8a1a895": {
@@ -463,6 +520,10 @@
     },
     "daifac8d4e97982acaaebdef6c7669d3b9cb11a0ecf": {
       "balance": 295000000,
+      "nonce": 0
+    },
+    "daiff1019b1bd947d2f321611cfda65a651322a7625": {
+      "balance": 3160000000,
       "nonce": 0
     }
   }

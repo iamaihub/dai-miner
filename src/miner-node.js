@@ -122,7 +122,7 @@ import { needsHfModelLookup, searchModelsWithFallback, pickRelevantModels, forma
 import * as hfDatasetManager from './datasets/hf-dataset-manager.js';
 import { handleLocalDataset, queryDataset, enabledDatasetIds, servedDatasets } from './datasets/local-dataset.js';
 import { handleProgramHttp } from './programs/program-http.js';
-import { getProgram, listPrograms, launchProgram, ingestProgram, readArtifact, saveArtifact } from './programs/program-store.js';
+import { getProgram, listPrograms, launchProgram, ingestProgram, readArtifact, saveArtifact, artifactPath } from './programs/program-store.js';
 import { offerForJob } from './node-offer.js';
 import { openStateLog, roomFile } from './programs/state-log.js';
 import { serveHfDataset, pullHfDatasetFromPeer } from './datasets/hf-dataset-peer-serve.js';
@@ -4653,12 +4653,7 @@ export class DAIMinerNode {
           try { return this._allowances()?.list?.() || []; }
           catch { return []; }
         },
-        spawn: ({ bin }) => {
-          import('node:child_process').then(({ spawn }) => {
-            const child = spawn(bin, [], { detached: true, stdio: 'ignore' });
-            child.unref();
-          }).catch(() => {});
-        },
+        spawn: ({ id }) => { this._spawnProgramFile(id); },
         fetchArtifact: (record) => { this._fetchProgramArtifact(record).catch(() => {}); },
         // Same 1 DAI as a context-only skill: debit the publisher, credit this miner.
         // Callers that omit debitPublish (unit tests) publish with no charge.
@@ -8187,14 +8182,20 @@ export class DAIMinerNode {
         try { return this._allowances()?.list?.() || []; }
         catch { return []; }
       },
-      spawn: ({ bin }) => {
-        import('node:child_process').then(({ spawn }) => {
-          const child = spawn(bin, [], { detached: true, stdio: 'ignore' });
-          child.unref();
-        }).catch(() => {});
-      },
+      spawn: ({ id }) => { this._spawnProgramFile(id); },
       fetchArtifact: (rec) => { this._fetchProgramArtifact(rec).catch(() => {}); },
     });
+  }
+
+  _spawnProgramFile(id) {
+    const root = getBrainDataDir();
+    const file = id && root ? artifactPath(root, id) : '';
+    if (!file || !fs.existsSync(file)) return;
+    try { fs.chmodSync(file, 0o755); } catch { /* already executable, or the mode cannot change */ }
+    import('node:child_process').then(({ spawn }) => {
+      const child = spawn(file, [], { detached: true, stdio: 'ignore' });
+      child.unref();
+    }).catch(() => {});
   }
 
   async _fetchProgramArtifact(record) {
@@ -10888,7 +10889,7 @@ export class DAIMinerNode {
       await new Promise(r => setTimeout(r, Math.min(1000, earliest - Date.now())));
     }
 
-    // === Fixed 1 DAI per block + Strict Work Quality Filter ===
+    // === Work subsidy only when paid DAI fees are at least 1 DAI ===
     // Only results that passed validateResultWork are allowed in blocks.
     // Non-destructive take: results stay in the (persisted) queue until a block
     // that includes them is actually applied (_applyBlockState removes them by
@@ -10903,12 +10904,17 @@ export class DAIMinerNode {
     const dedupedResults = packJobResults(eligible, this.pendingBrainTransitions || []);
 
     // `tokens` on each result is the metered weight. The validator reads the same field.
-    const validWorkSubmissions = dedupedResults.map(r => ({
-      nodeId: r.minerWallet,
-      requestId: r.requestId,
-      proofHash: r.getResultHash ? r.getResultHash() : `result-${r.requestId}`,
-      tokens: workTokens(r),
-    }));
+    const validWorkSubmissions = dedupedResults.map(r => {
+      const fee = Math.floor(Number(r.settledFee));
+      return {
+        nodeId: r.minerWallet,
+        requestId: r.requestId,
+        proofHash: r.getResultHash ? r.getResultHash() : `result-${r.requestId}`,
+        tokens: workTokens(r),
+        settledFee: Number.isFinite(fee) && fee > 0 ? fee : 0,
+        currency: r.currency || 'DAI',
+      };
+    });
 
     // No AI work: share the keepalive with active peers (proposer excluded).
     const activePeersForReward = validWorkSubmissions.length === 0

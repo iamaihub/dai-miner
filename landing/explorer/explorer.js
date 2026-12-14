@@ -673,6 +673,81 @@
     return 'text';
   }
 
+  function mdInline(s) {
+    return s
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  }
+
+  function mdCells(line) {
+    return line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|');
+  }
+
+  function mdSep(line) {
+    return /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+  }
+
+  function renderMarkdown(raw) {
+    var text = esc(String(raw || '')).replace(/\r\n/g, '\n');
+    var fences = [];
+    text = text.replace(/```[^\n]*\n([\s\S]*?)```/g, function (_, code) {
+      fences.push('<pre><code>' + code.replace(/^\n|\n$/g, '') + '</code></pre>');
+      return '\u0000F' + (fences.length - 1) + '\u0000';
+    });
+    var lines = text.split('\n');
+    var out = [];
+    var list = null;
+    function closeList() {
+      if (!list) return;
+      out.push(list === 'ul' ? '</ul>' : '</ol>');
+      list = null;
+    }
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var fence = /^\u0000F(\d+)\u0000$/.exec(line.trim());
+      if (fence) { closeList(); out.push(fences[Number(fence[1])]); continue; }
+      if (/^\s*---\s*$/.test(line)) { closeList(); out.push('<hr>'); continue; }
+      if (/^\s*\|/.test(line) && i + 1 < lines.length && mdSep(lines[i + 1])) {
+        closeList();
+        var heads = mdCells(line);
+        var rows = [];
+        i += 2;
+        while (i < lines.length && /^\s*\|/.test(lines[i])) { rows.push(mdCells(lines[i])); i++; }
+        i--;
+        out.push('<table><thead><tr>' + heads.map(function (c) { return '<th>' + mdInline(c.trim()) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+          rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + mdInline(c.trim()) + '</td>'; }).join('') + '</tr>'; }).join('') +
+          '</tbody></table>');
+        continue;
+      }
+      var heading = /^(#{1,3}) (.*)$/.exec(line);
+      if (heading) {
+        closeList();
+        var level = heading[1].length;
+        out.push('<h' + level + '>' + mdInline(heading[2]) + '</h' + level + '>');
+        continue;
+      }
+      var bullet = /^[-*] (.*)$/.exec(line);
+      if (bullet) {
+        if (list !== 'ul') { closeList(); list = 'ul'; out.push('<ul>'); }
+        out.push('<li>' + mdInline(bullet[1]) + '</li>');
+        continue;
+      }
+      var numbered = /^\d+\. (.*)$/.exec(line);
+      if (numbered) {
+        if (list !== 'ol') { closeList(); list = 'ol'; out.push('<ol>'); }
+        out.push('<li>' + mdInline(numbered[1]) + '</li>');
+        continue;
+      }
+      if (!line.trim()) { closeList(); continue; }
+      closeList();
+      out.push('<p>' + mdInline(line) + '</p>');
+    }
+    closeList();
+    return out.join('');
+  }
+
   function showBytes(name, buf) {
     var body = $('exp-file-body');
     var bytes = new Uint8Array(buf);
@@ -688,11 +763,7 @@
     if (kind === 'md') {
       var md = document.createElement('div');
       md.className = 'exp-md';
-      md.innerHTML = esc(new TextDecoder().decode(bytes))
-        .replace(/^### (.*)$/gm, '<h3>$1</h3>')
-        .replace(/^## (.*)$/gm, '<h2>$1</h2>')
-        .replace(/^# (.*)$/gm, '<h1>$1</h1>')
-        .replace(/\n/g, '<br>');
+      md.innerHTML = renderMarkdown(new TextDecoder().decode(bytes));
       body.appendChild(md);
       return;
     }
@@ -824,10 +895,12 @@
     $('exp-say').value = '';
     if (CREATE_RE.test(say)) {
       appendSpaceLog(DaiSpace.createFromSpeech(say));
+      setSpeak('exp.space.speak', 'Speak');
       return;
     }
     if (!gate().talk) {
       appendSpaceLog(t('exp.access.noTalk', 'Visitors cannot talk here.'));
+      setSpeak('exp.space.speak', 'Speak');
       return;
     }
     var lead = 'You are the voice of this space. Do not check an identity and do not call a tool. Answer in one or two sentences.\n\n';
@@ -856,23 +929,45 @@
       });
   }
 
+  function setSpeak(key, fallback) {
+    var speakBtn = $('exp-speak');
+    if (speakBtn) speakBtn.textContent = t(key, fallback);
+  }
+
   function onSpeak() {
     var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
     var typed = ($('exp-say').value || '').trim();
     if (!Rec || typed) { sendSpace(typed); return; }
-    if (recognition) { try { recognition.stop(); } catch (e) { /* already stopped */ } }
+    if (recognition) {
+      try { recognition.onend = null; recognition.onerror = null; recognition.stop(); } catch (e) { /* already stopped */ }
+      recognition = null;
+      setSpeak('exp.space.speak', 'Speak');
+      return;
+    }
     recognition = new Rec();
     recognition.lang = document.documentElement.lang || 'en';
+    var sent = false;
     recognition.onresult = function (event) {
       var said = '';
       for (var i = event.resultIndex; i < event.results.length; i++) said += event.results[i][0].transcript;
-      $('exp-say').value = said.trim();
-      sendSpace(said.trim());
+      said = said.trim();
+      if (!said) return;
+      sent = true;
+      $('exp-say').value = said;
+      sendSpace(said);
     };
-    recognition.onerror = function () { sendSpace(($('exp-say').value || '').trim()); };
-    var speakBtn = $('exp-speak');
-    if (speakBtn) speakBtn.textContent = t('exp.space.listening', 'Listening…');
-    recognition.start();
+    recognition.onerror = function () {
+      try { recognition.stop(); } catch (e) { /* already stopped */ }
+      recognition = null;
+      setSpeak('exp.space.speak', 'Speak');
+    };
+    recognition.onend = function () {
+      recognition = null;
+      if (!sent) setSpeak('exp.space.speak', 'Speak');
+    };
+    setSpeak('exp.space.listening', 'Listening…');
+    try { recognition.start(); }
+    catch (e) { recognition = null; setSpeak('exp.space.speak', 'Speak'); }
   }
 
   function aiVisible() {

@@ -203,8 +203,25 @@
     return best;
   }
 
+  function typingTarget(el) {
+    if (!el || !el.tagName) return false;
+    var tag = el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    return !!el.isContentEditable;
+  }
+
+  function spaceHidden() {
+    var frame = document.getElementById('exp-space');
+    return !frame || frame.hidden;
+  }
+
   function onKey(e, down) {
     if (!st) return;
+    // A focused field, or a hidden world, is not a game controller.
+    if (typingTarget(e.target) || spaceHidden()) {
+      if (!down) keys[e.code] = false;
+      return;
+    }
     keys[e.code] = down;
     if (!down) return;
     if (e.code === 'Space') { e.preventDefault(); api.jump(); }
@@ -225,6 +242,9 @@
         listening = true;
         window.addEventListener('keydown', function (e) { onKey(e, true); });
         window.addEventListener('keyup', function (e) { onKey(e, false); });
+        window.addEventListener('focusin', function () {
+          if (typingTarget(document.activeElement)) keys = {};
+        });
         canvas.addEventListener('pointerdown', function (e) { dragX = e.clientX; });
         window.addEventListener('pointerup', function () { dragX = null; });
         window.addEventListener('pointermove', onDrag);

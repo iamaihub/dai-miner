@@ -2,13 +2,15 @@
  * Coinbase validation — never trust gossiped reward amounts.
  *
  * The block subsidy goes to AI workers weighted by the `tokens` field on each
- * job result, with a small proposer cut. A block with no AI work mints only
- * the keepalive. See src/rewards/reward.js.
+ * job result, with a small proposer cut, and only when the paid DAI job fees
+ * in that block add up to at least 1 DAI. Cheaper work mints nothing. A block
+ * with no AI work mints only the keepalive. See src/rewards/reward.js.
  */
 
 import {
   calculateBlockRewards,
   workTokens,
+  paidDaiFeesUdai,
   BLOCK_REWARD_UDAI,
   KEEPALIVE_UDAI,
   PROPOSER_CUT,
@@ -32,14 +34,20 @@ function proofHashFromResult(r) {
 }
 
 function workSubmissionsFromBlock(block) {
-  return (block.jobResults || []).map((r, i) => ({
-    nodeId: r.minerWallet || r.nodeId,
-    requestId: r.requestId,
-    proofHash: proofHashFromResult(r) || r.requestId || `work-${i}`,
-    // Deterministic compute weight — recomputed from the same hashed block fields
-    // the proposer used, so no self-reported token count is ever trusted.
-    tokens: workTokens(r),
-  })).filter(w => w.nodeId && w.requestId);
+  return (block.jobResults || []).map((r, i) => {
+    const fee = Math.floor(Number(r.settledFee));
+    return {
+      nodeId: r.minerWallet || r.nodeId,
+      requestId: r.requestId,
+      proofHash: proofHashFromResult(r) || r.requestId || `work-${i}`,
+      // Deterministic compute weight — recomputed from the same hashed block fields
+      // the proposer used, so no self-reported token count is ever trusted.
+      tokens: workTokens(r),
+      // Same settled fee the proposer read. A missing fee is zero.
+      settledFee: Number.isFinite(fee) && fee > 0 ? fee : 0,
+      currency: r.currency || 'DAI',
+    };
+  }).filter(w => w.nodeId && w.requestId);
 }
 
 // Compare actual vs expected worker rewards as a multiset keyed by the (unique per
@@ -59,10 +67,21 @@ function compareWorkers(actual, expected) {
 }
 
 function validateCoinbaseAmounts(block, coinbase, workSubmissions, proposer, sum, proposerScore) {
-  // Real AI work present → full block reward, split by delivered compute.
-  // The proposer's share is the parent-height score over 100. Worker amounts
-  // are not scaled. The unscaled remainder is not minted.
+  // Real AI work present. The 1 DAI subsidy is minted only when the paid DAI
+  // job fees in this block add up to at least 1 DAI. Below that, the block
+  // mints nothing. The proposer's share of a minted reward is the parent-height
+  // score over 100. Worker amounts are not scaled. The unscaled remainder is not minted.
   if (workSubmissions.length > 0) {
+    const paid = paidDaiFeesUdai(workSubmissions);
+    if (paid < BLOCK_REWARD_UDAI) {
+      if ((coinbase.totalNewSupply || 0) !== 0 || (coinbase.proposerReward || 0) !== 0) {
+        return { valid: false, reason: 'work block below 1 DAI of paid fees mints nothing' };
+      }
+      if ((coinbase.workerRewards || []).some(w => w.amount)) {
+        return { valid: false, reason: 'work block below 1 DAI of paid fees mints nothing' };
+      }
+      return { valid: true };
+    }
     if (coinbase.totalNewSupply !== BLOCK_REWARD_UDAI) {
       return { valid: false, reason: `v2 work-block totalNewSupply must be ${BLOCK_REWARD_UDAI}` };
     }

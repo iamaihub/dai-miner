@@ -1,10 +1,10 @@
 /**
  * A program record is the thing that was built. Peers store this JSON.
- * The artifact bytes are a separate file, written only by an explicit launch
- * fetch. Publishing does not copy Unity, and it does not publish on its own:
- * the caller has to pass confirmed: true from the ATTENTION card.
- * Unity is an MCP server on the node. The record names that engine.
- * The node does not download or spawn an editor.
+ * The artifact bytes are a separate file. Publishing a local path copies
+ * them. A gossiped record still arrives without bytes until a peer fetch.
+ * The caller has to pass confirmed: true from the ATTENTION card.
+ * A published program is an executable (state name `exec`). Unity is built
+ * into the node as the space. Older chess and document records still load.
  */
 
 import crypto from 'crypto';
@@ -46,7 +46,9 @@ export function normalizeProgram(input, ownerDefault = null) {
   const bytes = Number(input.artifact?.bytes);
   if (!Number.isInteger(bytes) || bytes < 0) throw new ProgramError('artifact bytes required');
   const stateName = input.state?.name;
-  if (stateName !== 'chess' && stateName !== 'document') throw new ProgramError('unknown state schema');
+  if (stateName !== 'chess' && stateName !== 'document' && stateName !== 'exec') {
+    throw new ProgramError('unknown state schema');
+  }
   const ops = Array.isArray(input.state?.ops) ? input.state.ops.map(String) : [];
   const snapshot = String(input.state?.snapshot || '');
   if (stateName === 'chess' && (snapshot !== 'fen' || !ops.includes('move'))) {
@@ -54,6 +56,9 @@ export function normalizeProgram(input, ownerDefault = null) {
   }
   if (stateName === 'document' && (snapshot !== 'text' || !ops.includes('patch'))) {
     throw new ProgramError('document state must snapshot text and allow patch');
+  }
+  if (stateName === 'exec' && snapshot !== 'file') {
+    throw new ProgramError('exec state must snapshot file');
   }
   let deterministic = input.deterministic === true;
   if ((engineName === 'browser-use' || engineName === 'browser') && deterministic) {
@@ -192,11 +197,22 @@ export function launchProgram({
   allowances = null,
   getAllowances = null,
   fetchArtifact = null,
+  spawn = null,
   channel = null,
   mode = 'play',
   now = null,
 } = {}) {
   if (!record?.id || !record.engine?.name) return { ok: false, error: 'program not found' };
+  const exec = record.engine.name === 'exec' || record.state?.name === 'exec';
+  if (exec) {
+    if (mode === 'open') return { ok: true, opened: true };
+    const grants = typeof getAllowances === 'function' ? (getAllowances() || []) : (allowances || []);
+    if (!programGrant(grants, record.id, now)) return { ok: false, error: 'no allowance for program' };
+    if (!channel) return { ok: false, error: 'channel required' };
+    if (typeof fetchArtifact === 'function') fetchArtifact(record);
+    if (typeof spawn === 'function') spawn({ id: record.id, entry: record.entry });
+    return { ok: true, launched: true, engine: 'exec' };
+  }
   const unity = record.engine.name === 'unity' || record.engine.name === 'unreal';
   if (unity && !unityMcpAttached(unityMcp)) {
     return { need: 'unity', via: 'mcp', ok: false };
