@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, globalShortcut, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, globalShortcut, dialog, webContents } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const fs = require('fs');
@@ -6,9 +6,9 @@ const os = require('os');
 const crypto = require('crypto');
 
 // Ubuntu 24.04+ tightens kernel user-namespace restrictions which breaks
-// Electron's Zygote sandbox (CLONE_NEWUSER fails with EINVAL).
-// Disabling the sandbox is safe for a local desktop app — there is no
-// untrusted web content being rendered.
+// Electron's Zygote sandbox (CLONE_NEWUSER fails with EINVAL). The sandbox
+// stays off so the process can start. The Explorer tab still loads ordinary
+// web pages in a guest webview that does not get nodeIntegration.
 app.commandLine.appendSwitch('no-sandbox');
 app.commandLine.appendSwitch('disable-setuid-sandbox');
 
@@ -71,6 +71,8 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Explorer is a guest webview. It is off unless this is set.
+      webviewTag: true,
     },
     title: 'DAI Miner',
   });
@@ -380,6 +382,19 @@ app.on('will-quit', () => {
     }
     minerNode.walletApiServer = null;
   }
+});
+
+// The Explorer webview asks for this once it attaches. Only a guest of this
+// window is accepted. A new window from a page loads in that same guest.
+ipcMain.handle('web:attach', (event, id) => {
+  const wc = webContents.fromId(Number(id));
+  if (!wc || wc.hostWebContents !== event.sender || wc._daiExplorer) return false;
+  wc._daiExplorer = true;
+  wc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) wc.loadURL(url);
+    return { action: 'deny' };
+  });
+  return true;
 });
 
 ipcMain.handle('get-logs', () => logs.slice(-300));
@@ -738,15 +753,19 @@ function _mcpListFromConfig(config) {
   }));
 }
 
-ipcMain.handle('datasets:pick-file', async () => {
+ipcMain.handle('datasets:pick-file', async (_event, options = {}) => {
   const parent = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
-  const result = await dialog.showOpenDialog(parent, {
-    title: 'Add a dataset file',
-    properties: ['openFile'],
-    filters: [
+  const title = typeof options?.title === 'string' && options.title ? options.title : 'Add a dataset file';
+  const filters = Array.isArray(options?.filters) && options.filters.length
+    ? options.filters
+    : [
       { name: 'Tables and text', extensions: ['csv', 'tsv', 'xlsx', 'json', 'jsonl', 'txt'] },
       { name: 'All files', extensions: ['*'] },
-    ],
+    ];
+  const result = await dialog.showOpenDialog(parent, {
+    title,
+    properties: ['openFile'],
+    filters,
   });
   if (result.canceled || !result.filePaths?.length) return null;
   return result.filePaths[0];

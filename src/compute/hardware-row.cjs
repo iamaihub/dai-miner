@@ -1,9 +1,10 @@
 'use strict';
 
 /**
- * Load-time QVAC row. All four values are strings, which is what
- * @qvac/llm-llamacpp requires. A request does not reload the model.
- * There is no n_threads field. The addon does not expose one.
+ * Load-time QVAC row. device, gpu_layers, ctx_size, and parallel stay
+ * strings on the status surface. The SDK load schema wants numbers for
+ * the last three; qvac-models coerces them at loadModel. A request does
+ * not reload the model. There is no n_threads field.
  */
 
 const { execFileSync } = require('child_process');

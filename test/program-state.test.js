@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -66,7 +67,7 @@ function chessRecord(owner) {
     id: 'chess-1',
     owner,
     title: 'Chess',
-    engine: { name: 'unreal', version: '5.4' },
+    engine: { name: 'unity', version: 'mcp' },
     artifact: { sha256: 'ab'.repeat(32), bytes: 12, transport: 'peer' },
     entry: 'chess',
     state: { name: 'chess', ops: ['move'], snapshot: 'fen' },
@@ -199,27 +200,22 @@ describe('program record', () => {
     expect(fs.existsSync(artifactPath(b, 'chess-1'))).toBe(false);
   });
 
-  it('does not start a container when Unreal is missing', () => {
-    let spawned = false;
+  it('does not fetch the artifact when Unity MCP is missing', () => {
     let fetched = false;
     const missing = launchProgram({
       record: chessRecord('daiowner'),
-      exists: () => false,
-      spawn: () => { spawned = true; },
+      unityMcp: [],
       fetchArtifact: () => { fetched = true; },
       allowances: [{ subject: { kind: 'program', id: 'chess-1' }, revoked: false }],
       channel: { id: 'c1' },
       mode: 'play',
     });
-    expect(missing).toEqual({ need: 'unreal', version: '5.4', ok: false });
-    expect(spawned).toBe(false);
+    expect(missing).toEqual({ need: 'unity', via: 'mcp', ok: false });
     expect(fetched).toBe(false);
 
     const present = launchProgram({
       record: chessRecord('daiowner'),
-      unrealPath: '/opt/UnrealEditor',
-      exists: (p) => p === '/opt/UnrealEditor',
-      spawn: () => { spawned = true; },
+      unityMcp: ['unity'],
       fetchArtifact: () => { fetched = true; },
       allowances: [{ subject: { kind: 'program', id: 'chess-1' }, revoked: false, expires: 4_000_000_000 }],
       channel: { id: 'c1' },
@@ -227,19 +223,18 @@ describe('program record', () => {
       now: 1_700_000_000,
     });
     expect(present.launched).toBe(true);
-    expect(spawned).toBe(true);
+    expect(present.engine).toBe('unity');
     expect(fetched).toBe(true);
 
-    spawned = false;
+    fetched = false;
     const opened = launchProgram({
       record: chessRecord('daiowner'),
-      unrealPath: '/opt/UnrealEditor',
-      exists: (p) => p === '/opt/UnrealEditor',
-      spawn: () => { spawned = true; },
+      unityMcp: [{ id: 'unity-editor' }],
+      fetchArtifact: () => { fetched = true; },
       mode: 'open',
     });
     expect(opened.opened).toBe(true);
-    expect(spawned).toBe(false);
+    expect(fetched).toBe(false);
   });
 
   it('refuses a deterministic browser and a profile-less flag', () => {
@@ -341,5 +336,74 @@ describe('program record', () => {
     expect(js).toContain('confirmed: true');
     const cascade = fs.readFileSync(path.join(nodeRoot, 'src/ai/task-cascade.js'), 'utf8');
     expect(cascade).toContain("case 'program-launch'");
+  });
+
+  it('hashes a local file and charges only when debitPublish is set', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dai-prog-fee-'));
+    const file = path.join(root, 'board.bin');
+    const bytes = Buffer.from('hello-program');
+    fs.writeFileSync(file, bytes);
+    const digest = crypto.createHash('sha256').update(bytes).digest('hex');
+    let debits = 0;
+    let refunds = 0;
+    const record = {
+      ...chessRecord('daiowner'),
+      artifact: { transport: 'peer' },
+      path: file,
+    };
+    const ctx = {
+      root,
+      isLocal: true,
+      owner: 'daiowner',
+      debitPublish: () => { debits += 1; return { ok: true }; },
+      refundPublish: () => { refunds += 1; },
+    };
+    const post = (body, extra = {}) => {
+      const req = {
+        method: 'POST',
+        headers: {},
+        on(ev, cb) {
+          if (ev === 'data') cb(JSON.stringify(body));
+          if (ev === 'end') cb();
+        },
+      };
+      const response = { statusCode: 0, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(payload) { this.body = payload; } };
+      handleProgramHttp(req, response, { ...ctx, ...extra, url: new URL('http://127.0.0.1/api/programs/publish') });
+      return response;
+    };
+
+    const ok = post({ ...record, confirmed: true });
+    expect(ok.statusCode).toBe(200);
+    expect(debits).toBe(1);
+    expect(refunds).toBe(0);
+    const program = JSON.parse(ok.body).program;
+    expect(program.artifact.sha256).toBe(digest);
+    expect(program.artifact.bytes).toBe(bytes.length);
+    expect(fs.existsSync(artifactPath(root, 'chess-1'))).toBe(false);
+
+    const missing = post({ ...record, confirmed: true, id: 'chess-2', path: path.join(root, 'missing.bin') });
+    expect(missing.statusCode).toBe(400);
+    expect(debits).toBe(1);
+    expect(listPrograms(root).some((p) => p.id === 'chess-2')).toBe(false);
+
+    const emptyPath = path.join(root, 'empty.bin');
+    fs.writeFileSync(emptyPath, Buffer.alloc(0));
+    const empty = post({ ...record, confirmed: true, id: 'chess-4', path: emptyPath });
+    expect(empty.statusCode).toBe(400);
+    expect(debits).toBe(1);
+
+    const bad = post({ ...record, confirmed: true, id: 'Bad', path: file });
+    expect(bad.statusCode).toBe(400);
+    expect(debits).toBe(2);
+    expect(refunds).toBe(1);
+    expect(listPrograms(root).some((p) => p.id === 'Bad')).toBe(false);
+
+    const poor = post({ ...record, confirmed: true, id: 'chess-3', path: file }, {
+      debitPublish: () => ({ ok: false, status: 402, error: 'Insufficient balance', balance: 0, required: 1000000000 }),
+    });
+    expect(poor.statusCode).toBe(402);
+    expect(JSON.parse(poor.body).error).toBe('Insufficient balance');
+    expect(listPrograms(root).some((p) => p.id === 'chess-3')).toBe(false);
+    expect(debits).toBe(2);
   });
 });

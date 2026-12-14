@@ -9,8 +9,15 @@
  */
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
+import path from 'path';
+import { pathToFileURL } from 'url';
 const require = createRequire(import.meta.url);
-const { buildClusterModelConfig, configureCluster, clusterView } = require('../src/checker/utils/qvac-models.js');
+const { buildClusterModelConfig, configureCluster, clusterView, llmHardwareNumbers } = require('../src/checker/utils/qvac-models.js');
+const sdkRoot = path.resolve(path.dirname(require.resolve('@qvac/sdk')), '../..');
+const schemaUrl = pathToFileURL(path.join(
+  sdkRoot,
+  'node_modules/@qvac/inference/dist/schemas/llamacpp-config.js',
+)).href;
 
 describe('buildClusterModelConfig', () => {
   it('builds an equal-weight layer-split config for N peers', () => {
@@ -41,6 +48,34 @@ describe('buildClusterModelConfig', () => {
   it('returns null when peers and device aliases are mismatched', () => {
     expect(buildClusterModelConfig(['a'], ['x', 'y'])).toBeNull();
     expect(buildClusterModelConfig(['a', 'b'], ['x'])).toBeNull();
+  });
+});
+
+describe('llmHardwareNumbers', () => {
+  it('turns the hardware-row strings into the numbers the SDK schema accepts', async () => {
+    const { llmConfigBaseSchema } = await import(schemaUrl);
+    const row = { device: 'gpu', gpu_layers: '99', ctx_size: '16384', parallel: '4' };
+    const cfg = llmHardwareNumbers(row);
+    expect(cfg).toEqual({ device: 'gpu', gpu_layers: 99, ctx_size: 16384, parallel: 4 });
+    expect(llmConfigBaseSchema.safeParse({ verbosity: 0, ...cfg }).success).toBe(true);
+    const strings = llmConfigBaseSchema.safeParse({
+      verbosity: 0,
+      device: 'gpu',
+      gpu_layers: '99',
+      ctx_size: '16384',
+      parallel: '4',
+    });
+    expect(strings.success).toBe(false);
+    const paths = strings.error.issues.map((issue) => issue.path.join('.'));
+    expect(paths).toEqual(expect.arrayContaining(['ctx_size', 'gpu_layers', 'parallel']));
+  });
+
+  it('keeps a CPU row with zero gpu layers and refuses parallel below 1', () => {
+    expect(llmHardwareNumbers({
+      device: 'cpu', gpu_layers: '0', ctx_size: '2048', parallel: '1',
+    })).toEqual({ device: 'cpu', gpu_layers: 0, ctx_size: 2048, parallel: 1 });
+    expect(llmHardwareNumbers({ parallel: '0', gpu_layers: 99, ctx_size: 4096 }).parallel).toBe(1);
+    expect(llmHardwareNumbers({}).ctx_size).toBe(2048);
   });
 });
 

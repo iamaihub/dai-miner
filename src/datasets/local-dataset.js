@@ -10,7 +10,7 @@
  *
  * A leased query returns only sidecar.columns. Email headers are left out of
  * that list unless the operator named them. sensitivity "local" answers only
- * a truly local caller. The raw file route answers only for "public".
+ * a truly local caller. The raw file route answers a local caller for any stored file, and everyone else only for a public file.
  */
 
 import crypto from 'crypto';
@@ -605,6 +605,43 @@ export function servedDatasets(root) {
     .map(d => ({ id: d.id, sensitivity: d.sensitivity }));
 }
 
+const FILE_TYPES = {
+  html: 'text/html; charset=utf-8',
+  htm: 'text/html; charset=utf-8',
+  md: 'text/markdown; charset=utf-8',
+  markdown: 'text/markdown; charset=utf-8',
+  txt: 'text/plain; charset=utf-8',
+  json: 'application/json; charset=utf-8',
+  pdf: 'application/pdf',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+};
+
+export function fileContentType(name, bytes) {
+  const ext = String(name || '').toLowerCase().split('.').pop();
+  if (FILE_TYPES[ext]) return FILE_TYPES[ext];
+  const head = Buffer.isBuffer(bytes) ? bytes.subarray(0, 15).toString('utf8').trim().toLowerCase() : '';
+  if (head.startsWith('<')) return 'text/html; charset=utf-8';
+  if (head.startsWith('%pdf-')) return 'application/pdf';
+  return 'application/octet-stream';
+}
+
+/** Local callers can read a stored file. Everyone else gets a public file only. */
+export function readDatasetBytes(root, id, { local = false } = {}) {
+  if (!local) return readPublicFile(root, id);
+  const loaded = loadVerified(root, safeId(id));
+  if (!loaded) {
+    const err = new Error('dataset not found');
+    err.status = 404;
+    throw err;
+  }
+  return { bytes: loaded.bytes, sha256: loaded.sidecar.sha256, file: loaded.sidecar.file };
+}
+
 export function readPublicFile(root, id) {
   const loaded = loadVerified(root, safeId(id));
   if (!loaded) {
@@ -700,9 +737,10 @@ export function handleLocalDataset(req, res, ctx) {
 
   if (req.method === 'GET' && action === 'file') {
     try {
-      const file = readPublicFile(root, id);
+      const file = readDatasetBytes(root, id, { local });
       res.statusCode = 200;
-      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Type', fileContentType(file.file, file.bytes));
+      res.setHeader('Content-Disposition', `inline; filename="${String(file.file).replace(/"/g, '')}"`);
       res.setHeader('X-Content-Sha256', file.sha256);
       res.end(file.bytes);
     } catch (err) {

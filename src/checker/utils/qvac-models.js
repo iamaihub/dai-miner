@@ -21,8 +21,9 @@ const DEFAULT_MODEL = process.env.QVAC_DEFAULT_MODEL || 'QWEN3_1_7B_INST_Q4';
 const MAX_RESIDENT  = Math.max(1, parseInt(process.env.QVAC_MAX_RESIDENT || '2', 10));
 const ENABLED       = process.env.QVAC_DISABLED !== '1';
 
-// The hardware row replaces the old QVAC_CTX_SIZE pin. device, gpu_layers,
-// ctx_size, and parallel are strings. A request does not change them.
+// The hardware row replaces the old QVAC_CTX_SIZE pin. Status keeps the
+// row's strings. loadModel gets numbers (see llmHardwareNumbers). A
+// request does not change the row.
 const { selectHardwareRow, readHardwareReport } = require('../../compute/hardware-row.cjs');
 function chosenHardwareRow() {
   const injected = globalThis.__DAI_HARDWARE_ROW;
@@ -124,7 +125,7 @@ function privateIpv4() {
 }
 
 // Live settings. Env vars are the defaults; configureCluster() overlays
-// config.json, and the Settings → Devices panel updates this without a restart.
+// config.json, and the Devices tab updates this without a restart.
 // Model loads read it, so a phone that joined is picked up on the next load.
 const _clusterRuntime = {
   topic: RPC_TOPIC,
@@ -522,6 +523,24 @@ function buildClusterModelConfig(peerUrls, deviceAliases) {
   };
 }
 
+// The hardware row stores gpu_layers, ctx_size, and parallel as strings.
+// @qvac/sdk's llm modelConfig schema is z.number() for those three fields
+// and rejects the strings ("expected number, received string"), so the
+// model never loads and chat reports no output. device stays a string.
+function llmHardwareNumbers(row = {}) {
+  const num = (value, fallback) => {
+    const n = typeof value === 'number' ? value : Number.parseInt(value, 10);
+    return Number.isFinite(n) ? Math.trunc(n) : fallback;
+  };
+  const parallel = num(row.parallel, 1);
+  return {
+    device: row.device != null && String(row.device) !== '' ? String(row.device) : 'cpu',
+    gpu_layers: num(row.gpu_layers, 0),
+    ctx_size: num(row.ctx_size, 2048),
+    parallel: parallel >= 1 ? parallel : 1,
+  };
+}
+
 // Find other RPC workers on the same private topic. Never throws and never
 // hangs past discoverTimeoutMs — an empty result just means "load solo",
 // clustering must never be a hard dependency for inference to work at all.
@@ -769,17 +788,18 @@ async function getModelId(requested, loadOpts = {}) {
   const loadOnce = async (src, label, clusterModelConfig) => {
     console.log(`[qvac] Loading model ${name}${label ? ` (${label})` : ''}...`);
     const extra = loadConfigFor(name, sdk, loadOpts.modelConfig);
-    const row = HARDWARE_ROW;
+    const row = llmHardwareNumbers(HARDWARE_ROW);
     // Cluster may name its own device list. ctx_size and parallel stay on
     // the hardware row, so one request cannot reload a larger context.
+    // Those three fields are numbers: the SDK schema rejects strings.
     const llmConfig = {
       verbosity: 0,
       ...(clusterModelConfig || {}),
       ...extra,
       device: clusterModelConfig?.device || row.device,
-      gpu_layers: String(row.gpu_layers),
-      ctx_size: String(row.ctx_size),
-      parallel: String(row.parallel),
+      gpu_layers: row.gpu_layers,
+      ctx_size: row.ctx_size,
+      parallel: row.parallel,
     };
     const modelId = await sdk.loadModel({
       modelSrc: src,
@@ -1571,6 +1591,7 @@ module.exports = {
   typeForConstant,
   residentCapFor,
   buildClusterModelConfig,
+  llmHardwareNumbers,
   configureCluster,
   clusterView,
   discoverClusterPeers,

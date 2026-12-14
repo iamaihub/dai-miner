@@ -71,11 +71,11 @@
   }
 
   function loading(el, msg) {
-    el.innerHTML = '<div class="xcard p-6 text-center muted"><span class="spin"></span> ' + esc(msg || t('exp.loading', 'Loading…')) + '</div>';
+    el.innerHTML = '<div class="tree-note muted"><span class="spin"></span> ' + esc(msg || t('exp.loading', 'Loading…')) + '</div>';
   }
 
   function errorBox(el, msg) {
-    el.innerHTML = '<div class="xcard p-6 text-center" style="color:#b91c1c">' + esc(msg) + '</div>';
+    el.innerHTML = '<div class="tree-note" style="color:#b91c1c">' + esc(msg) + '</div>';
   }
 
   function api(path) {
@@ -92,6 +92,129 @@
     $('view-result').style.display = blocks ? 'none' : '';
     $('tab-blocks').classList.toggle('active', blocks);
     $('tab-result').classList.toggle('active', !blocks);
+    $('tab-blocks').setAttribute('aria-expanded', blocks ? 'true' : 'false');
+    $('tab-result').setAttribute('aria-expanded', blocks ? 'false' : 'true');
+  }
+
+  function showMode(which) {
+    var human = which !== 'ai';
+    $('exp-human').hidden = !human;
+    $('exp-ai').hidden = human;
+    $('mode-human').classList.toggle('active', human);
+    $('mode-ai').classList.toggle('active', !human);
+    $('mode-human').setAttribute('aria-selected', human ? 'true' : 'false');
+    $('mode-ai').setAttribute('aria-selected', human ? 'false' : 'true');
+    document.documentElement.classList.toggle('exp-human', human);
+  }
+
+  function fullscreenOn() {
+    return document.body.classList.contains('exp-immersive');
+  }
+
+  function setFullscreenLabel() {
+    var btn = $('exp-fullscreen');
+    if (!btn) return;
+    var on = fullscreenOn();
+    btn.setAttribute('data-i18n', on ? 'exp.fullscreen.exit' : 'exp.fullscreen');
+    btn.textContent = t(on ? 'exp.fullscreen.exit' : 'exp.fullscreen', on ? 'Exit' : 'Full Screen');
+  }
+
+  function enterBrowserFullscreen() {
+    var root = document.documentElement;
+    var req = root.requestFullscreen || root.webkitRequestFullscreen;
+    if (!req) return;
+    try {
+      var ret = req.call(root);
+      if (ret && typeof ret.catch === 'function') ret.catch(function () {});
+    } catch (e) { /* immersive layout still hides the chrome */ }
+  }
+
+  function toggleFullscreen() {
+    if (fullscreenOn()) {
+      document.body.classList.remove('exp-immersive');
+      var exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit && (document.fullscreenElement || document.webkitFullscreenElement)) {
+        try {
+          var ret = exit.call(document);
+          if (ret && typeof ret.catch === 'function') ret.catch(function () {});
+        } catch (e) {}
+      }
+    } else {
+      var drawer = document.getElementById('mobile-drawer');
+      var burger = document.getElementById('hamburger');
+      if (drawer) drawer.classList.remove('open');
+      if (burger) burger.classList.remove('open');
+      document.body.classList.add('exp-immersive');
+      enterBrowserFullscreen();
+    }
+    setFullscreenLabel();
+  }
+
+  function spaceFrame() {
+    return $('exp-space');
+  }
+
+  function spaceFullscreenOn() {
+    var active = document.fullscreenElement || document.webkitFullscreenElement;
+    return !!(active && active.id === 'exp-space') || !!(spaceFrame() && spaceFrame().classList.contains('exp-space-fill'));
+  }
+
+  function setSpaceFullscreenLabel(on) {
+    var btn = $('exp-space-fs');
+    if (!btn) return;
+    if (on == null) on = spaceFullscreenOn();
+    btn.setAttribute('data-i18n', on ? 'exp.fullscreen.exit' : 'exp.fullscreen');
+    btn.textContent = t(on ? 'exp.fullscreen.exit' : 'exp.fullscreen', on ? 'Exit' : 'Full Screen');
+  }
+
+  function toggleSpaceFullscreen() {
+    var frame = spaceFrame();
+    if (!frame) return;
+    if (spaceFullscreenOn()) {
+      frame.classList.remove('exp-space-fill');
+      var exit = document.exitFullscreen || document.webkitExitFullscreen;
+      var active = document.fullscreenElement || document.webkitFullscreenElement;
+      if (exit && active && active.id === 'exp-space') {
+        try {
+          var gone = exit.call(document);
+          if (gone && typeof gone.catch === 'function') gone.catch(function () {});
+        } catch (e) {}
+      }
+      setSpaceFullscreenLabel(false);
+      return;
+    }
+    var req = frame.requestFullscreen || frame.webkitRequestFullscreen;
+    if (!req) {
+      frame.classList.add('exp-space-fill');
+      setSpaceFullscreenLabel();
+      return;
+    }
+    try {
+      var ret = req.call(frame);
+      setSpaceFullscreenLabel(true);
+      if (ret && typeof ret.then === 'function') {
+        ret.then(function () { setSpaceFullscreenLabel(true); }).catch(function () {
+          frame.classList.add('exp-space-fill');
+          setSpaceFullscreenLabel(true);
+        });
+      }
+    } catch (e) {
+      frame.classList.add('exp-space-fill');
+      setSpaceFullscreenLabel(true);
+    }
+  }
+
+  function onFullscreenChange() {
+    var active = document.fullscreenElement || document.webkitFullscreenElement;
+    if (!active && fullscreenOn()) {
+      document.body.classList.remove('exp-immersive');
+      setFullscreenLabel();
+    }
+    if (!active || active.id !== 'exp-space') {
+      var frame = spaceFrame();
+      if (frame && active && active.id !== 'exp-space') frame.classList.remove('exp-space-fill');
+    }
+    setSpaceFullscreenLabel();
   }
 
   // ── network summary ────────────────────────────────────────────────────────
@@ -121,31 +244,30 @@
     api('/api/explorer/blocks?page=' + page + '&limit=' + PAGE_SIZE).then(function (data) {
       var blocks = data.blocks || [];
       if (!blocks.length) {
-        el.innerHTML = '<div class="xcard p-6 text-center muted">' + esc(t('exp.noblocks', 'No blocks yet')) + '</div>';
+        el.innerHTML = '<div class="tree-note muted">' + esc(t('exp.noblocks', 'No blocks yet')) + '</div>';
         return;
       }
       var rows = blocks.map(function (b) {
         var rw = rewardTotal(b.reward);
         return '' +
-          '<div class="xcard xrow p-4 flex items-center justify-between gap-4 cursor-pointer" data-height="' + esc(b.height) + '">' +
-            '<div class="min-w-0">' +
-              '<div class="neon mono text-[18px]">#' + esc(b.height) + '</div>' +
-              '<div class="muted mono text-[13px] truncate" title="' + esc(b.miner || '') + '">' + esc(shortHash(b.miner, 12)) + '</div>' +
-            '</div>' +
-            '<div class="text-right shrink-0">' +
-              '<div class="mono text-[15px]">' + (rw > 0 ? '+' + esc(dai(rw)) + ' DAI' : '—') + '</div>' +
-              '<div class="muted mono text-[13px]">' +
-                esc(b.txCount || 0) + ' tx' +
-                (b.jobCount ? ' · ' + esc(b.jobCount) + ' job' + (b.jobCount === 1 ? '' : 's') : '') +
-                ' · ' + esc(ago(b.timestamp)) +
-              '</div>' +
-            '</div>' +
+          '<div class="tree-file" data-height="' + esc(b.height) + '">' +
+            '<span class="tree-file-glyph" aria-hidden="true"></span>' +
+            '<span class="tree-file-name neon mono">#' + esc(b.height) + '</span>' +
+            '<span class="tree-file-meta muted mono" title="' + esc(b.miner || '') + '">' +
+              esc(shortHash(b.miner, 10)) +
+              ' · ' + esc(b.txCount || 0) + ' tx' +
+              (b.jobCount ? ' · ' + esc(b.jobCount) + ' job' + (b.jobCount === 1 ? '' : 's') : '') +
+              ' · ' + esc(ago(b.timestamp)) +
+            '</span>' +
+            '<span class="tree-file-reward mono' + (rw > 0 ? ' neon' : ' muted') + '">' +
+              (rw > 0 ? '+' + esc(dai(rw)) + ' DAI' : '—') +
+            '</span>' +
           '</div>';
       }).join('');
 
       el.innerHTML =
-        '<div class="flex flex-col gap-2">' + rows + '</div>' +
-        '<div class="flex items-center justify-between mt-4">' +
+        '<div class="tree-files">' + rows + '</div>' +
+        '<div class="tree-pager">' +
           '<button id="prev" class="xtab px-4 py-2 rounded-[6px] text-[15px]"' + (page === 0 ? ' disabled style="opacity:.45;cursor:default"' : '') + '>← ' + esc(t('exp.newer', 'Newer')) + '</button>' +
           '<span class="muted mono text-[14px]">' + esc(t('exp.page', 'Page')) + ' ' + (page + 1) + '</span>' +
           '<button id="next" class="xtab px-4 py-2 rounded-[6px] text-[15px]">' + esc(t('exp.older', 'Older')) + ' →</button>' +
@@ -329,16 +451,486 @@
         return;
       }
 
-      el.innerHTML = '<div class="xcard p-6 text-center muted">' + esc(t('exp.noresults', 'No results for')) + ' "' + esc(q) + '"</div>';
+      el.innerHTML = '<div class="tree-note muted">' + esc(t('exp.noresults', 'No results for')) + ' "' + esc(q) + '"</div>';
     }).catch(function (e) { errorBox(el, e.message); });
   }
 
   // ── boot ───────────────────────────────────────────────────────────────────
+  var programs = [];
+  var datasets = [];
+  var spacePrivate = true;
+  var spaceHistory = [];
+  var recognition = null;
+  var viewAsVisitor = false;
+  var CREATE_RE = /\b(add|create|build|place|remove|spawn|put|delete)\b/i;
+
+  function pinnedRows() {
+    return Array.prototype.map.call(document.querySelectorAll('#exp-pinned .exp-app'), function (card) {
+      return {
+        pinned: true,
+        name: (card.querySelector('h2') || {}).textContent || '',
+        desc: (card.querySelector('p') || {}).textContent || '',
+        where: (card.querySelector('.exp-host') || {}).textContent || '',
+        href: card.getAttribute('href') || '',
+        kind: t('exp.kind.pinned', 'Pinned'),
+      };
+    });
+  }
+
+  function isFileProgram(p) {
+    return (p.state && p.state.name === 'document') || (p.engine && p.engine.name === 'document');
+  }
+
+  function fileRows() {
+    var fromPrograms = programs.filter(isFileProgram).map(function (p) {
+      return { source: 'p', id: p.id, name: p.title || p.id, desc: p.entry || 'file', where: p.id, kind: 'file' };
+    });
+    var fromFiles = datasets.map(function (d) {
+      return { source: 'd', id: d.id, name: d.title || d.id, desc: d.file || d.description || 'file', where: d.id, kind: 'file' };
+    });
+    return fromFiles.concat(fromPrograms);
+  }
+
+  function programRows() {
+    return programs.filter(function (p) { return !isFileProgram(p); }).map(function (p) {
+      var engine = (p.engine && p.engine.name) || '';
+      return {
+        source: 'run',
+        id: p.id,
+        name: p.title || p.id || '',
+        desc: 'runs on this computer',
+        where: p.id || '',
+        kind: engine || 'program',
+      };
+    });
+  }
+
+  function matches(row, q) {
+    if (!q) return true;
+    var blob = (row.name + ' ' + row.desc + ' ' + row.where + ' ' + row.kind).toLowerCase();
+    return blob.indexOf(q) !== -1;
+  }
+
+  function cardHtml(row, label) {
+    return '<button type="button" class="exp-app" data-open="' + esc(row.source + '/' + row.id) + '">'
+      + '<div class="exp-app-top"><span class="exp-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 18 L12 4 L20 18 Z"/></svg></span>'
+      + '<span class="exp-host">' + esc(row.where) + '</span></div>'
+      + '<h2>' + esc(row.name) + '</h2>'
+      + '<p>' + esc(row.desc) + '</p>'
+      + '<span class="exp-open">' + esc(label) + '</span></button>';
+  }
+
+  function bindOpen(box) {
+    Array.prototype.forEach.call(box.querySelectorAll('[data-open]'), function (btn) {
+      btn.addEventListener('click', function () {
+        location.hash = btn.getAttribute('data-open').indexOf('run/') === 0
+          ? btn.getAttribute('data-open')
+          : 'file/' + btn.getAttribute('data-open');
+      });
+    });
+  }
+
+  function renderPrograms() {
+    var q = ($('exp-find') && $('exp-find').value || '').trim().toLowerCase();
+    var box = $('exp-programs');
+    var filesBox = $('exp-files');
+    var pinned = pinnedRows().filter(function (row) { return matches(row, q); });
+    var rows = programRows().filter(function (row) { return matches(row, q); });
+    var files = fileRows().filter(function (row) { return matches(row, q); });
+    Array.prototype.forEach.call(document.querySelectorAll('#exp-pinned .exp-app'), function (card) {
+      var name = ((card.querySelector('h2') || {}).textContent || '').toLowerCase();
+      var host = ((card.querySelector('.exp-host') || {}).textContent || '').toLowerCase();
+      var desc = ((card.querySelector('p') || {}).textContent || '').toLowerCase();
+      card.hidden = !!q && (name + ' ' + host + ' ' + desc).indexOf(q) === -1;
+    });
+    if (filesBox) {
+      filesBox.innerHTML = files.length
+        ? files.map(function (row) { return cardHtml(row, t('exp.file.open', 'Open')); }).join('')
+        : '<p class="muted" style="margin:0">' + esc(t('exp.files.empty', 'No shared files on this node yet.')) + '</p>';
+      bindOpen(filesBox);
+    }
+    if (!box) return;
+    if (!rows.length) {
+      box.innerHTML = '<p class="muted" style="margin:0">' + esc(q
+        ? t('exp.noresults', 'No results for')
+        : t('exp.programs.empty', 'No programs that run on this node yet.')) + '</p>';
+    } else {
+      box.innerHTML = rows.map(function (row) { return cardHtml(row, t('exp.program.run', 'Runs here')); }).join('');
+      bindOpen(box);
+    }
+    var body = $('exp-table-body');
+    if (!body) return;
+    var all = pinned.concat(files).concat(rows);
+    body.innerHTML = all.map(function (row) {
+      var open = row.pinned ? '' : (row.source === 'run' ? 'run/' + row.id : (row.source ? 'file/' + row.source + '/' + row.id : ''));
+      return '<tr data-href="' + esc(row.href || '') + '" data-open="' + esc(open) + '">'
+        + '<td>' + esc(row.name) + '</td><td>' + esc(row.kind) + '</td><td>' + esc(row.where) + '</td></tr>';
+    }).join('');
+    Array.prototype.forEach.call(body.querySelectorAll('tr'), function (tr) {
+      tr.addEventListener('click', function () {
+        var open = tr.getAttribute('data-open');
+        var href = tr.getAttribute('data-href');
+        if (open) location.hash = open;
+        else if (href) window.open(href, '_blank', 'noopener');
+      });
+    });
+  }
+
+  function loadPrograms() {
+    var pending = 2;
+    function done() { if (--pending === 0) { renderPrograms(); applyExplorerHash(); } }
+    api('/api/programs').then(function (data) {
+      programs = (data && data.programs) || [];
+    }).catch(function () { programs = []; }).then(done);
+    api('/api/datasets').then(function (data) {
+      datasets = (data && data.datasets) || [];
+    }).catch(function () { datasets = []; }).then(done);
+  }
+
+  function hideStages() {
+    $('exp-list').hidden = true;
+    $('exp-list-tools').hidden = true;
+    $('exp-space').hidden = true;
+    if ($('exp-file')) $('exp-file').hidden = true;
+    if ($('exp-run')) $('exp-run').hidden = true;
+    if (window.DaiSpace) DaiSpace.stop();
+  }
+
+  function showList() {
+    hideStages();
+    $('exp-list').hidden = false;
+    $('exp-list-tools').hidden = false;
+  }
+
+  function setProgramView(which) {
+    var table = which === 'table';
+    $('view-cards').classList.toggle('active', !table);
+    $('view-table').classList.toggle('active', table);
+    $('exp-table').hidden = !table;
+    Array.prototype.forEach.call(document.querySelectorAll('#exp-list .exp-market, #exp-list .exp-block-title'), function (el) {
+      el.hidden = table;
+    });
+  }
+
+  function readAccess() {
+    try { return JSON.parse(localStorage.getItem('dai.space.access') || '{}'); }
+    catch (e) { return {}; }
+  }
+
+  function gate() {
+    var saved = {
+      move: $('ac-move') ? $('ac-move').checked : true,
+      talk: $('ac-talk') ? $('ac-talk').checked : true,
+      create: $('ac-create') ? $('ac-create').checked : false,
+      take: $('ac-take') ? $('ac-take').checked : true,
+    };
+    if (!viewAsVisitor) return { move: true, talk: true, create: true, take: true, owner: true };
+    return { move: saved.move, talk: saved.talk, create: saved.create, take: saved.take, owner: false };
+  }
+
+  function pushGate() {
+    if (window.DaiSpace) DaiSpace.setGate(gate());
+    var btn = $('exp-as-visitor');
+    if (btn) btn.textContent = t(viewAsVisitor ? 'exp.access.owner' : 'exp.access.visitor', viewAsVisitor ? 'View as owner' : 'View as visitor');
+    refreshInv();
+  }
+
+  function refreshInv() {
+    var el = $('exp-inv');
+    if (el && window.DaiSpace) el.textContent = DaiSpace.summary();
+  }
+
+  function loadBalance() {
+    api('/api/wallet/balance').then(function (b) {
+      var n = Number(b.balance || 0) / 1e9;
+      var shown = (Math.abs(n) >= 1 ? n.toFixed(4) : n.toFixed(6)).replace(/\.?0+$/, '') || '0';
+      if ($('exp-balance')) $('exp-balance').textContent = shown + ' DAI';
+    }).catch(function () {});
+  }
+
+  function openWorld() {
+    hideStages();
+    $('exp-space').hidden = false;
+    if ($('exp-space-title')) $('exp-space-title').textContent = t('exp.space.title', 'Your space');
+    if (window.DaiSpace) {
+      DaiSpace.mount($('exp-world'));
+      DaiSpace.start();
+      pushGate();
+    }
+    loadBalance();
+  }
+
+  function sniffName(name, bytes) {
+    var parts = String(name || '').toLowerCase().split('.');
+    var ext = parts.length > 1 ? parts.pop() : '';
+    var head = '';
+    try { head = new TextDecoder().decode(bytes.subarray ? bytes.subarray(0, 16) : bytes.slice(0, 16)).trim().toLowerCase(); }
+    catch (e) { head = ''; }
+    if (ext === 'html' || ext === 'htm' || head.charAt(0) === '<') return 'html';
+    if (ext === 'md' || ext === 'markdown') return 'md';
+    if (ext === 'pdf' || head.indexOf('%pdf') === 0) return 'pdf';
+    if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].indexOf(ext) >= 0) return 'image';
+    return 'text';
+  }
+
+  function showBytes(name, buf) {
+    var body = $('exp-file-body');
+    var bytes = new Uint8Array(buf);
+    var kind = sniffName(name, bytes);
+    body.innerHTML = '';
+    if (kind === 'html') {
+      var frame = document.createElement('iframe');
+      frame.setAttribute('sandbox', '');
+      frame.srcdoc = new TextDecoder().decode(bytes);
+      body.appendChild(frame);
+      return;
+    }
+    if (kind === 'md') {
+      var md = document.createElement('div');
+      md.className = 'exp-md';
+      md.innerHTML = esc(new TextDecoder().decode(bytes))
+        .replace(/^### (.*)$/gm, '<h3>$1</h3>')
+        .replace(/^## (.*)$/gm, '<h2>$1</h2>')
+        .replace(/^# (.*)$/gm, '<h1>$1</h1>')
+        .replace(/\n/g, '<br>');
+      body.appendChild(md);
+      return;
+    }
+    if (kind === 'pdf' || kind === 'image') {
+      var url = URL.createObjectURL(new Blob([bytes], { type: kind === 'pdf' ? 'application/pdf' : '' }));
+      if (kind === 'pdf') {
+        var pdf = document.createElement('iframe');
+        pdf.src = url;
+        body.appendChild(pdf);
+      } else {
+        var img = document.createElement('img');
+        img.alt = name;
+        img.src = url;
+        body.appendChild(img);
+      }
+      return;
+    }
+    var pre = document.createElement('pre');
+    pre.textContent = new TextDecoder().decode(bytes);
+    body.appendChild(pre);
+  }
+
+  function openFile(source, id) {
+    hideStages();
+    $('exp-file').hidden = false;
+    var program = programs.find(function (p) { return p.id === id; });
+    var dataset = datasets.find(function (d) { return d.id === id; });
+    var title = (source === 'd' ? (dataset && (dataset.title || dataset.id)) : (program && (program.title || program.id))) || id;
+    $('exp-file-title').textContent = title;
+    $('exp-file-note').textContent = 'Opening…';
+    $('exp-file-body').innerHTML = '';
+    var url = source === 'd'
+      ? '/api/datasets/' + encodeURIComponent(id) + '/file'
+      : '/api/programs/' + encodeURIComponent(id) + '/artifact';
+    var name = source === 'd' ? (dataset && dataset.file) : ((program && program.entry) || id);
+    fetch(API + url).then(function (r) {
+      var dispo = r.headers.get('Content-Disposition') || '';
+      var match = /filename="([^"]+)"/.exec(dispo);
+      if (match) name = match[1];
+      if (!r.ok) throw new Error('missing');
+      return r.arrayBuffer();
+    }).then(function (buf) {
+      $('exp-file-note').textContent = name || title;
+      showBytes(name || title, buf);
+    }).catch(function () {
+      $('exp-file-note').textContent = title + '. ' + t('exp.file.missing', 'This is a file, not a space. The bytes are not on this node yet.');
+    });
+  }
+
+  function openRun(id) {
+    hideStages();
+    $('exp-run').hidden = false;
+    var program = programs.find(function (p) { return p.id === id; });
+    $('exp-run-title').textContent = (program && (program.title || program.id)) || id;
+    $('exp-run-note').textContent = t('exp.program.note', 'This program runs on the owner\'s computer. Chat on this node can use what it exposes, the way a local Ethereum RPC would. It is not a page and it is not the space.');
+  }
+
+  function openSpace() { openWorld(); }
+
+  function closeSpace() {
+    var frame = $('exp-space');
+    if (frame) frame.classList.remove('exp-space-fill');
+    var active = document.fullscreenElement || document.webkitFullscreenElement;
+    if (active && active.id === 'exp-space') {
+      var exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) { try { exit.call(document); } catch (e) {} }
+    }
+    showList();
+  }
+
+  function applyExplorerHash() {
+    var h = (location.hash || '').replace(/^#/, '');
+    if (h === 'home') { showMode('human'); openWorld(); return true; }
+    if (h.indexOf('file/') === 0) {
+      var rest = h.slice(5);
+      var slash = rest.indexOf('/');
+      if (slash > 0) {
+        showMode('human');
+        openFile(rest.slice(0, slash), decodeURIComponent(rest.slice(slash + 1)));
+        return true;
+      }
+    }
+    if (h.indexOf('run/') === 0) {
+      showMode('human');
+      openRun(decodeURIComponent(h.slice(4)));
+      return true;
+    }
+    if (h.indexOf('space/') === 0) {
+      var id = decodeURIComponent(h.slice(6));
+      var program = programs.find(function (p) { return p.id === id; });
+      showMode('human');
+      if (program && isFileProgram(program)) openFile('p', id);
+      else if (program) openRun(id);
+      else if (datasets.some(function (d) { return d.id === id; })) openFile('d', id);
+      else openFile('p', id);
+      return true;
+    }
+    if ($('exp-space') && !$('exp-space').hidden && (h === 'programs' || h === '')) closeSpace();
+    else if (h === 'programs' || h === '') showList();
+    return false;
+  }
+
+  function appendSpaceLog(line) {
+    var log = $('exp-space-log');
+    if (!log) return;
+    log.textContent = (log.textContent ? log.textContent + '\n\n' : '') + line;
+  }
+
+  function act(name) {
+    if (!window.DaiSpace) return;
+    pushGate();
+    var line = '';
+    if (name === 'jump') line = DaiSpace.jump();
+    else if (name === 'sit') line = DaiSpace.pose('sit');
+    else if (name === 'lay') line = DaiSpace.pose('lay');
+    else if (name === 'take') line = DaiSpace.take();
+    else if (name === 'left' || name === 'right') line = DaiSpace.hand(name);
+    else if (name === 'pack') line = DaiSpace.stash('public');
+    else if (name === 'chest') line = DaiSpace.stash('private');
+    if (line) appendSpaceLog(line);
+    refreshInv();
+  }
+
+  function sendSpace(text) {
+    var say = String(text || '').trim();
+    if (!say) return;
+    pushGate();
+    appendSpaceLog(say);
+    $('exp-say').value = '';
+    if (CREATE_RE.test(say)) {
+      appendSpaceLog(DaiSpace.createFromSpeech(say));
+      return;
+    }
+    if (!gate().talk) {
+      appendSpaceLog(t('exp.access.noTalk', 'Visitors cannot talk here.'));
+      return;
+    }
+    var lead = 'You are the voice of this space. Do not check an identity and do not call a tool. Answer in one or two sentences.\n\n';
+    var speakBtn = $('exp-speak');
+    if (speakBtn) speakBtn.textContent = t('exp.space.sending', 'Asking…');
+    fetch(API + '/chat/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ message: lead + say, history: spaceHistory, private: spacePrivate }),
+    }).then(function (r) {
+      return r.text().then(function (text) {
+        try { return { ok: r.ok, data: JSON.parse(text) }; }
+        catch (e) { throw new Error(text ? text.replace(/\s+/g, ' ').slice(0, 180) : ('HTTP ' + r.status)); }
+      });
+    })
+      .then(function (res) {
+        var reply = (res.data && (res.data.message || res.data.error)) || t('exp.noresults', 'No results for');
+        spaceHistory.push({ role: 'user', content: say });
+        spaceHistory.push({ role: 'assistant', content: String(reply) });
+        if (spaceHistory.length > 12) spaceHistory = spaceHistory.slice(-12);
+        appendSpaceLog(String(reply));
+      })
+      .catch(function (e) { appendSpaceLog(e.message || 'ask failed'); })
+      .then(function () {
+        if (speakBtn) speakBtn.textContent = t('exp.space.speak', 'Speak');
+      });
+  }
+
+  function onSpeak() {
+    var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    var typed = ($('exp-say').value || '').trim();
+    if (!Rec || typed) { sendSpace(typed); return; }
+    if (recognition) { try { recognition.stop(); } catch (e) { /* already stopped */ } }
+    recognition = new Rec();
+    recognition.lang = document.documentElement.lang || 'en';
+    recognition.onresult = function (event) {
+      var said = '';
+      for (var i = event.resultIndex; i < event.results.length; i++) said += event.results[i][0].transcript;
+      $('exp-say').value = said.trim();
+      sendSpace(said.trim());
+    };
+    recognition.onerror = function () { sendSpace(($('exp-say').value || '').trim()); };
+    var speakBtn = $('exp-speak');
+    if (speakBtn) speakBtn.textContent = t('exp.space.listening', 'Listening…');
+    recognition.start();
+  }
+
+  function aiVisible() {
+    var ai = $('exp-ai');
+    return ai && !ai.hidden;
+  }
+
   function init() {
     $('go').addEventListener('click', search);
     $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') search(); });
     $('tab-blocks').addEventListener('click', function () { showTab('blocks'); });
     $('tab-result').addEventListener('click', function () { showTab('result'); });
+    $('mode-human').addEventListener('click', function () { showMode('human'); });
+    $('mode-ai').addEventListener('click', function () { showMode('ai'); });
+    $('view-cards').addEventListener('click', function () { setProgramView('cards'); });
+    $('view-table').addEventListener('click', function () { setProgramView('table'); });
+    $('exp-find').addEventListener('input', renderPrograms);
+    $('exp-speak').addEventListener('click', onSpeak);
+    $('exp-space-fs').addEventListener('click', toggleSpaceFullscreen);
+    ['ac-move', 'ac-talk', 'ac-create', 'ac-take'].forEach(function (id) {
+      var box = $(id);
+      if (!box) return;
+      var saved = {};
+      try { saved = JSON.parse(localStorage.getItem('dai.space.access') || '{}'); } catch (e) { saved = {}; }
+      var key = id.slice(3);
+      if (typeof saved[key] === 'boolean') box.checked = saved[key];
+      box.addEventListener('change', function () {
+        var next = {
+          move: $('ac-move').checked, talk: $('ac-talk').checked,
+          create: $('ac-create').checked, take: $('ac-take').checked,
+        };
+        try { localStorage.setItem('dai.space.access', JSON.stringify(next)); } catch (e) {}
+        pushGate();
+      });
+    });
+    if ($('exp-as-visitor')) $('exp-as-visitor').addEventListener('click', function () {
+      viewAsVisitor = !viewAsVisitor;
+      pushGate();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#exp-pad [data-hold]'), function (btn) {
+      var code = btn.getAttribute('data-hold');
+      function down(e) { e.preventDefault(); DaiSpace.hold(code, true); }
+      function up() { DaiSpace.hold(code, false); }
+      btn.addEventListener('pointerdown', down);
+      btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointerleave', up);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#exp-pad [data-act]'), function (btn) {
+      btn.addEventListener('click', function () { act(btn.getAttribute('data-act')); });
+    });
+    $('exp-say').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendSpace($('exp-say').value); });
+    $('exp-priv').addEventListener('click', function () {
+      spacePrivate = !spacePrivate;
+      $('exp-priv').textContent = spacePrivate ? t('exp.space.private', 'Private') : t('exp.space.public', 'Public');
+    });
+    $('exp-fullscreen').addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 
     var burger = document.getElementById('hamburger');
     var drawer = document.getElementById('mobile-drawer');
@@ -349,20 +941,39 @@
       });
     }
 
-    // Deep link: /explorer/?q=… or #dai1234…
-    var qp = new URLSearchParams(location.search).get('q') || location.hash.replace(/^#/, '');
-    if (qp) { $('q').value = decodeURIComponent(qp); search(); }
+    // Deep link: /explorer/?q=… or #dai1234… opens the chain view.
+    // #home opens the space. #file/ opens a shared file. #run/ opens a program that runs here.
+    var hash = location.hash.replace(/^#/, '');
+    var spaceLink = hash === 'home' || hash.indexOf('space/') === 0 || hash.indexOf('file/') === 0 || hash.indexOf('run/') === 0 || hash === 'programs';
+    var qp = new URLSearchParams(location.search).get('q') || (spaceLink ? '' : hash);
+    if (qp) {
+      showMode('ai');
+      $('q').value = decodeURIComponent(qp);
+      search();
+    } else {
+      showMode('human');
+    }
+    loadPrograms();
+    applyExplorerHash();
+    window.addEventListener('hashchange', applyExplorerHash);
 
     // Re-render dynamic content when the visitor switches language.
     if (window.daiI18n && window.daiI18n.onChange) {
       window.daiI18n.onChange(function () {
+        setFullscreenLabel();
+        renderPrograms();
         if ($('view-blocks').style.display !== 'none') loadBlocks();
       });
     }
 
     loadStats();
     loadBlocks();
-    setInterval(function () { if (page === 0 && $('view-blocks').style.display !== 'none') { loadStats(); loadBlocks(); } }, 30000);
+    setInterval(function () {
+      if (aiVisible() && page === 0 && $('view-blocks').style.display !== 'none') {
+        loadStats();
+        loadBlocks();
+      }
+    }, 30000);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

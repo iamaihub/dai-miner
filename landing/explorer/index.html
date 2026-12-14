@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="exp-human">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -112,6 +112,210 @@
     .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: sp .7s linear infinite; }
     @keyframes sp { to { transform: rotate(360deg); } }
     .badge { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 0.8rem; color: var(--muted); }
+
+    .exp-modebar {
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 20px;
+      flex-wrap: wrap; margin-top: 18px; border-bottom: 1px solid var(--line);
+    }
+    .exp-modes { display: flex; align-items: center; gap: 2px; }
+    .exp-mode, .exp-fs, .tree-folder {
+      font: inherit; background: none; border: none; cursor: pointer; color: inherit;
+    }
+    .exp-mode {
+      border-bottom: 2px solid transparent; margin-bottom: -1px;
+      padding: 8px 10px 10px; font-size: 22px; color: var(--muted);
+    }
+    .exp-mode.active { color: var(--ink); border-bottom-color: var(--accent); }
+    .exp-mode-sep { color: #c4c6c0; padding: 0 6px 8px; font-size: 22px; }
+    .exp-fs { margin-left: auto; padding: 8px 2px 10px; font-size: 20px; color: #16a34a; }
+    .exp-fs:hover { text-decoration: underline; }
+    .exp-mode:focus-visible, .exp-fs:focus-visible, .tree-folder:focus-visible, .exp-app:focus-visible {
+      outline: 2px solid #16a34a; outline-offset: 2px;
+    }
+
+    .exp-market { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 22px; }
+    .exp-app {
+      display: flex; flex-direction: column; gap: 12px; min-height: 280px;
+      background: #fff; border: 1px solid var(--line); border-radius: 18px;
+      padding: 26px 24px 20px; text-decoration: none; color: inherit;
+      transition: border-color .18s, transform .18s;
+    }
+    .exp-app:hover { border-color: #16a34a; transform: translateY(-2px); }
+    .exp-app-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .exp-mark {
+      width: 64px; height: 64px; border-radius: 16px; flex: none;
+      display: grid; place-items: center; color: #16a34a; background: #eef8f1;
+    }
+    .exp-mark svg { width: 32px; height: 32px; }
+    .exp-host { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--muted); text-align: right; }
+    .exp-app h2 { margin: 4px 0 0; font-size: 36px; line-height: 0.95; }
+    .exp-app p { margin: 0; color: var(--muted); font-size: 18px; }
+    .exp-open { color: #16a34a; font-size: 18px; margin-top: auto; }
+    [hidden] { display: none !important; }
+    .exp-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 18px; }
+    .exp-tools input {
+      flex: 1; min-width: 180px; font: inherit; font-size: 18px; padding: 8px 12px;
+      border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink);
+    }
+    .exp-tools input:focus { outline: 2px solid #16a34a; outline-offset: 1px; }
+    .exp-view, .exp-home-btn {
+      font: inherit; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 18px;
+    }
+    .exp-view { background: #fff; color: var(--muted); border: 1px solid var(--line); }
+    .exp-view.active { background: #16a34a; color: #fff; border-color: #16a34a; }
+    .exp-home-btn { background: #16a34a; color: #fff; border: 1px solid #15803d; text-decoration: none; }
+    .exp-home-btn:hover { background: #15803d; }
+    .exp-block-title { margin: 22px 0 8px; font-size: 22px; color: var(--muted); }
+    .exp-table-wrap { margin-top: 18px; overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+    .exp-table { width: 100%; border-collapse: collapse; font-size: 18px; }
+    .exp-table th, .exp-table td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+    .exp-table th { color: var(--muted); font-weight: 400; }
+    .exp-table tr { cursor: pointer; }
+    .exp-table tr:hover td { background: rgba(22,163,74,0.06); }
+    .exp-space {
+      margin-top: 18px; height: min(860px, max(560px, 78vh)); border-radius: 18px; overflow: hidden; position: relative;
+      background: #d7ebe3; color: #102018;
+    }
+    .exp-floor {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 46%;
+      background:
+        linear-gradient(transparent, rgba(22,163,74,0.18)),
+        repeating-linear-gradient(90deg, rgba(22,163,74,0.25) 0 1px, transparent 1px 48px),
+        repeating-linear-gradient(0deg, rgba(22,163,74,0.25) 0 1px, transparent 1px 48px);
+      transform: perspective(420px) rotateX(58deg);
+      transform-origin: center top;
+    }
+    .exp-horizon { position: absolute; left: 0; right: 0; top: 42%; height: 1px; background: #16a34a; }
+    .exp-space-ui {
+      position: absolute; inset: 0; z-index: 1; padding: 12px 14px; display: flex; flex-direction: column;
+      justify-content: space-between; gap: 8px; pointer-events: none;
+    }
+    .exp-space-ui button, .exp-space-ui a, .exp-space-ui input, .exp-space-ui label { pointer-events: auto; }
+    .exp-hud-top { max-width: calc(100% - 8.5rem); display: flex; flex-direction: column; gap: 6px; }
+    .exp-hud-bottom {
+      display: flex; flex-direction: column; gap: 6px;
+      margin: 0 -4px; padding: 22px 8px 4px;
+      background: linear-gradient(transparent, rgba(8, 14, 12, 0.55) 36px);
+    }
+    #exp-world { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    .exp-balance {
+      position: absolute; top: 14px; right: 16px; z-index: 4; opacity: 0.5;
+      color: #102018; font-size: 20px; font-weight: 600; pointer-events: none;
+    }
+    .exp-access, .exp-pad, .exp-inv { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .exp-access label, .exp-inv { color: #f4faf6; font-size: 14px; text-shadow: 0 1px 2px rgba(0,0,0,0.45); }
+    .exp-pad button, .exp-access button { font: inherit; font-size: 14px; border-radius: 8px; padding: 7px 9px; cursor: pointer; background: rgba(12,16,14,0.78); color: #e7efe9; border: 1px solid #245c34; }
+    .exp-pad button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+    .exp-pad svg { display: block; }
+    .exp-file { margin-top: 18px; min-height: 460px; }
+    .exp-file iframe, .exp-file img { width: 100%; min-height: 70vh; border: 0; background: #fff; border-radius: 12px; }
+    .exp-file pre, .exp-md { white-space: pre-wrap; background: #fff; color: #171717; border-radius: 12px; padding: 16px; }
+    .exp-space-top { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .exp-space-heading { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    #exp-space:fullscreen,
+    #exp-space:-webkit-full-screen {
+      width: 100%; height: 100%; max-height: none; margin: 0; border-radius: 0;
+    }
+    #exp-space:fullscreen .exp-space-ui,
+    #exp-space:-webkit-full-screen .exp-space-ui,
+    #exp-space.exp-space-fill .exp-space-ui {
+      height: 100%; box-sizing: border-box;
+    }
+    #exp-space.exp-space-fill {
+      position: fixed; inset: 0; z-index: 80; width: 100%; height: 100%;
+      margin: 0; border-radius: 0;
+    }
+    .exp-space h2 { margin: 0; font-size: clamp(26px, 7vw, 40px); line-height: 1; white-space: nowrap; color: #102018; text-shadow: 0 1px 0 rgba(255,255,255,0.35); }
+    .exp-space-note { margin: 0; max-width: 40rem; color: #102018; font-size: 14px; line-height: 1.35; text-shadow: 0 1px 0 rgba(255,255,255,0.4); }
+    .exp-space-log:empty { display: none; }
+    .exp-space-log { max-height: 3.2rem; overflow: auto; white-space: pre-wrap; font-size: 14px; background: rgba(0,0,0,0.45); color: #f4faf6; padding: 6px 8px; border-radius: 8px; }
+    .exp-space-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .exp-space-row input {
+      flex: 1; min-width: 180px; font: inherit; font-size: 18px; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid #245c34; background: #0c100e; color: #e7efe9;
+    }
+    .exp-speak, .exp-priv {
+      font: inherit; font-size: 18px; border-radius: 8px; padding: 10px 16px; cursor: pointer;
+    }
+    .exp-speak { background: #16a34a; color: #fff; border: none; }
+    .exp-priv { background: transparent; color: #86efac; border: 1px solid #245c34; }
+
+    #exp-ai { margin-top: 22px; }
+    .tree { margin-top: 8px; }
+    .tree-folder {
+      display: flex; align-items: center; gap: 8px; width: 100%; text-align: start;
+      padding: 9px 8px; font-size: 20px; border-radius: 8px;
+    }
+    .tree-folder:hover { background: rgba(22,163,74,0.06); }
+    .tree-folder.active { color: #16a34a; }
+    .tree-caret {
+      width: 0; height: 0; flex: none;
+      border-top: 5px solid transparent; border-bottom: 5px solid transparent;
+      border-left: 6px solid currentColor; transition: transform .15s;
+    }
+    .tree-folder.active .tree-caret { transform: rotate(90deg); }
+    .tree-ico { width: 18px; height: 18px; flex: none; }
+    .tree-children { margin-left: 11px; padding-left: 14px; border-left: 1px dashed #d5d7d0; }
+    .tree-files { display: flex; flex-direction: column; }
+    .tree-file {
+      display: grid; grid-template-columns: 14px minmax(4.2rem, auto) minmax(0, 1fr) auto;
+      gap: 6px 12px; align-items: center; padding: 7px 8px; border-radius: 6px; cursor: pointer;
+    }
+    .tree-file:hover { background: rgba(22,163,74,0.06); }
+    .tree-file-glyph {
+      width: 13px; height: 16px; border: 1.5px solid #16a34a; border-radius: 2px; position: relative;
+      background:
+        linear-gradient(#16a34a, #16a34a) 2px 4px / 7px 1.5px no-repeat,
+        linear-gradient(#16a34a, #16a34a) 2px 8px / 7px 1.5px no-repeat,
+        linear-gradient(#16a34a, #16a34a) 2px 12px / 5px 1.5px no-repeat;
+    }
+    .tree-file-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .tree-note { padding: 12px 8px; }
+    .tree-pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 4px 4px; }
+    .tree-pager .xtab { background: transparent; border: none; color: var(--ink); }
+    .tree-pager .xtab:hover { color: var(--accent); }
+
+    body.exp-immersive > nav,
+    body.exp-immersive .mobile-drawer,
+    body.exp-immersive header { display: none !important; }
+    body.exp-immersive main { padding-top: 1rem; }
+    body.exp-immersive .exp-modebar { position: sticky; top: 0; z-index: 40; background: var(--bg); }
+
+    @media (max-width: 767px) {
+      html.exp-human main {
+        height: 100svh; display: flex; flex-direction: column;
+        box-sizing: border-box; padding-bottom: 0; overflow: hidden;
+      }
+      html.exp-human:has(#exp-space:not([hidden])) header { display: none; }
+      html.exp-human:has(#exp-space:not([hidden])) main { padding-top: 4.25rem; }
+      html.exp-human #exp-human:has(#exp-space:not([hidden])) {
+        flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column;
+      }
+      #exp-space:not([hidden]) {
+        flex: 1 1 auto; height: auto; min-height: 0; margin-top: 0;
+      }
+      #exp-space .exp-space-note {
+        display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+      }
+      #exp-space h2 { font-size: 22px; }
+      html.exp-human .exp-market {
+        flex: 1 1 auto; min-height: 0; margin-top: 12px;
+        display: flex; flex-direction: column; gap: 0;
+        overflow-y: auto; scroll-snap-type: y mandatory;
+        -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+      }
+      html.exp-human .exp-app {
+        flex: 0 0 100%; min-height: 0; scroll-snap-align: start; scroll-snap-stop: always;
+        box-sizing: border-box; border-radius: 16px;
+      }
+      html.exp-human .exp-app:hover { transform: none; }
+      .tree-file { grid-template-columns: 14px minmax(0, 1fr) auto; }
+      .tree-file-meta { grid-column: 2 / -1; }
+    }
+    @media (max-width: 639px) {
+      .exp-app h2 { font-size: 32px; }
+      .exp-mode { font-size: 20px; }
+    }
   </style>
 </head>
 <body class="overflow-x-hidden">
@@ -122,10 +326,10 @@
         <img src="../dai-miner-on-light.svg" alt="DAI Logo" width="36" height="36" class="sm:w-[48px] sm:h-[48px]" style="vertical-align: middle;" />
       </a>
       <div class="nav-links items-center gap-x-6 xl:gap-x-9 text-[17px] xl:text-[20px]">
-        <a href="/sici/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.sici">SICI</a>
-        <a href="../framework.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.framework">Framework</a>
-        <a href="../wallet/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.wallet">Wallet</a>
         <a href="./" class="text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.explorer">Explorer</a>
+        <a href="../wallet/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.wallet">Wallet</a>
+        <a href="../framework.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.framework">Framework</a>
+        <a href="/sici/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.sici">SICI</a>
         <a href="../blog/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.blog">Blog</a>
         <div data-i18n-switch></div>
       </div>
@@ -134,47 +338,184 @@
   </nav>
 
   <div class="mobile-drawer" id="mobile-drawer">
-    <a href="/sici/" data-i18n="nav.sici">SICI</a>
-    <a href="../framework.html" data-i18n="nav.framework">Framework</a>
-    <a href="../wallet/" data-i18n="nav.wallet">Wallet</a>
     <a href="./" data-i18n="nav.explorer">Explorer</a>
+    <a href="../wallet/" data-i18n="nav.wallet">Wallet</a>
+    <a href="../framework.html" data-i18n="nav.framework">Framework</a>
+    <a href="/sici/" data-i18n="nav.sici">SICI</a>
     <a href="../blog/" data-i18n="nav.blog">Blog</a>
     <div data-i18n-switch style="padding:14px 0"></div>
   </div>
 
   <main class="pt-24 sm:pt-28 pb-20 max-w-6xl mx-auto px-4 sm:px-8">
-    <header class="mb-8">
+    <header class="mb-1">
       <h1 class="font-display text-[40px] sm:text-[56px] leading-none" data-i18n="exp.title">Chain Explorer</h1>
       <p class="muted mt-3 text-[16px] sm:text-[18px]" data-i18n="exp.sub">Blocks, transactions, addresses and completed AI compute jobs on the DAI chain.</p>
     </header>
 
-    <!-- Network summary -->
-    <section class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8" id="stats">
-      <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.height">Chain height</div><div class="text-[26px] neon mono" id="stat-height">—</div></div>
-      <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.peers">Peers</div><div class="text-[26px] mono" id="stat-peers">—</div></div>
-      <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.supply">Circulating</div><div class="text-[26px] mono" id="stat-supply">—</div></div>
-      <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.node">Node</div><div class="text-[17px] mono truncate" id="stat-node">—</div></div>
-    </section>
-
-    <!-- Search -->
-    <section class="mb-6">
-      <div class="flex flex-col sm:flex-row gap-2">
-        <input id="q" type="search" autocomplete="off"
-               class="flex-1 mono text-[15px] px-4 py-3 rounded-[6px] border border-[#e4e6e0] bg-white outline-none focus:border-[#16a34a]"
-               data-i18n-ph="exp.search.ph" placeholder="Search by address, tx hash, or block height…" />
-        <button id="go" class="px-6 py-3 rounded-[6px] bg-[#16a34a] text-white hover:bg-black transition text-[17px]" data-i18n="exp.search.btn">Search</button>
+    <div class="exp-modebar">
+      <div class="exp-modes" role="tablist">
+        <button type="button" class="exp-mode active" id="mode-human" role="tab" aria-selected="true" aria-controls="exp-human" data-i18n="exp.mode.human">I am Human</button>
+        <span class="exp-mode-sep" aria-hidden="true">|</span>
+        <button type="button" class="exp-mode" id="mode-ai" role="tab" aria-selected="false" aria-controls="exp-ai" data-i18n="exp.mode.ai">AI</button>
       </div>
-      <p class="muted text-[14px] mt-2" data-i18n-html="exp.search.hint">Tip: paste a <span class="mono">dai…</span> address to see its balance, transfers and jobs.</p>
-    </section>
-
-    <!-- Tabs -->
-    <div class="flex gap-2 mb-4">
-      <button class="xtab active px-4 py-2 rounded-[6px] text-[15px]" id="tab-blocks" data-i18n="exp.tab.blocks">Blocks</button>
-      <button class="xtab px-4 py-2 rounded-[6px] text-[15px]" id="tab-result" data-i18n="exp.tab.result">Result</button>
+      <button type="button" class="exp-fs" id="exp-fullscreen" data-i18n="exp.fullscreen">Full Screen</button>
     </div>
 
-    <section id="view-blocks"></section>
-    <section id="view-result" style="display:none"></section>
+    <section id="exp-human" role="tabpanel" aria-labelledby="mode-human">
+      <div class="exp-tools" id="exp-list-tools">
+        <input id="exp-find" type="search" autocomplete="off" data-i18n-ph="exp.find.ph" placeholder="Search programs and pinned apps" />
+        <button type="button" class="exp-view active" id="view-cards" data-i18n="exp.view.cards">Cards</button>
+        <button type="button" class="exp-view" id="view-table" data-i18n="exp.view.table">Table</button>
+        <a class="exp-home-btn" id="exp-home" href="#home" data-i18n="exp.home">Home</a>
+      </div>
+      <div id="exp-list">
+        <h3 class="exp-block-title" data-i18n="exp.pinned">Pinned</h3>
+        <div class="exp-market" id="exp-pinned">
+      <a class="exp-app" href="https://proofofhuman.ge" target="_blank" rel="noopener noreferrer">
+        <div class="exp-app-top">
+          <span class="exp-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 19.2c1.3-3.1 3.6-4.6 6.5-4.6s5.2 1.5 6.5 4.6" stroke-linecap="round"/></svg></span>
+          <span class="exp-host">proofofhuman.ge</span>
+        </div>
+        <h2 data-i18n="exp.app.poh.title">Proof of Human</h2>
+        <p data-i18n="exp.app.poh.desc">Digital identities from a crypto wallet address.</p>
+        <span class="exp-open" data-i18n="exp.app.open">Open</span>
+      </a>
+      <a class="exp-app" href="https://iamai.kg/sici" target="_blank" rel="noopener noreferrer">
+        <div class="exp-app-top">
+          <span class="exp-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 19V11M10 19V6M16 19V13M21 19V4"/></svg></span>
+          <span class="exp-host">iamai.kg/sici</span>
+        </div>
+        <h2 data-i18n="exp.app.sici.title">SICI</h2>
+        <p data-i18n="exp.app.sici.desc">Superintelligence Compute Index: instant fractional exposure to all companies behind AGI and Robots</p>
+        <span class="exp-open" data-i18n="exp.app.open">Open</span>
+      </a>
+      <a class="exp-app" href="https://iamai.kg/thermopolium" target="_blank" rel="noopener noreferrer">
+        <div class="exp-app-top">
+          <span class="exp-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3c.8 3.4-2.2 4.6-2.2 7.6a4.2 4.2 0 1 0 8.4 0c0-1.8-.9-2.8-.9-4.6 1.8 1.7 3.5 3.6 3.5 7.2A8.8 8.8 0 1 1 7.2 13C7.2 9.2 10 7.2 12 3z"/></svg></span>
+          <span class="exp-host">iamai.kg/thermopolium</span>
+        </div>
+        <h2 data-i18n="exp.app.therm.title">Thermopolium</h2>
+        <p data-i18n="exp.app.therm.desc">A therm is 100,000 BTU of heat: 105,480,400 joules, or 29.3 kWh. This token is that unit. Holding it is a claim on the energy. Spending it buys inference on Solana.</p>
+        <span class="exp-open" data-i18n="exp.app.open">Open</span>
+      </a>
+        </div>
+        <h3 class="exp-block-title" data-i18n="exp.files">Files</h3>
+        <div class="exp-market" id="exp-files"></div>
+        <h3 class="exp-block-title" data-i18n="exp.programs">Programs</h3>
+        <div class="exp-market" id="exp-programs"></div>
+        <div class="exp-table-wrap" id="exp-table" hidden>
+          <table class="exp-table">
+            <thead>
+              <tr>
+                <th data-i18n="exp.col.name">Name</th>
+                <th data-i18n="exp.col.kind">Kind</th>
+                <th data-i18n="exp.col.where">Where</th>
+              </tr>
+            </thead>
+            <tbody id="exp-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+      <div id="exp-file" class="exp-file" hidden>
+        <div class="exp-space-top">
+          <h2 id="exp-file-title">File</h2>
+          <a class="exp-home-btn" href="#programs" data-i18n="exp.space.back">Programs</a>
+        </div>
+        <p id="exp-file-note"></p>
+        <div id="exp-file-body"></div>
+      </div>
+      <div id="exp-run" class="exp-file" hidden>
+        <div class="exp-space-top">
+          <h2 id="exp-run-title">Program</h2>
+          <a class="exp-home-btn" href="#programs" data-i18n="exp.space.back">Programs</a>
+        </div>
+        <p id="exp-run-note"></p>
+      </div>
+      <div class="exp-space" id="exp-space" hidden>
+        <canvas id="exp-world"></canvas>
+        <div class="exp-balance" id="exp-balance">— DAI</div>
+        <div class="exp-space-ui">
+          <div class="exp-hud-top">
+            <div class="exp-space-heading">
+              <h2 id="exp-space-title" data-i18n="exp.space.title">Your space</h2>
+              <button type="button" class="exp-home-btn" id="exp-space-fs" data-i18n="exp.fullscreen">Full Screen</button>
+              <a class="exp-home-btn" href="#programs" data-i18n="exp.space.back">Programs</a>
+            </div>
+            <p class="exp-space-note" id="exp-space-note" data-i18n="exp.space.note">Arrow keys move. Drag to look. You are the owner. A visitor is another DAI address. Files open as pages. Programs that run stay on this computer.</p>
+          </div>
+          <div class="exp-hud-bottom">
+          <div class="exp-access" id="exp-access">
+            <label><input type="checkbox" id="ac-move" checked> <span data-i18n="exp.access.move">Visitors can move</span></label>
+            <label><input type="checkbox" id="ac-talk" checked> <span data-i18n="exp.access.talk">Visitors can talk</span></label>
+            <label><input type="checkbox" id="ac-create"> <span data-i18n="exp.access.create">Visitors can create</span></label>
+            <label><input type="checkbox" id="ac-take" checked> <span data-i18n="exp.access.take">Visitors can take</span></label>
+            <button type="button" id="exp-as-visitor" data-i18n="exp.access.visitor">View as visitor</button>
+          </div>
+          <div class="exp-space-log" id="exp-space-log"></div>
+          <div class="exp-inv" id="exp-inv"></div>
+          <div class="exp-space-row">
+            <input id="exp-say" type="text" data-i18n-ph="exp.space.ph" placeholder="Talk to this space" />
+            <button type="button" class="exp-priv" id="exp-priv" data-i18n="exp.space.private">Private</button>
+            <button type="button" class="exp-speak" id="exp-speak" data-i18n="exp.space.speak">Speak</button>
+          </div>
+          <div class="exp-pad" id="exp-pad">
+            <button type="button" data-hold="ArrowUp" aria-label="Up"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 14l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-hold="ArrowDown" aria-label="Down"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 10l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-hold="ArrowLeft" aria-label="Left"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-hold="ArrowRight" aria-label="Right"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <button type="button" data-hold="KeyQ">Look left</button>
+            <button type="button" data-hold="KeyE">Look right</button>
+            <button type="button" data-act="jump">Jump</button>
+            <button type="button" data-act="sit">Sit</button>
+            <button type="button" data-act="lay">Lay</button>
+            <button type="button" data-act="take">Take</button>
+            <button type="button" data-act="left">Left hand</button>
+            <button type="button" data-act="right">Right hand</button>
+            <button type="button" data-act="pack">Public pack</button>
+            <button type="button" data-act="chest">Private chest</button>
+          </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="exp-ai" role="tabpanel" aria-labelledby="mode-ai" hidden>
+      <section class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8" id="stats">
+        <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.height">Chain height</div><div class="text-[26px] neon mono" id="stat-height">—</div></div>
+        <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.peers">Peers</div><div class="text-[26px] mono" id="stat-peers">—</div></div>
+        <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.supply">Circulating</div><div class="text-[26px] mono" id="stat-supply">—</div></div>
+        <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.node">Node</div><div class="text-[17px] mono truncate" id="stat-node">—</div></div>
+      </section>
+
+      <section class="mb-6">
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="q" type="search" autocomplete="off"
+                 class="flex-1 mono text-[15px] px-4 py-3 rounded-[6px] border border-[#e4e6e0] bg-white outline-none focus:border-[#16a34a]"
+                 data-i18n-ph="exp.search.ph" placeholder="Search by address, tx hash, or block height…" />
+          <button id="go" class="px-6 py-3 rounded-[6px] bg-[#16a34a] text-white hover:bg-black transition text-[17px]" data-i18n="exp.search.btn">Search</button>
+        </div>
+        <p class="muted text-[14px] mt-2" data-i18n-html="exp.search.hint">Tip: paste a <span class="mono">dai…</span> address to see its balance, transfers and jobs.</p>
+      </section>
+
+      <div class="tree" role="tree">
+        <div class="tree-branch" role="none">
+          <button type="button" class="tree-folder active" id="tab-blocks" role="treeitem" aria-expanded="true">
+            <span class="tree-caret" aria-hidden="true"></span>
+            <svg class="tree-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.2h6.2l1.7-2h9.1V18.2H3.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            <span data-i18n="exp.tab.blocks">Blocks</span>
+          </button>
+          <div class="tree-children" id="view-blocks" role="group"></div>
+        </div>
+        <div class="tree-branch" role="none">
+          <button type="button" class="tree-folder" id="tab-result" role="treeitem" aria-expanded="false">
+            <span class="tree-caret" aria-hidden="true"></span>
+            <svg class="tree-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.2h6.2l1.7-2h9.1V18.2H3.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            <span data-i18n="exp.tab.result">Result</span>
+          </button>
+          <div class="tree-children" id="view-result" role="group" style="display:none"></div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="border-t border-black/10 py-8 footer-text muted">
@@ -190,6 +531,7 @@
     </div>
   </footer>
 
+  <script src="space.js" defer></script>
   <script src="explorer.js" defer></script>
 </body>
 </html>

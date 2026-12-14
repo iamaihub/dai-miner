@@ -9,8 +9,45 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const PORT = 4321;
+const NODE_PORT = Number(process.env.DAI_NODE_PORT || 3456);
 const __dirname = path.dirname(new URL(import.meta.url).pathname);
 const ROOT = path.resolve(__dirname, '..'); // project root
+
+// Same-origin paths the landing pages call. nginx does this in production.
+// Do not add X-Forwarded-For: the miner treats that as a remote caller.
+const PROXY_PREFIXES = ['/api/', '/chat/', '/embed/', '/openai/', '/v1/'];
+const PROXY_EXACT = new Set(['/status', '/health']);
+
+function proxiesToNode(urlPath) {
+  if (PROXY_EXACT.has(urlPath)) return true;
+  return PROXY_PREFIXES.some((prefix) => urlPath.startsWith(prefix));
+}
+
+function proxyToNode(req, res) {
+  const headers = { ...req.headers, host: `127.0.0.1:${NODE_PORT}` };
+  delete headers['x-forwarded-for'];
+  delete headers['x-real-ip'];
+  delete headers.forwarded;
+  const upstream = http.request({
+    hostname: '127.0.0.1',
+    port: NODE_PORT,
+    path: req.url,
+    method: req.method,
+    headers,
+  }, (up) => {
+    const out = { ...up.headers };
+    delete out['transfer-encoding'];
+    delete out.connection;
+    res.writeHead(up.statusCode || 502, out);
+    up.pipe(res);
+  });
+  upstream.on('error', () => {
+    if (res.headersSent) { res.end(); return; }
+    res.writeHead(502, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: `The miner on port ${NODE_PORT} is not answering.` }));
+  });
+  req.pipe(upstream);
+}
 
 const MIME = {
   '.html': 'text/html',
@@ -32,6 +69,11 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   let urlPath = req.url.split('?')[0];
+
+  if (proxiesToNode(urlPath)) {
+    proxyToNode(req, res);
+    return;
+  }
 
   // Redirect root to the landing page so that relative asset URLs (favicons, logo)
   // resolve correctly under /landing/ instead of the server root.

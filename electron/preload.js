@@ -49,11 +49,16 @@ contextBridge.exposeInMainWorld('daiMinerAPI', {
   },
 
   datasets: {
-    pickFile: () => ipcRenderer.invoke('datasets:pick-file'),
+    pickFile: (options) => ipcRenderer.invoke('datasets:pick-file', options || {}),
   },
 
   app: {
     restart: () => ipcRenderer.invoke('app:restart'),
+  },
+
+  // Explorer guest. Popups stay inside that webview instead of a new window.
+  web: {
+    attach: (webContentsId) => ipcRenderer.invoke('web:attach', webContentsId),
   },
 
   // Public-job chat encryption (v1 X25519, v2 X25519+ML-KEM-768; see CHAT-CRYPTO.md).

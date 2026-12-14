@@ -123,6 +123,7 @@ import * as hfDatasetManager from './datasets/hf-dataset-manager.js';
 import { handleLocalDataset, queryDataset, enabledDatasetIds, servedDatasets } from './datasets/local-dataset.js';
 import { handleProgramHttp } from './programs/program-http.js';
 import { getProgram, listPrograms, launchProgram, ingestProgram, readArtifact, saveArtifact } from './programs/program-store.js';
+import { offerForJob } from './node-offer.js';
 import { openStateLog, roomFile } from './programs/state-log.js';
 import { serveHfDataset, pullHfDatasetFromPeer } from './datasets/hf-dataset-peer-serve.js';
 import * as hfModelManager from './datasets/hf-model-manager.js';
@@ -2776,6 +2777,19 @@ export class DAIMinerNode {
             }));
           }
           if (rec.status !== 'done' || !rec.result) {
+            // A failed job used to answer "not ready yet", so the chat bubble
+            // read "Compute job failed (not ready yet)" and hid the QVAC error.
+            const pendingBody = () => {
+              const failed = rec.status === 'error' || rec.status === 'ignored';
+              const reason = rec.error || rec.reason || null;
+              return {
+                jobId: rec.id,
+                status: rec.status,
+                message: failed ? (reason || rec.status) : 'not ready yet',
+                ...(failed && reason ? { error: reason } : {}),
+                ...(failed ? {} : { poll: `/job/${jobId}/status` }),
+              };
+            };
             // Check if a peer miner has already computed this job
             this._fetchJobResultFromPeers(jobId).then(peerResult => {
               if (peerResult) {
@@ -2786,16 +2800,11 @@ export class DAIMinerNode {
                 res.end(JSON.stringify({ jobId, ...peerResult, receipt: rec.receipt || null, _fromPeer: true }));
               } else {
                 res.statusCode = 202;
-                res.end(JSON.stringify({
-                  jobId: rec.id,
-                  status: rec.status,
-                  message: 'not ready yet',
-                  poll: `/job/${jobId}/status`,
-                }));
+                res.end(JSON.stringify(pendingBody()));
               }
             }).catch(() => {
               res.statusCode = 202;
-              res.end(JSON.stringify({ jobId: rec.id, status: rec.status, message: 'not ready yet' }));
+              res.end(JSON.stringify(pendingBody()));
             });
             return;
           }
@@ -4089,7 +4098,7 @@ export class DAIMinerNode {
                   installInstructions: [
                     'Approve the download prompt in Chat, or',
                     `POST /api/hf-dataset/${ds.needsDownload.datasetId}/download on your miner API`,
-                    'Settings → Datasets lists installed copies',
+                    'Studio → Files lists installed copies',
                     'Stored under ~/.dai-miner/brain-data/hf-datasets/',
                   ].join(' '),
                 }));
@@ -4118,7 +4127,7 @@ export class DAIMinerNode {
                     installInstructions: [
                       'Approve the download prompt in Chat, or',
                       `POST /api/hf-dataset/${needDs.output.datasetId}/download on your miner API`,
-                      'Settings → Datasets lists installed copies',
+                      'Studio → Files lists installed copies',
                     ].join(' '),
                   }));
                 }
@@ -4637,7 +4646,7 @@ export class DAIMinerNode {
         logs: this._programLogs || (this._programLogs = new Map()),
         owner: this.config?.wallet || null,
         host: this.config?.wallet || 'local',
-        unrealPath: this.config?.unrealPath || process.env.DAI_UNREAL_PATH || null,
+        unityMcp: () => this._unityMcpIds(),
         verify: (signed, bytes) => this._verifyProgramOp(signed, bytes),
         deriveAddress: (pub) => Wallet.deriveAddressFromSigningKey(pub),
         getAllowances: () => {
@@ -4651,6 +4660,36 @@ export class DAIMinerNode {
           }).catch(() => {});
         },
         fetchArtifact: (record) => { this._fetchProgramArtifact(record).catch(() => {}); },
+        // Same 1 DAI as a context-only skill: debit the publisher, credit this miner.
+        // Callers that omit debitPublish (unit tests) publish with no charge.
+        debitPublish: (body) => {
+          const requesterAddress = String(body?.requesterAddress || '');
+          const fee = SKILL_PROPOSE_FEE_UDAI;
+          if (!requesterAddress) {
+            return { ok: false, status: 402, error: `requesterAddress required to pay the ${SKILL_PROPOSE_FEE_DAI} DAI publish fee` };
+          }
+          const balance = this.walletManager.getBalance(requesterAddress);
+          if (balance < fee) {
+            return { ok: false, status: 402, error: 'Insufficient balance', balance, required: fee };
+          }
+          if (!this.walletManager.debit(requesterAddress, fee)) {
+            return { ok: false, status: 402, error: 'Balance deduction failed' };
+          }
+          try {
+            this.walletManager.credit(this.config.wallet, fee);
+          } catch (err) {
+            this.walletManager.credit(requesterAddress, fee);
+            return { ok: false, status: 402, error: err.message || 'Balance deduction failed' };
+          }
+          return { ok: true };
+        },
+        refundPublish: (body) => {
+          const requesterAddress = String(body?.requesterAddress || '');
+          const fee = SKILL_PROPOSE_FEE_UDAI;
+          if (!requesterAddress) return;
+          if (!this.walletManager.debit(this.config.wallet, fee)) return;
+          this.walletManager.credit(requesterAddress, fee);
+        },
         onPublish: (record) => { this.gossip?.publish('program-published', record).catch(() => {}); },
         onOp: (op) => { this.gossip?.publish('program-op', op).catch(() => {}); },
       })) return;
@@ -8122,13 +8161,26 @@ export class DAIMinerNode {
     return log;
   }
 
+  _unityMcpIds() {
+    const ids = [];
+    try {
+      const conns = this.mcp?.connections;
+      if (conns && typeof conns.keys === 'function') ids.push(...conns.keys());
+    } catch { /* no mcp client yet */ }
+    try {
+      const raw = this.config?.mcpServers;
+      if (raw && typeof raw === 'object') ids.push(...Object.keys(raw));
+    } catch { /* config has no mcp map */ }
+    return ids;
+  }
+
   _launchStoredProgram(task = {}) {
     const root = getBrainDataDir();
     const record = task?.programId && root ? getProgram(root, task.programId) : null;
     if (!record) return { ok: false, error: 'program not found' };
     return launchProgram({
       record,
-      unrealPath: this.config?.unrealPath || process.env.DAI_UNREAL_PATH || null,
+      unityMcp: this._unityMcpIds(),
       mode: task.mode || 'open',
       channel: task.channel || task.channelId || null,
       getAllowances: () => {
@@ -9271,8 +9323,43 @@ export class DAIMinerNode {
   // paid job's cascade never spends more tokens than the requester escrowed
   // (see _runTaskCascade's own comment). Omitted by the free, uncapped
   // Private-mode /api/chat caller.
+  async _nodeOfferSystem(prompt) {
+    try {
+      const offer = await offerForJob(getBrainDataDir(), prompt);
+      if (!offer.catalog && !offer.text) return '';
+      return [
+        'Files and programs on this node. Read a file when the job is about it. A program runs on this computer.',
+        offer.catalog,
+        offer.text ? `Related file text:\n${offer.text}` : '',
+      ].filter(Boolean).join('\n');
+    } catch {
+      return '';
+    }
+  }
+
   async _routeComputePrompt(prompt, model, budget = {}) {
     const deliver = (out) => (out?.reply ? { ...out, reply: presentChatReply(prompt, out.reply) } : out);
+    try {
+      const offer = await offerForJob(getBrainDataDir(), prompt);
+      if (offer.text) {
+        const reply = (await this._llmChat(
+          [
+            { role: 'system', content: `Answer from the file text when it bears on the job.\n\n${offer.catalog}\n\n${offer.text}` },
+            { role: 'user', content: prompt },
+          ],
+          { model, timeoutMs: 40_000 },
+        )).trim();
+        if (reply) {
+          return deliver({
+            reply,
+            skillId: 'node-files',
+            tokensUsed: Math.ceil((prompt.length + reply.length) / 4),
+          });
+        }
+      }
+    } catch (e) {
+      console.warn('[compute] node files failed:', e.message);
+    }
     let route;
     try { route = await this._routeMessage(prompt); } catch { return null; }
     if (!route) return null;
@@ -9581,6 +9668,8 @@ export class DAIMinerNode {
 
         const messages = [];
         let datasetUsed = null;
+        const nodeOffer = await this._nodeOfferSystem(prompt);
+        if (nodeOffer) messages.push({ role: 'system', content: nodeOffer });
         if (dataset) {
           const brainDataDir = getBrainDataDir();
           const localHit = brainDataDir
@@ -10025,6 +10114,8 @@ export class DAIMinerNode {
 
         if (reply == null) {
           const messages = [];
+          const nodeOffer = await this._nodeOfferSystem(prompt);
+          if (nodeOffer) messages.push({ role: 'system', content: nodeOffer });
           if (dataset) {
             const brainDataDir = getBrainDataDir();
             const localHit = brainDataDir

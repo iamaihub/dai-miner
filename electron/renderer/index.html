@@ -5,6 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' http://127.0.0.1:* http://localhost:* https:;">
   <title>DAI Miner</title>
+  <script>
+    (function () {
+      var scales = { S: '1', M: '1.15', L: '1.3', XL: '1.5' };
+      var saved = 'S';
+      try {
+        if (!localStorage.getItem('dai.fontSize.v')) {
+          localStorage.setItem('dai.fontSize', 'S');
+          localStorage.setItem('dai.fontSize.v', '1');
+        }
+        saved = localStorage.getItem('dai.fontSize') || 'S';
+      } catch (e) {}
+      document.documentElement.style.zoom = scales[saved] || '1';
+    })();
+  </script>
   <!-- Local Tailwind build (npm run build:css). The onboarding wizard and a few
        overlays use utility classes; a CDN script leaves them unstyled offline. -->
   <link rel="stylesheet" href="tailwind.css">
@@ -118,13 +132,6 @@
     @keyframes dot-pulse { 0%,100%{opacity:1} 50%{opacity:0.2} }
     .sb-mining-label { font-family: monospace; font-size: 10px; color: #374151; letter-spacing: 1.5px; }
     .sb-mining-label.active { color: #22c55e; }
-    .sb-settings-btn {
-      margin: 10px 18px 18px; padding: 6px 12px;
-      background: #1a1a1a; border: 1px solid #222; color: #6b7280;
-      font-size: 10px; font-family: monospace; border-radius: 3px;
-      cursor: pointer; text-align: left;
-    }
-    .sb-settings-btn:hover { background: #222; color: #9ca3af; }
 
     /* Tab nav */
     .tab-nav {
@@ -134,10 +141,131 @@
     .tab-btn {
       padding: 10px 18px; font-size: 11px; font-family: monospace; letter-spacing: 1.5px;
       color: #22c55e; background: none; border: none; border-bottom: 2px solid transparent;
-      cursor: pointer; transition: color 0.15s, border-color 0.15s;
+      cursor: pointer; transition: color 0.15s, border-color 0.15s; text-transform: uppercase;
     }
     .tab-btn:hover { color: #4ade80; }
     .tab-btn.active { color: #86efac; border-bottom-color: #22c55e; }
+    .tab-more { position: relative; }
+    .tab-more-menu {
+      display: none; position: absolute; top: 100%; left: 0; z-index: 30;
+      min-width: 148px; padding: 4px; background: #111; border: 1px solid #2a2a2a; border-radius: 8px;
+    }
+    .tab-more-menu.open { display: flex; flex-direction: column; }
+    .tab-more-menu button {
+      background: none; border: none; color: #d1d5db; text-align: left; cursor: pointer;
+      font-family: monospace; font-size: 11px; letter-spacing: 1px; padding: 8px 12px; border-radius: 4px;
+      text-transform: uppercase;
+    }
+    .tab-more-menu button:hover,
+    .tab-more-menu button.active { color: #86efac; background: rgba(34,197,94,0.06); }
+    .web-toolbar {
+      display: flex; gap: 6px; align-items: center; padding: 8px 10px;
+      border-bottom: 1px solid #1c1c1c; flex-shrink: 0;
+    }
+    .web-toolbar button {
+      background: #111; color: #d1d5db; border: 1px solid #2a2a2a; border-radius: 6px;
+      padding: 6px 10px; cursor: pointer; font-family: monospace; font-size: 12px;
+    }
+    .web-toolbar button.web-home {
+      background: #16a34a; color: #fff; border-color: #15803d; font-weight: 700; letter-spacing: 0.04em;
+    }
+    .web-toolbar button.web-home:hover { color: #fff; background: #15803d; border-color: #166534; }
+    .web-toolbar button:hover { color: #86efac; border-color: #22c55e; }
+    .web-toolbar input {
+      flex: 1; min-width: 0; background: #111; border: 1px solid #252525; border-radius: 6px;
+      color: #e5e7eb; font-size: 12px; font-family: monospace; padding: 7px 10px; outline: none;
+    }
+    .web-toolbar input:focus { border-color: #22c55e; }
+    #web-view { flex: 1; width: 100%; min-height: 0; border: none; background: #fff; }
+    .devices-content {
+      padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 16px;
+      overflow-y: auto; height: 100%; box-sizing: border-box;
+    }
+    .dev-hero { display: flex; gap: 18px; align-items: center; }
+    .dev-art {
+      flex: 0 0 280px; height: 132px; border-radius: 16px;
+      background: radial-gradient(120px 80px at 70% 40%, rgba(34,197,94,0.16), transparent 70%), #0c120e;
+      border: 1px solid rgba(34,197,94,0.22);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .dev-art svg { width: 100%; height: 118px; }
+    .dev-title { margin: 0 0 6px; font-size: 26px; font-weight: 400; color: #f4f4f5; letter-spacing: -0.4px; }
+    .dev-lead { margin: 0; max-width: 460px; color: #a1a1aa; font-size: 14px; line-height: 1.5; }
+    .dev-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .dev-step {
+      background: #101010; border: 1px solid #1f1f1f; border-radius: 12px;
+      padding: 12px 12px 12px 14px; color: #d4d4d8; font-size: 13px; line-height: 1.4;
+    }
+    .dev-step b {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 20px; height: 20px; margin-right: 6px; border-radius: 50%;
+      background: #14532d; color: #86efac; font-size: 11px; font-weight: 700;
+    }
+    .dev-card {
+      display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; align-items: center;
+      background: #0f1a0f; border: 1px solid rgba(34,197,94,0.28); border-radius: 16px; padding: 16px;
+    }
+    .dev-qr-frame {
+      width: 200px; height: 200px; border-radius: 14px; background: #fff;
+      display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
+    }
+    .dev-qr-frame img { width: 188px; height: 188px; display: none; }
+    .dev-qr-empty { text-align: center; color: #166534; padding: 16px; }
+    .dev-qr-empty svg { width: 72px; height: 72px; display: block; margin: 0 auto 8px; }
+    .dev-qr-empty p { margin: 0; font-size: 12px; line-height: 1.35; color: #3f6212; }
+    .dev-qr-frame.has-code .dev-qr-empty { display: none; }
+    .dev-kicker { font-family: monospace; font-size: 10px; letter-spacing: 1.4px; color: #22c55e; margin-bottom: 6px; }
+    #cluster-topic {
+      font-family: monospace; font-size: 13px; line-height: 1.4; color: #e4e4e7;
+      word-break: break-all; background: #0a0a0a; border: 1px solid #1c1c1c; border-radius: 8px; padding: 8px 10px;
+    }
+    #cluster-topic.is-empty { color: #71717a; }
+    #cluster-status { font-size: 13px; color: #a1a1aa; margin-top: 8px; line-height: 1.45; min-height: 1.2em; }
+    .dev-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .dev-btn {
+      padding: 9px 14px; border-radius: 9px; border: 1px solid #243024; background: #111; color: #e5e7eb;
+      font-size: 13px; cursor: pointer;
+    }
+    .dev-btn:hover { border-color: #36543a; }
+    .dev-btn.primary { background: #22c55e; border-color: #22c55e; color: #052e16; font-weight: 700; }
+    .dev-btn.quiet { background: transparent; color: #a1a1aa; }
+    .dev-btn.danger { background: transparent; color: #fca5a5; border-color: #3f1d1d; }
+    .dev-note { margin: 8px 0 0; font-size: 12px; color: #71717a; line-height: 1.4; }
+    .dev-phones { display: flex; flex-direction: column; gap: 8px; }
+    #cluster-peers { display: flex; flex-direction: column; gap: 8px; }
+    .dev-phone {
+      display: flex; align-items: center; gap: 12px; padding: 10px 12px;
+      background: #101010; border: 1px solid #1f1f1f; border-radius: 12px;
+    }
+    .dev-phone-icon {
+      width: 36px; height: 36px; border-radius: 10px; background: #14532d; color: #86efac;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .dev-phone-name { color: #f4f4f5; font-size: 14px; }
+    .dev-phone-meta { color: #71717a; font-size: 12px; margin-top: 2px; }
+    .dev-empty { color: #71717a; font-size: 13px; padding: 4px 2px 8px; }
+    @media (max-width: 860px) {
+      .dev-hero, .dev-card, .dev-steps { display: flex; flex-direction: column; }
+      .dev-art { flex-basis: auto; width: 100%; }
+    }
+    .settings-body {
+      display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem;
+      height: 100%; overflow-y: auto; box-sizing: border-box;
+    }
+    .settings-body:has(#settings-sub-logs.active),
+    .settings-body:has(#studio-sub-skills.active) { overflow: hidden; }
+    #settings-sub-logs.active,
+    #studio-sub-skills.active { flex: 1; min-height: 0; overflow: hidden; gap: 0; }
+    #logs, #skills-panel { display: flex; flex: 1; min-height: 0; flex-direction: column; overflow: hidden; }
+    #log-content { flex: 1; overflow-y: auto; min-height: 0; }
+    .font-size-picker { display: flex; gap: 6px; }
+    .font-size-picker button {
+      flex: 1; padding: 8px 0; background: #0a0a0a; border: 1px solid #1a1a1a; border-radius: 6px;
+      color: #9ca3af; font-family: monospace; font-size: 12px; cursor: pointer;
+    }
+    .font-size-picker button.active {
+      color: #22c55e; border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.08);
+    }
 
     /* Settings subpages */
     .settings-subnav {
@@ -148,6 +276,7 @@
       padding: 6px 12px; font-size: 10px; font-family: monospace; letter-spacing: 1px;
       color: #555; background: #0a0a0a; border: 1px solid #1a1a1a; border-radius: 6px;
       cursor: pointer; white-space: nowrap; transition: color 0.15s, border-color 0.15s, background 0.15s;
+      text-transform: uppercase;
     }
     .settings-subtab:hover { color: #9ca3af; border-color: #2a2a2a; }
     .settings-subtab.active { color: #22c55e; border-color: rgba(34,197,94,0.35); background: rgba(34,197,94,0.06); }
@@ -157,16 +286,48 @@
     /* Panels */
     .panel { display: none; flex: 1; overflow: hidden; flex-direction: column; }
     .panel.active { display: flex; }
+    #chat-panel.active { flex-direction: row; }
+    .chat-stage { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; }
+    #chat-file-side {
+      display: none; width: 280px; flex-shrink: 0; border-left: 1px solid #1f1f1f;
+      background: #0c0c0c; flex-direction: column; min-height: 0;
+    }
+    #chat-file-side.open { display: flex; }
+    .chat-file-side-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 12px; border-bottom: 1px solid #1f1f1f; color: #e5e7eb; font-size: 13px;
+    }
+    .chat-file-side-head button { background: none; border: none; color: #9ca3af; cursor: pointer; font-size: 16px; }
+    .chat-file-side-note { margin: 0; padding: 10px 12px 0; font-size: 12px; color: #71717a; line-height: 1.45; }
+    .chat-file-side-label { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; font-size: 10px; color: #666; letter-spacing: 0.08em; }
+    #chat-file-side-desc {
+      width: 100%; box-sizing: border-box; background: #111; color: #e5e7eb; border: 1px solid #2a2a2a;
+      border-radius: 6px; padding: 6px 8px; font-size: 12px; font-family: inherit; resize: vertical;
+    }
+    #chat-file-side-desc:disabled { color: #9ca3af; }
+    #chat-file-side-body { flex: 1; overflow: auto; padding: 0 12px 12px; min-height: 0; }
+    #chat-file-side-body pre {
+      white-space: pre-wrap; word-break: break-word; font-size: 11px; color: #d4d4d4; margin: 0;
+      font-family: ui-monospace, monospace;
+    }
+    #chat-file-side-body img { max-width: 100%; height: auto; border-radius: 6px; }
+    #chat-file-side-body p { font-size: 12px; color: #9ca3af; line-height: 1.45; }
+    .chat-file-link {
+      display: inline-flex; margin: 6px 6px 0 0; background: #102016; border: 1px solid #245c34;
+      color: #86efac; border-radius: 4px; padding: 2px 8px; font-family: monospace; font-size: 11px; cursor: pointer;
+    }
+    .studio-subpage { display: none; flex-direction: column; gap: 0.75rem; }
+    .studio-subpage.active { display: flex; }
 
     /* Logs */
     .log-line { white-space: pre-wrap; margin-bottom: 2px; color: #9ca3af; font-family: ui-monospace, monospace; font-size: 12px; line-height: 1.4; }
     .log-line.error { color: #f87171; }
     .log-header { font-size: 10px; font-family: monospace; color: #374151; margin-bottom: 10px; display: flex; justify-content: space-between; letter-spacing: 1px; text-transform: uppercase; }
-    #logs.active { padding: 14px 16px; overflow-y: auto; }
+    #logs { padding: 4px 2px 0; }
 
     /* Search panel */
     .search-content { padding: 28px 32px; max-width: 720px; flex: 1; overflow-y: auto; }
-    .panel-eyebrow { font-family: monospace; font-size: 10px; letter-spacing: 2px; color: #22c55e; margin-bottom: 8px; }
+    .panel-eyebrow { font-family: monospace; font-size: 10px; letter-spacing: 2px; color: #22c55e; margin-bottom: 8px; text-transform: uppercase; }
     .panel-title { font-size: 28px; font-weight: 300; color: #f9fafb; margin: 0 0 20px; letter-spacing: -0.5px; }
     .search-row { display: flex; gap: 8px; margin-bottom: 20px; }
     .search-row input {
@@ -585,7 +746,7 @@
     .chat-empty-icon { font-size: 32px; opacity: 0.4; }
 
     /* ── HOME TAB ─────────────────────────────────────── */
-    .home-content { padding: 24px 28px; max-width: 600px; flex: 1; overflow-y: auto; }
+    .home-content { padding: 24px 28px; max-width: 100%; flex: 1; overflow-y: auto; }
     .home-balance-card {
       background: #0f1a0f; border: 1px solid rgba(34,197,94,0.35);
       border-radius: 14px; padding: 20px 24px; margin-bottom: 16px;
@@ -1434,8 +1595,6 @@
         <div class="sb-val lg grn" id="sidebar-peers">—</div>
       </div>
 
-      <button class="sb-settings-btn" onclick="switchTab('settings')" data-i18n="sidebar.settings">⚙ Settings</button>
-
       <div class="sb-mining">
         <span class="mining-dot" id="mining-dot"></span>
         <span class="sb-mining-label" id="mining-label">WAITING</span>
@@ -1445,13 +1604,19 @@
     <!-- ─── CENTER: Tabs ─── -->
     <div class="content-area">
       <div class="tab-nav">
-        <button class="tab-btn active" id="tab-home-btn"   onclick="switchTab('home')"   data-i18n="tab.home">HOME</button>
-        <button class="tab-btn"        id="tab-send-btn"   onclick="switchTab('send')"   data-i18n="tab.send">SEND</button>
-        <button class="tab-btn"        id="tab-chat-btn"   onclick="switchTab('chat')"   data-i18n="tab.chat">CHAT</button>
-        <button class="tab-btn"        id="tab-skills-btn" onclick="switchTab('skills')" data-i18n="tab.skills">SKILLS</button>
-        <button class="tab-btn"        id="tab-p2p-btn"      onclick="switchTab('p2p')">P2P</button>
-        <button class="tab-btn"        id="tab-explorer-btn" onclick="switchTab('explorer')">EXPLORER</button>
-        <button class="tab-btn"        id="tab-logs-btn"   onclick="switchTab('logs')"   data-i18n="tab.logs">LOGS</button>
+        <button class="tab-btn" id="tab-web-btn" onclick="switchTab('web')" data-i18n="tab.web">EXPLORER</button>
+        <button class="tab-btn" id="tab-chat-btn" onclick="switchTab('chat')" data-i18n="tab.chat">AI</button>
+        <button class="tab-btn" id="tab-studio-btn" onclick="switchTab('studio')" data-i18n="tab.studio">STUDIO</button>
+        <button class="tab-btn active" id="tab-home-btn" onclick="switchTab('home')" data-i18n="tab.home">WALLET</button>
+        <button class="tab-btn" id="tab-devices-btn" onclick="switchTab('devices')" data-i18n="tab.devices">DEVICES</button>
+        <div class="tab-more">
+          <button class="tab-btn" id="tab-more-btn" onclick="toggleTabMore(event)" aria-label="More">⋮</button>
+          <div class="tab-more-menu" id="tab-more-menu">
+            <button type="button" data-tab="settings" onclick="switchTab('settings')" data-i18n="sidebar.settings">⚙ Settings</button>
+            <button type="button" data-tab="send" onclick="switchTab('send')" data-i18n="tab.send">SEND</button>
+            <button type="button" data-tab="explorer" onclick="switchTab('explorer')" data-i18n="tab.chain">CHAIN</button>
+          </div>
+        </div>
       </div>
 
       <!-- HOME -->
@@ -1488,6 +1653,10 @@
               <span class="action-icon">↓</span>
               <span class="action-label" data-i18n="action.receive">RECEIVE</span>
             </button>
+            <button class="home-action-btn" onclick="switchTab('p2p')">
+              <span class="action-icon">⇄</span>
+              <span class="action-label" data-i18n="action.trade">TRADE</span>
+            </button>
           </div>
           <div class="home-section-label" style="display:flex;justify-content:space-between;align-items:center;">
             <span data-i18n="home.recent_activity">RECENT ACTIVITY</span>
@@ -1499,17 +1668,9 @@
         </div>
       </div>
 
-      <!-- LOGS -->
-      <div class="panel" id="logs">
-        <div class="log-header">
-          <span data-i18n="logs.title">LIVE LOGS</span>
-          <span style="cursor:pointer" onclick="clearLogs()" data-i18n="logs.clear">CLEAR</span>
-        </div>
-        <div id="log-content"></div>
-      </div>
-
       <!-- CHAT -->
       <div class="panel" id="chat-panel">
+        <div class="chat-stage">
         <div class="chat-toolbar">
           <span class="chat-model-label">Model</span>
           <select id="chat-model-select" onchange="onChatModelSelect(this.value)" title="Models from local QVAC and network peers"></select>
@@ -1545,9 +1706,12 @@
             <button type="button" class="fee-preset" onclick="setFeePreset('chat-budget-slider','updateChatBudgetDisplay',1.00)">Max</button>
           </div>
         </div>
-        <div id="chat-file-chip" style="display:none;align-items:center;gap:6px;padding:4px 4px 0;font-size:11px;color:#9ca3af;">
-          <span id="chat-file-chip-name" style="font-family:monospace;background:#111;border:1px solid #2a2a2a;border-radius:4px;padding:2px 8px;"></span>
-          <span onclick="removeChatFile()" style="cursor:pointer;color:#f87171;">×</span>
+        <div id="chat-file-chip" style="display:none;flex-direction:column;gap:6px;padding:4px 12px 0;">
+          <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:#9ca3af;">
+            <button type="button" id="chat-file-chip-name" onclick="openPendingChatFile()" style="font-family:monospace;background:#111;border:1px solid #245c34;border-radius:4px;padding:2px 8px;color:#86efac;cursor:pointer;"></button>
+            <span onclick="removeChatFile()" style="cursor:pointer;color:#f87171;">×</span>
+          </div>
+          <input id="chat-file-desc" type="text" placeholder="What is this file? The model reads this before the file." oninput="onChatFileDesc(this.value)" style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:6px 8px;color:#e5e7eb;font-size:12px;outline:none;">
         </div>
         <div id="chat-history-banner"></div>
         <div class="chat-input-row">
@@ -1564,6 +1728,194 @@
           </div>
           <button id="chat-stop-btn" onclick="stopChatStream()" title="Stop generating" data-i18n="chat.stop">■ Stop</button>
           <button id="chat-send-btn" onclick="sendChatMessage()" data-i18n="chat.send">Send</button>
+        </div>
+        </div>
+        <aside id="chat-file-side" aria-label="Attached file">
+          <div class="chat-file-side-head">
+            <span id="chat-file-side-title">File</span>
+            <button type="button" onclick="closeChatFileSide()" aria-label="Close">×</button>
+          </div>
+          <p class="chat-file-side-note">This file stays on this computer. Write what it is, so the model knows before it reads the file. Press the name to open it.</p>
+          <label class="chat-file-side-label">What it is
+            <textarea id="chat-file-side-desc" rows="3" placeholder="A short description" oninput="onChatFileDesc(this.value)"></textarea>
+          </label>
+          <div id="chat-file-side-body"></div>
+        </aside>
+      </div>
+
+      <!-- STUDIO -->
+      <div class="panel" id="studio-panel">
+        <div class="settings-body">
+          <div class="panel-eyebrow">STUDIO</div>
+          <div class="settings-subnav">
+            <button class="settings-subtab active" data-studio="programs" onclick="switchStudioTab('programs')">PROGRAMS</button>
+            <button class="settings-subtab" data-studio="skills" onclick="switchStudioTab('skills')" data-i18n="tab.skills">SKILLS</button>
+            <button class="settings-subtab" data-studio="files" onclick="switchStudioTab('files')">FILES</button>
+          </div>
+
+          <div class="studio-subpage active" id="studio-sub-programs">
+            <div style="font-size:13px;color:#e5e7eb;">Publish a program</div>
+            <div style="font-size:12px;color:#71717a;line-height:1.45;">A program is a record other nodes can see. Pick the file on this computer. Publishing stores the name, the id, and a hash of that file. It costs 1 DAI, the same as publishing a skill.</div>
+            <div>
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">NAME</div>
+              <input id="program-publish-title" type="text" placeholder="Chess" oninput="onProgramTitleInput()" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-size:12px;box-sizing:border-box;">
+            </div>
+            <div>
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">PROGRAM ID</div>
+              <input id="program-publish-id" type="text" placeholder="chess" oninput="onProgramIdInput()" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-family:monospace;font-size:12px;box-sizing:border-box;">
+              <div style="font-size:10px;color:#444;margin-top:3px;">Lowercase letters, numbers, and hyphens. Filled in from the name until you edit it.</div>
+            </div>
+            <div>
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">WHAT IT IS</div>
+              <input id="program-publish-about" type="text" placeholder="A shared chess board" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-size:12px;box-sizing:border-box;">
+              <div style="font-size:10px;color:#444;margin-top:3px;">Shown on the review step. The shared record keeps the name, the id, and the file hash.</div>
+            </div>
+            <div>
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">KIND</div>
+              <select id="program-publish-kind" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-size:12px;box-sizing:border-box;">
+                <option value="chess">Chess — Unity, moves, board position</option>
+                <option value="document">Document — text patches</option>
+              </select>
+              <div style="font-size:10px;color:#444;margin-top:3px;">Chess shares moves on a board. Unity is the MCP server attached to this node. Document shares text patches.</div>
+            </div>
+            <div>
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">FILE</div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" onclick="pickProgramFile()" style="padding:8px 12px;background:#14532d;border:1px solid #22c55e;border-radius:6px;color:#22c55e;cursor:pointer;font-size:12px;">Choose file</button>
+                <span id="program-file-name" style="font-family:monospace;font-size:11px;color:#9ca3af;">No file chosen</span>
+              </div>
+              <div id="program-file-status" style="font-size:10px;color:#71717a;margin-top:4px;line-height:1.4;">The node hashes this file when you publish. The file stays on this computer.</div>
+            </div>
+            <div style="font-size:11px;color:#d97706;background:#1a1206;border:1px solid #3a2a0a;border-radius:4px;padding:8px 10px;">Publishing costs 1 DAI from this wallet.</div>
+            <button type="button" onclick="offerProgramPublish()" style="width:100%;padding:10px;background:#1a1206;color:#fbbf24;border:1px solid #92400e;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;">Review</button>
+            <div id="program-form-status" style="font-size:11px;min-height:16px;"></div>
+            <div id="program-publish-card" style="display:none;background:#1a1206;border:1px solid #92400e;border-radius:6px;padding:10px;">
+              <div style="font-size:11px;color:#fbbf24;font-weight:700;letter-spacing:0.08em;">ATTENTION</div>
+              <div id="program-publish-summary" style="font-size:12px;color:#e5e7eb;margin:6px 0 8px;line-height:1.45;white-space:pre-wrap;">Publishing shares the program record. The file stays on this computer.</div>
+              <div id="program-publish-status" style="font-size:11px;color:#9ca3af;min-height:16px;margin:6px 0;"></div>
+              <div style="display:flex;gap:6px;">
+                <button id="program-publish-cancel" type="button" onclick="hideProgramPublish()" style="flex:1;padding:8px;background:#1a1a1a;color:#9ca3af;border:1px solid #2a2a2a;border-radius:4px;cursor:pointer;font-size:12px;">Cancel</button>
+                <button id="program-publish-confirm" type="button" onclick="confirmProgramPublish()" style="flex:1;padding:8px;background:#92400e;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px;">Publish for 1 DAI</button>
+              </div>
+            </div>
+            <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-top:8px;">ON THIS COMPUTER</div>
+            <div id="studio-program-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+          </div>
+
+          <div class="studio-subpage" id="studio-sub-skills">
+      <div id="skills-panel">
+        <div style="display:flex;flex-direction:column;gap:1rem;padding:1rem;height:100%;overflow-y:auto;">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div class="panel-eyebrow" data-i18n="skills.title">SKILLS</div>
+            <div style="display:flex;gap:0.5rem;">
+              <button onclick="skillsView('browse')" id="skills-browse-btn"
+                      style="font-size:11px;padding:4px 10px;border-radius:4px;border:1px solid #333;background:#111;color:#aaa;cursor:pointer;" data-i18n="skills.browse">Browse</button>
+              <button onclick="skillsView('submit')" id="skills-submit-btn"
+                      style="font-size:11px;padding:4px 10px;border-radius:4px;border:1px solid #333;background:#111;color:#aaa;cursor:pointer;" data-i18n="skills.submit_btn">+ Submit</button>
+            </div>
+          </div>
+
+          <!-- Browse view -->
+          <div id="skills-browse-view">
+            <input id="skills-search" type="text" autocomplete="off"
+                   placeholder="Search skills by name, description or trigger"
+                   style="width:100%;box-sizing:border-box;margin-bottom:0.6rem;padding:6px 9px;border-radius:5px;border:1px solid #222;background:#0a0a0a;color:#ddd;font-family:monospace;font-size:11px;outline:none;">
+            <div style="font-size:10px;color:#444;margin-bottom:0.5rem;letter-spacing:0.1em;" data-i18n="skills.active">ACTIVE SKILLS</div>
+            <div id="skills-active-list" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
+            <button id="skills-active-more" onclick="skillsRenderMore('active')" style="display:none;width:100%;margin-top:0.5rem;font-size:11px;padding:5px;border-radius:4px;border:1px solid #222;background:#0c0c0c;color:#666;cursor:pointer;font-family:monospace;"></button>
+            <div style="font-size:10px;color:#444;margin:1rem 0 0.5rem;letter-spacing:0.1em;" data-i18n="skills.proposed">PROPOSED</div>
+            <div id="skills-proposed-list" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
+            <button id="skills-proposed-more" onclick="skillsRenderMore('proposed')" style="display:none;width:100%;margin-top:0.5rem;font-size:11px;padding:5px;border-radius:4px;border:1px solid #222;background:#0c0c0c;color:#666;cursor:pointer;font-family:monospace;"></button>
+            <div id="skills-empty" style="color:#333;font-size:11px;text-align:center;padding:2rem 0;display:none;" data-i18n="skills.none">No skills found</div>
+          </div>
+
+          <!-- Detail view -->
+          <div id="skills-detail-view" style="display:none;flex-direction:column;gap:0.75rem;">
+            <button onclick="skillsView('browse')" style="background:none;border:none;color:#555;font-size:11px;cursor:pointer;padding:0;text-align:left;width:fit-content;" data-i18n="skills.back">← Back</button>
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span id="skill-detail-id" style="font-size:14px;font-weight:600;color:#fff;font-family:monospace;"></span>
+              <span id="skill-detail-badge" style="font-size:10px;border-radius:3px;padding:1px 7px;border:1px solid #1a3a27;color:#22c55e;"></span>
+            </div>
+            <div id="skill-detail-desc" style="font-size:11px;color:#666;line-height:1.5;word-break:break-word;overflow-wrap:break-word;"></div>
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <div style="font-size:10px;color:#333;letter-spacing:0.1em;" data-i18n="skills.version">VERSION</div>
+              <div id="skill-detail-version" style="font-size:11px;color:#555;font-family:monospace;"></div>
+            </div>
+            <div id="skill-detail-endpoints-wrap" style="display:flex;flex-direction:column;gap:4px;">
+              <div style="font-size:10px;color:#333;letter-spacing:0.1em;" data-i18n="skills.endpoints">ALLOWED ENDPOINTS</div>
+              <div id="skill-detail-endpoints" style="font-size:11px;color:#555;font-family:monospace;"></div>
+            </div>
+            <div id="skill-detail-triggers-wrap" style="display:flex;flex-direction:column;gap:4px;">
+              <div style="font-size:10px;color:#333;letter-spacing:0.1em;" data-i18n="skills.triggers">TRIGGERS</div>
+              <div id="skill-detail-triggers" style="font-size:11px;color:#555;display:flex;flex-wrap:wrap;gap:4px;"></div>
+            </div>
+            <div id="skill-detail-context-wrap" style="display:flex;flex-direction:column;gap:10px;padding-top:4px;border-top:1px solid #1a1a1a;">
+              <div style="font-size:10px;color:#333;letter-spacing:0.1em;" data-i18n="skills.context">BRAIN CONTEXT</div>
+              <div id="skill-detail-context" class="md-body"></div>
+            </div>
+          </div>
+
+          <!-- Submit view -->
+          <div id="skills-submit-view" style="display:none;flex-direction:column;gap:0.75rem;">
+            <div style="font-size:11px;color:#d97706;background:#1a1206;border:1px solid #3a2a0a;border-radius:4px;padding:8px 10px;" data-i18n="skills.cost_warn">Proposing a public skill costs 1 DAI deducted from your wallet.</div>
+            <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.id_lbl">SKILL ID</div>
+            <input id="skill-id-input" type="text" placeholder="e.g. arena_social_activity"
+                   style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
+            <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.desc_lbl">DESCRIPTION</div>
+            <input id="skill-desc-input" type="text" placeholder="What this skill does"
+                   style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
+            <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.code_lbl">run.js CODE</div>
+            <textarea id="skill-code-input" placeholder="exports.run = async function(input, config) { ... }" rows="8"
+                      style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:11px;font-family:monospace;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;resize:vertical;"></textarea>
+            <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.ctx_lbl">SKILL.md CONTEXT</div>
+            <textarea id="skill-context-input" placeholder="# Skill context for the brain..." rows="5"
+                      style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:11px;font-family:monospace;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;resize:vertical;"></textarea>
+            <button onclick="submitSkill()" style="background:#22c55e;color:#000;border:none;padding:10px;border-radius:4px;font-weight:600;cursor:pointer;font-size:12px;" data-i18n="skills.submit_cost">Submit (1 DAI)</button>
+            <div id="skill-submit-result" style="font-size:11px;color:#22c55e;display:none;"></div>
+          </div>
+        </div>
+      </div>
+
+          </div>
+
+          <div class="studio-subpage" id="studio-sub-files">
+            <div style="margin-bottom:12px;">
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">ADD A FILE</div>
+              <div style="font-size:10px;color:#444;margin-bottom:8px;">The original bytes stay on this node. There is no Hugging Face conversion.</div>
+              <input id="local-dataset-title" type="text" placeholder="Title"
+                     style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;margin-bottom:6px;">
+              <input id="local-dataset-description" type="text" placeholder="One-line description"
+                     style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;margin-bottom:6px;">
+              <div style="display:flex;gap:6px;margin-bottom:6px;">
+                <select id="local-dataset-sensitivity"
+                        style="flex:1;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;min-width:0;">
+                  <option value="local">local — only this node</option>
+                  <option value="leased">leased — queries, no raw file</option>
+                  <option value="public">public — file may be shared</option>
+                </select>
+                <button id="local-dataset-add-btn" onclick="addLocalDataset()"
+                        style="padding:5px 10px;background:rgba(37,99,235,0.15);color:#60a5fa;border:none;border-radius:4px;cursor:pointer;font-size:10px;white-space:nowrap;flex-shrink:0;">Choose file</button>
+              </div>
+              <div id="local-dataset-status" style="font-size:10px;min-height:14px;color:#666;"></div>
+              <div id="local-datasets-list" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;"></div>
+            </div>
+            <div style="margin-bottom:12px;border-top:1px solid #1a1a1a;padding-top:12px;">
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">INSTALL DATASET</div>
+              <div style="display:flex;gap:6px;margin-bottom:6px;">
+                <input id="hf-dataset-install-id" type="text" placeholder="Dataset ID (e.g. imdb or rajpurkar/squad)"
+                       onkeydown="if(event.key==='Enter')installHfDataset()"
+                       style="flex:1;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;min-width:0;">
+                <button id="hf-dataset-install-btn" onclick="installHfDataset()"
+                        style="padding:5px 10px;background:rgba(37,99,235,0.15);color:#60a5fa;border:none;border-radius:4px;cursor:pointer;font-size:10px;white-space:nowrap;flex-shrink:0;">Install</button>
+              </div>
+              <div id="hf-dataset-install-status" style="font-size:10px;min-height:14px;color:#666;"></div>
+            </div>
+            <div style="border-top:1px solid #1a1a1a;padding-top:12px;">
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">INSTALLED DATASETS</div>
+              <div style="font-size:10px;color:#444;margin-bottom:8px;">Hugging Face datasets downloaded to answer chat questions. Remove any you no longer need.</div>
+              <div id="hf-datasets-list" style="display:flex;flex-direction:column;gap:6px;"></div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1636,80 +1988,6 @@
             <button class="receive-copy-btn" id="receive-copy-btn" onclick="copyReceiveAddr()" data-i18n="recv.copy">COPY ADDRESS</button>
           </div>
 
-        </div>
-      </div>
-
-      <!-- SKILLS -->
-      <div class="panel" id="skills-panel">
-        <div style="display:flex;flex-direction:column;gap:1rem;padding:1rem;height:100%;overflow-y:auto;">
-          <div style="display:flex;align-items:center;justify-content:space-between;">
-            <div class="panel-eyebrow" data-i18n="skills.title">SKILLS</div>
-            <div style="display:flex;gap:0.5rem;">
-              <button onclick="skillsView('browse')" id="skills-browse-btn"
-                      style="font-size:11px;padding:4px 10px;border-radius:4px;border:1px solid #333;background:#111;color:#aaa;cursor:pointer;" data-i18n="skills.browse">Browse</button>
-              <button onclick="skillsView('submit')" id="skills-submit-btn"
-                      style="font-size:11px;padding:4px 10px;border-radius:4px;border:1px solid #333;background:#111;color:#aaa;cursor:pointer;" data-i18n="skills.submit_btn">+ Submit</button>
-            </div>
-          </div>
-
-          <!-- Browse view -->
-          <div id="skills-browse-view">
-            <input id="skills-search" type="text" autocomplete="off"
-                   placeholder="Search skills by name, description or trigger"
-                   style="width:100%;box-sizing:border-box;margin-bottom:0.6rem;padding:6px 9px;border-radius:5px;border:1px solid #222;background:#0a0a0a;color:#ddd;font-family:monospace;font-size:11px;outline:none;">
-            <div style="font-size:10px;color:#444;margin-bottom:0.5rem;letter-spacing:0.1em;" data-i18n="skills.active">ACTIVE SKILLS</div>
-            <div id="skills-active-list" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
-            <button id="skills-active-more" onclick="skillsRenderMore('active')" style="display:none;width:100%;margin-top:0.5rem;font-size:11px;padding:5px;border-radius:4px;border:1px solid #222;background:#0c0c0c;color:#666;cursor:pointer;font-family:monospace;"></button>
-            <div style="font-size:10px;color:#444;margin:1rem 0 0.5rem;letter-spacing:0.1em;" data-i18n="skills.proposed">PROPOSED</div>
-            <div id="skills-proposed-list" style="display:flex;flex-direction:column;gap:0.5rem;"></div>
-            <button id="skills-proposed-more" onclick="skillsRenderMore('proposed')" style="display:none;width:100%;margin-top:0.5rem;font-size:11px;padding:5px;border-radius:4px;border:1px solid #222;background:#0c0c0c;color:#666;cursor:pointer;font-family:monospace;"></button>
-            <div id="skills-empty" style="color:#333;font-size:11px;text-align:center;padding:2rem 0;display:none;" data-i18n="skills.none">No skills found</div>
-          </div>
-
-          <!-- Detail view -->
-          <div id="skills-detail-view" style="display:none;flex-direction:column;gap:0.75rem;">
-            <button onclick="skillsView('browse')" style="background:none;border:none;color:#555;font-size:11px;cursor:pointer;padding:0;text-align:left;width:fit-content;" data-i18n="skills.back">← Back</button>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <span id="skill-detail-id" style="font-size:14px;font-weight:600;color:#fff;font-family:monospace;"></span>
-              <span id="skill-detail-badge" style="font-size:10px;border-radius:3px;padding:1px 7px;border:1px solid #1a3a27;color:#22c55e;"></span>
-            </div>
-            <div id="skill-detail-desc" style="font-size:11px;color:#666;line-height:1.5;word-break:break-word;overflow-wrap:break-word;"></div>
-            <div style="display:flex;flex-direction:column;gap:4px;">
-              <div style="font-size:10px;color:#333;letter-spacing:0.1em;" data-i18n="skills.version">VERSION</div>
-              <div id="skill-detail-version" style="font-size:11px;color:#555;font-family:monospace;"></div>
-            </div>
-            <div id="skill-detail-endpoints-wrap" style="display:flex;flex-direction:column;gap:4px;">
-              <div style="font-size:10px;color:#333;letter-spacing:0.1em;" data-i18n="skills.endpoints">ALLOWED ENDPOINTS</div>
-              <div id="skill-detail-endpoints" style="font-size:11px;color:#555;font-family:monospace;"></div>
-            </div>
-            <div id="skill-detail-triggers-wrap" style="display:flex;flex-direction:column;gap:4px;">
-              <div style="font-size:10px;color:#333;letter-spacing:0.1em;" data-i18n="skills.triggers">TRIGGERS</div>
-              <div id="skill-detail-triggers" style="font-size:11px;color:#555;display:flex;flex-wrap:wrap;gap:4px;"></div>
-            </div>
-            <div id="skill-detail-context-wrap" style="display:flex;flex-direction:column;gap:10px;padding-top:4px;border-top:1px solid #1a1a1a;">
-              <div style="font-size:10px;color:#333;letter-spacing:0.1em;" data-i18n="skills.context">BRAIN CONTEXT</div>
-              <div id="skill-detail-context" class="md-body"></div>
-            </div>
-          </div>
-
-          <!-- Submit view -->
-          <div id="skills-submit-view" style="display:none;flex-direction:column;gap:0.75rem;">
-            <div style="font-size:11px;color:#d97706;background:#1a1206;border:1px solid #3a2a0a;border-radius:4px;padding:8px 10px;" data-i18n="skills.cost_warn">Proposing a public skill costs 1 DAI deducted from your wallet.</div>
-            <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.id_lbl">SKILL ID</div>
-            <input id="skill-id-input" type="text" placeholder="e.g. arena_social_activity"
-                   style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
-            <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.desc_lbl">DESCRIPTION</div>
-            <input id="skill-desc-input" type="text" placeholder="What this skill does"
-                   style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
-            <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.code_lbl">run.js CODE</div>
-            <textarea id="skill-code-input" placeholder="exports.run = async function(input, config) { ... }" rows="8"
-                      style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:11px;font-family:monospace;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;resize:vertical;"></textarea>
-            <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.ctx_lbl">SKILL.md CONTEXT</div>
-            <textarea id="skill-context-input" placeholder="# Skill context for the brain..." rows="5"
-                      style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:11px;font-family:monospace;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;resize:vertical;"></textarea>
-            <button onclick="submitSkill()" style="background:#22c55e;color:#000;border:none;padding:10px;border-radius:4px;font-weight:600;cursor:pointer;font-size:12px;" data-i18n="skills.submit_cost">Submit (1 DAI)</button>
-            <div id="skill-submit-result" style="font-size:11px;color:#22c55e;display:none;"></div>
-          </div>
         </div>
       </div>
 
@@ -1864,19 +2142,104 @@
         <div id="explorer-result-view" style="flex:1;overflow-y:auto;padding:8px 12px 12px;display:none;flex-direction:column;gap:8px;"></div>
       </div>
 
+      <!-- WEB EXPLORER -->
+      <div class="panel" id="web-panel">
+        <div class="web-toolbar">
+          <button type="button" class="web-home" onclick="webHome()" title="Empty Unity space">Home</button>
+          <button type="button" onclick="webBack()" title="Back">←</button>
+          <button type="button" onclick="webForward()" title="Forward">→</button>
+          <button type="button" onclick="webReload()" title="Reload">↻</button>
+          <input id="web-url" type="text" spellcheck="false" autocomplete="off"
+                 placeholder="Search or enter an address"
+                 data-i18n-placeholder="web.placeholder"
+                 onkeydown="if(event.key==='Enter')webGo()" />
+          <button type="button" onclick="webGo()" data-i18n="web.go">Go</button>
+        </div>
+        <webview id="web-view" src="https://iamai.kg/explorer/" partition="persist:dai-explorer"
+                 webpreferences="contextIsolation=yes,nodeIntegration=no"></webview>
+      </div>
+
+      <!-- DEVICES -->
+      <div class="panel" id="devices-panel">
+        <div class="devices-content">
+          <div class="dev-hero">
+            <div class="dev-art" aria-hidden="true">
+              <svg viewBox="0 0 280 118" fill="none">
+                <ellipse cx="140" cy="104" rx="108" ry="8" fill="#22c55e" opacity="0.12"/>
+                <rect x="18" y="28" width="118" height="74" rx="8" fill="#101810" stroke="#245c34"/>
+                <rect x="28" y="38" width="98" height="52" rx="3" fill="#071207"/>
+                <rect x="38" y="50" width="52" height="5" rx="2" fill="#22c55e"/>
+                <rect x="38" y="62" width="74" height="3" rx="1.5" fill="#1a3a24"/>
+                <rect x="38" y="70" width="60" height="3" rx="1.5" fill="#1a3a24"/>
+                <path d="M136 64 C168 28 196 28 214 58" stroke="#4ade80" stroke-width="2" stroke-dasharray="3 5" stroke-linecap="round"/>
+                <circle cx="164" cy="42" r="3.5" fill="#22c55e"/>
+                <circle cx="188" cy="36" r="2.5" fill="#86efac"/>
+                <rect x="214" y="18" width="48" height="86" rx="10" fill="#101810" stroke="#245c34"/>
+                <rect x="221" y="30" width="34" height="56" rx="4" fill="#071207"/>
+                <circle cx="238" cy="94" r="3" fill="#22c55e"/>
+              </svg>
+            </div>
+            <div>
+              <div class="dev-kicker">DEVICES</div>
+              <h2 class="dev-title">Let your phone help</h2>
+              <p class="dev-lead">Your phone can lend memory while this computer answers. It does not download the model. Keep it on the same Wi-Fi, with the wallet open.</p>
+            </div>
+          </div>
+
+          <div class="dev-steps">
+            <div class="dev-step"><b>1</b> Show a code on this screen.</div>
+            <div class="dev-step"><b>2</b> In the wallet, open Settings, then Lend this phone, and scan the code.</div>
+            <div class="dev-step"><b>3</b> Leave the wallet open. The next reply can use the phone.</div>
+          </div>
+
+          <div class="dev-card">
+            <div class="dev-qr-frame" id="cluster-qr-frame">
+              <img id="cluster-qr" alt="Pairing code" width="188" height="188" />
+              <div class="dev-qr-empty">
+                <svg viewBox="0 0 72 72" fill="none" aria-hidden="true">
+                  <rect x="8" y="8" width="22" height="22" rx="3" stroke="#15803d" stroke-width="3"/>
+                  <rect x="42" y="8" width="22" height="22" rx="3" stroke="#15803d" stroke-width="3"/>
+                  <rect x="8" y="42" width="22" height="22" rx="3" stroke="#15803d" stroke-width="3"/>
+                  <rect x="42" y="42" width="10" height="10" rx="2" fill="#22c55e"/>
+                  <rect x="56" y="56" width="8" height="8" rx="2" fill="#86efac"/>
+                </svg>
+                <p>Your code shows up here</p>
+              </div>
+            </div>
+            <div>
+              <div class="dev-kicker">PAIRING CODE</div>
+              <div id="cluster-topic" class="is-empty">No code yet</div>
+              <div id="cluster-status"></div>
+              <div class="dev-actions">
+                <button type="button" class="dev-btn primary" onclick="clusterStart()">Show a code</button>
+                <button type="button" class="dev-btn" onclick="clusterRefresh()">Find phones</button>
+                <button type="button" class="dev-btn" onclick="clusterReload()">Use these phones</button>
+                <button type="button" class="dev-btn quiet" onclick="clusterRotate()">New code</button>
+                <button type="button" class="dev-btn danger" onclick="clusterStop()">Stop</button>
+              </div>
+              <p class="dev-note">Anyone on this Wi-Fi who has the code can join. Make a new code if you shared this one by mistake.</p>
+            </div>
+          </div>
+
+          <div>
+            <div class="dev-kicker">PHONES NEARBY</div>
+            <div id="cluster-peers"><div class="dev-empty">No phone yet. Show a code, then scan it.</div></div>
+          </div>
+        </div>
+      </div>
+
       <!-- SETTINGS PAGE -->
       <div class="panel" id="settings-panel">
-        <div style="display:flex;flex-direction:column;gap:0.75rem;padding:1rem;height:100%;overflow-y:auto;">
+        <div class="settings-body">
           <div class="panel-eyebrow" data-i18n="settings.title">SETTINGS</div>
 
           <div class="settings-subnav">
             <button class="settings-subtab active" data-sub="general" onclick="switchSettingsSubpage('general')">General</button>
+            <button class="settings-subtab" data-sub="logs" onclick="switchTab('logs')" data-i18n="tab.logs">LOGS</button>
             <button class="settings-subtab" data-sub="network" onclick="switchSettingsSubpage('network')">Network</button>
             <button class="settings-subtab" data-sub="ai" onclick="switchSettingsSubpage('ai')">AI Providers</button>
             <button class="settings-subtab" data-sub="mcp" onclick="switchSettingsSubpage('mcp')">MCP Servers</button>
-            <button class="settings-subtab" data-sub="datasets" onclick="switchSettingsSubpage('datasets')">Datasets</button>
             <button class="settings-subtab" data-sub="wallet" onclick="switchSettingsSubpage('wallet')">Wallet</button>
-            <button class="settings-subtab" data-sub="devices" onclick="switchSettingsSubpage('devices')">Devices</button>
           </div>
 
           <!-- GENERAL -->
@@ -1917,6 +2280,18 @@
               <div style="font-size:10px;color:#444;margin-top:3px;" data-i18n="settings.display_currency_desc">Balances are shown converted into this currency. It never changes what you hold or what you pay.</div>
             </div>
 
+            <!-- Font size -->
+            <div>
+              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;text-transform:uppercase;" data-i18n="settings.font_size">Font size</div>
+              <div class="font-size-picker" id="settings-font-size">
+                <button type="button" data-size="S" onclick="setFontSize('S')">S</button>
+                <button type="button" data-size="M" onclick="setFontSize('M')">M</button>
+                <button type="button" data-size="L" onclick="setFontSize('L')">L</button>
+                <button type="button" data-size="XL" onclick="setFontSize('XL')">XL</button>
+              </div>
+              <div style="font-size:10px;color:#444;margin-top:3px;" data-i18n="settings.font_size_desc">S is the default. M, L, and XL make the text bigger.</div>
+            </div>
+
             <!-- Save -->
             <div style="padding-top:4px;">
               <button onclick="saveSettings()"
@@ -1926,32 +2301,15 @@
             </div>
           </div>
 
-          <!-- DEVICES -->
-          <div class="settings-subpage" id="settings-sub-devices">
-            <div>
-              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;text-transform:uppercase;">Phone compute</div>
-              <div style="font-size:12px;color:#9ca3af;line-height:1.45;">
-                Show this code in the wallet under Settings, Lend this phone. The phone has to be on the same Wi-Fi. It lends memory for the next model load and does not download the weights. Anyone on that network who has the code can join.
-              </div>
-            </div>
-            <div style="display:flex;gap:14px;align-items:flex-start;">
-              <img id="cluster-qr" alt="" width="160" height="160" style="background:#fff;border-radius:8px;display:none;" />
-              <div style="flex:1;min-width:0;">
-                <div id="cluster-topic" style="font-family:monospace;font-size:11px;word-break:break-all;color:#e5e7eb;min-height:32px;"></div>
-                <div id="cluster-status" style="font-size:11px;color:#9ca3af;margin-top:6px;line-height:1.4;"></div>
-              </div>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" onclick="clusterStart()" style="padding:8px 12px;background:#22c55e;color:#000;border:none;border-radius:6px;font-weight:600;cursor:pointer;font-size:12px;">Show code</button>
-              <button type="button" onclick="clusterRotate()" style="padding:8px 12px;background:#111;color:#e5e7eb;border:1px solid #2a2a2a;border-radius:6px;cursor:pointer;font-size:12px;">New code</button>
-              <button type="button" onclick="clusterRefresh()" style="padding:8px 12px;background:#111;color:#e5e7eb;border:1px solid #2a2a2a;border-radius:6px;cursor:pointer;font-size:12px;">Look for phones</button>
-              <button type="button" onclick="clusterReload()" style="padding:8px 12px;background:#111;color:#e5e7eb;border:1px solid #2a2a2a;border-radius:6px;cursor:pointer;font-size:12px;">Use joined phones</button>
-              <button type="button" onclick="clusterStop()" style="padding:8px 12px;background:#111;color:#fca5a5;border:1px solid #2a2a2a;border-radius:6px;cursor:pointer;font-size:12px;">Stop sharing</button>
-            </div>
-            <div>
-              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;text-transform:uppercase;">Phones on this code</div>
-              <div id="cluster-peers" style="font-size:12px;color:#9ca3af;font-family:monospace;">No lookup yet.</div>
-            </div>
+          <div class="settings-subpage" id="settings-sub-logs">
+      <div id="logs">
+        <div class="log-header">
+          <span data-i18n="logs.title">LIVE LOGS</span>
+          <span style="cursor:pointer" onclick="clearLogs()" data-i18n="logs.clear">CLEAR</span>
+        </div>
+        <div id="log-content"></div>
+      </div>
+
           </div>
 
           <!-- NETWORK -->
@@ -2075,23 +2433,6 @@
                     <button id="mcp-allowance-confirm" type="button" style="flex:1;padding:5px;background:#92400e;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;">Grant and add</button>
                   </div>
                 </div>
-                <div id="program-publish-card" style="display:none;background:#1a1206;border:1px solid #92400e;border-radius:6px;padding:10px;margin-top:8px;">
-                  <div style="font-size:11px;color:#fbbf24;font-weight:700;letter-spacing:0.08em;">ATTENTION</div>
-                  <div id="program-publish-summary" style="font-size:10px;color:#e5e7eb;margin:6px 0 8px;">Publishing shares the program record. It does not share the engine, and a container run does not publish by itself.</div>
-                  <input id="program-publish-title" placeholder="Title" style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;margin-bottom:4px;">
-                  <input id="program-publish-id" placeholder="Program id (e.g. chess-1)" style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:11px;box-sizing:border-box;margin-bottom:4px;">
-                  <input id="program-publish-sha" placeholder="Artifact sha256" style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:11px;box-sizing:border-box;margin-bottom:4px;">
-                  <div style="display:flex;gap:6px;">
-                    <input id="program-publish-engine" value="unreal" style="flex:1;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;">
-                    <input id="program-publish-version" value="5.4" style="width:70px;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-size:11px;box-sizing:border-box;">
-                  </div>
-                  <div id="program-publish-status" style="font-size:10px;color:#9ca3af;min-height:12px;margin:6px 0;"></div>
-                  <div style="display:flex;gap:6px;">
-                    <button id="program-publish-cancel" type="button" onclick="hideProgramPublish()" style="flex:1;padding:5px;background:#1a1a1a;color:#9ca3af;border:1px solid #2a2a2a;border-radius:4px;cursor:pointer;font-size:11px;">Cancel</button>
-                    <button id="program-publish-confirm" type="button" onclick="confirmProgramPublish()" style="flex:1;padding:5px;background:#92400e;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:11px;">Publish program</button>
-                  </div>
-                </div>
-                <button id="program-publish-review" type="button" onclick="offerProgramPublish()" style="margin-top:6px;padding:5px;background:#1a1206;color:#fbbf24;border:1px solid #92400e;border-radius:4px;cursor:pointer;font-size:11px;">Review program publish</button>
               </div>
               <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin:12px 0 8px;font-weight:600;">ALLOWANCES</div>
               <div id="mcp-allowance-list" style="display:flex;flex-direction:column;gap:6px;"></div>
@@ -2101,46 +2442,6 @@
                   style="width:100%;margin-top:6px;padding:6px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:10px;box-sizing:border-box;"></textarea>
                 <button id="mcp-import-btn" style="margin-top:4px;padding:4px 8px;background:#1a1a1a;color:#9ca3af;border:1px solid #2a2a2a;border-radius:4px;cursor:pointer;font-size:10px;">Import JSON</button>
               </details>
-            </div>
-          </div>
-
-          <!-- DATASETS -->
-          <div class="settings-subpage" id="settings-sub-datasets">
-            <div style="margin-bottom:12px;">
-              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">ADD A FILE</div>
-              <div style="font-size:10px;color:#444;margin-bottom:8px;">The original bytes stay on this node. There is no Hugging Face conversion.</div>
-              <input id="local-dataset-title" type="text" placeholder="Title"
-                     style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;margin-bottom:6px;">
-              <input id="local-dataset-description" type="text" placeholder="One-line description"
-                     style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;margin-bottom:6px;">
-              <div style="display:flex;gap:6px;margin-bottom:6px;">
-                <select id="local-dataset-sensitivity"
-                        style="flex:1;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;min-width:0;">
-                  <option value="local">local — only this node</option>
-                  <option value="leased">leased — queries, no raw file</option>
-                  <option value="public">public — file may be shared</option>
-                </select>
-                <button id="local-dataset-add-btn" onclick="addLocalDataset()"
-                        style="padding:5px 10px;background:rgba(37,99,235,0.15);color:#60a5fa;border:none;border-radius:4px;cursor:pointer;font-size:10px;white-space:nowrap;flex-shrink:0;">Choose file</button>
-              </div>
-              <div id="local-dataset-status" style="font-size:10px;min-height:14px;color:#666;"></div>
-              <div id="local-datasets-list" style="display:flex;flex-direction:column;gap:6px;margin-top:8px;"></div>
-            </div>
-            <div style="margin-bottom:12px;border-top:1px solid #1a1a1a;padding-top:12px;">
-              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">INSTALL DATASET</div>
-              <div style="display:flex;gap:6px;margin-bottom:6px;">
-                <input id="hf-dataset-install-id" type="text" placeholder="Dataset ID (e.g. imdb or rajpurkar/squad)"
-                       onkeydown="if(event.key==='Enter')installHfDataset()"
-                       style="flex:1;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;min-width:0;">
-                <button id="hf-dataset-install-btn" onclick="installHfDataset()"
-                        style="padding:5px 10px;background:rgba(37,99,235,0.15);color:#60a5fa;border:none;border-radius:4px;cursor:pointer;font-size:10px;white-space:nowrap;flex-shrink:0;">Install</button>
-              </div>
-              <div id="hf-dataset-install-status" style="font-size:10px;min-height:14px;color:#666;"></div>
-            </div>
-            <div style="border-top:1px solid #1a1a1a;padding-top:12px;">
-              <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:8px;font-weight:600;">INSTALLED DATASETS</div>
-              <div style="font-size:10px;color:#444;margin-bottom:8px;">Hugging Face datasets downloaded to answer chat questions. Remove any you no longer need.</div>
-              <div id="hf-datasets-list" style="display:flex;flex-direction:column;gap:6px;"></div>
             </div>
           </div>
 

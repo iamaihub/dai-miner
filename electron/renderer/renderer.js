@@ -1129,8 +1129,6 @@ window.skipOtherChain = function(chainId) {
 window.switchSettingsSubpage = function(name) {
   document.querySelectorAll('.settings-subpage').forEach(el => el.classList.toggle('active', el.id === `settings-sub-${name}`));
   document.querySelectorAll('.settings-subtab').forEach(el => el.classList.toggle('active', el.dataset.sub === name));
-  if (name === 'devices') refreshClusterPanel(false);
-  if (name === 'datasets') { refreshLocalDatasets(); refreshHfDatasetsSettings(); }
 };
 
 async function loadSettingsPanel() {
@@ -1259,41 +1257,65 @@ function clusterApi(path, opts) {
   return fetch(`http://localhost:${port}${path}`, opts);
 }
 
+function clusterPeerHost(url) {
+  try { return new URL(url).hostname || url; } catch { return String(url || ''); }
+}
+
+function clusterPhoneCard(peer, index) {
+  const n = Number(peer?.devices) || 0;
+  const meta = n ? `${n} helper${n === 1 ? '' : 's'} ready` : 'Joined';
+  const host = clusterPeerHost(peer?.url);
+  return `<div class="dev-phone">
+    <div class="dev-phone-icon" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="4" y="1" width="10" height="16" rx="2" stroke="currentColor" stroke-width="1.4"/><circle cx="9" cy="14.5" r="0.8" fill="currentColor"/></svg>
+    </div>
+    <div>
+      <div class="dev-phone-name">Phone ${index + 1}</div>
+      <div class="dev-phone-meta">${escHtml(meta)}${host ? ` · ${escHtml(host)}` : ''}</div>
+    </div>
+  </div>`;
+}
+
 async function paintCluster(data, note) {
   const topicEl = document.getElementById('cluster-topic');
   const statusEl = document.getElementById('cluster-status');
   const qrEl = document.getElementById('cluster-qr');
+  const frameEl = document.getElementById('cluster-qr-frame');
   const peersEl = document.getElementById('cluster-peers');
   if (!topicEl) return;
   const topic = data?.topic || '';
-  topicEl.textContent = topic || 'No code yet. Show code to make one.';
+  topicEl.textContent = topic || 'No code yet';
+  topicEl.classList.toggle('is-empty', !topic);
   const lines = [];
   if (note) lines.push(note);
-  if (topic && data?.workerRunning) lines.push('This computer is announcing on the code.');
-  else if (topic) lines.push('The code is saved. The next model load will look for phones.');
+  if (topic && data?.workerRunning) lines.push('This computer is sharing. Scan the code with your phone.');
+  else if (topic) lines.push('The code is ready. The next reply can use a phone that scanned it.');
   if (Array.isArray(data?.unloaded)) {
     lines.push(data.unloaded.length
-      ? `Unloaded ${data.unloaded.join(', ')}. The next reply loads across the phones.`
-      : 'No chat model was loaded. The next reply will look for phones.');
+      ? `The next reply will use the phones.`
+      : 'Nothing is loaded yet. The next reply will look for phones.');
   }
   if (statusEl) statusEl.textContent = lines.join(' ');
   if (qrEl) {
     if (!topic || !window.daiMinerAPI?.generateQR) {
       qrEl.style.display = 'none';
       qrEl.removeAttribute('src');
+      frameEl?.classList.remove('has-code');
     } else {
       try {
         qrEl.src = await window.daiMinerAPI.generateQR('dai-cluster:' + topic, 320);
         qrEl.style.display = 'block';
+        frameEl?.classList.add('has-code');
       } catch {
         qrEl.style.display = 'none';
+        frameEl?.classList.remove('has-code');
       }
     }
   }
   if (peersEl && Array.isArray(data?.peers)) {
-    peersEl.textContent = data.peers.length
-      ? data.peers.map((p) => `${p.url}${p.devices ? ` (${p.devices} device${p.devices === 1 ? '' : 's'})` : ''}`).join('\n')
-      : 'No phone answered. It has to be on this Wi-Fi, with the wallet lending.';
+    peersEl.innerHTML = data.peers.length
+      ? data.peers.map(clusterPhoneCard).join('')
+      : '<div class="dev-empty">No phone answered. Same Wi-Fi, wallet open, then try Find phones again.</div>';
   }
 }
 
@@ -1311,7 +1333,7 @@ async function refreshClusterPanel(discover) {
 
 async function postCluster(action) {
   const statusEl = document.getElementById('cluster-status');
-  if (statusEl) statusEl.textContent = action === 'reload' ? 'Reloading…' : 'Working…';
+  if (statusEl) statusEl.textContent = action === 'reload' ? 'Getting the phones ready…' : 'One moment…';
   try {
     const res = await clusterApi('/api/cluster', {
       method: 'POST',
@@ -1324,10 +1346,10 @@ async function postCluster(action) {
     if (action === 'start' || action === 'rotate') {
       note = data.started
         ? 'Code is on. Scan it with the wallet.'
-        : 'Code is saved. This computer did not start its own announce; phones can still lend.';
+        : 'Code is saved. Phones can still join.';
       if (!data.started && data.startError) note += ' ' + data.startError;
     }
-    if (action === 'stop') note = 'Sharing stopped. The code is kept.';
+    if (action === 'stop') note = 'Sharing stopped. The code is still here if you want it again.';
     await paintCluster(data, note);
   } catch (e) {
     if (statusEl) statusEl.textContent = e.message;
@@ -1340,7 +1362,7 @@ window.clusterStop = () => postCluster('stop');
 window.clusterReload = () => postCluster('reload');
 window.clusterRefresh = () => {
   const peersEl = document.getElementById('cluster-peers');
-  if (peersEl) peersEl.textContent = 'Looking for about 4 seconds…';
+  if (peersEl) peersEl.innerHTML = '<div class="dev-empty">Looking for phones…</div>';
   return refreshClusterPanel(true);
 };
 
@@ -2231,14 +2253,91 @@ async function refreshLocalDatasets() {
   }
 }
 
+async function refreshProgramList() {
+  const list = document.getElementById('studio-program-list');
+  if (!list) return;
+  const port = window._minerApiPort || 3456;
+  let programs = [];
+  try {
+    const r = await fetch(`http://localhost:${port}/api/programs`);
+    if (r.ok) programs = (await r.json()).programs || [];
+  } catch { /* miner API not reachable yet */ }
+  if (!programs.length) {
+    list.innerHTML = '<div style="font-size:11px;color:#555;">No programs on this computer yet.</div>';
+    return;
+  }
+  list.innerHTML = programs.map((p) => {
+    const title = escHtml(p.title || p.id || '');
+    const meta = escHtml(`${p.id || ''} · ${p.state?.name || ''} · ${p.engine?.name || ''} ${p.engine?.version || ''}`.trim());
+    return `<div style="background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;">
+      <div style="font-size:12px;color:#e5e7eb;">${title}</div>
+      <div style="font-size:10px;color:#666;font-family:monospace;">${meta}</div>
+    </div>`;
+  }).join('');
+}
+
+async function pickProgramFile() {
+  const status = document.getElementById('program-file-status');
+  if (!window.daiMinerAPI?.datasets?.pickFile) {
+    if (status) { status.style.color = '#f87171'; status.textContent = 'File dialog is unavailable in this window.'; }
+    return;
+  }
+  const filePath = await window.daiMinerAPI.datasets.pickFile({
+    title: 'Choose the program file',
+    filters: [{ name: 'All files', extensions: ['*'] }],
+  });
+  if (!filePath) return;
+  window._programFilePath = filePath;
+  const label = document.getElementById('program-file-name');
+  const name = String(filePath).split(/[/\\]/).pop();
+  if (label) label.textContent = name || filePath;
+  if (status) {
+    status.style.color = '#71717a';
+    status.textContent = 'The node hashes this file when you publish. The file stays on this computer.';
+  }
+}
+
+let _programIdTouched = false;
+
+function onProgramTitleInput() {
+  if (_programIdTouched) return;
+  const title = document.getElementById('program-publish-title')?.value || '';
+  const idEl = document.getElementById('program-publish-id');
+  if (!idEl) return;
+  idEl.value = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64);
+}
+
+function onProgramIdInput() {
+  _programIdTouched = true;
+}
+
 function offerProgramPublish() {
   const card = document.getElementById('program-publish-card');
+  const formStatus = document.getElementById('program-form-status');
+  const title = document.getElementById('program-publish-title')?.value.trim() || '';
+  const id = document.getElementById('program-publish-id')?.value.trim() || '';
+  const about = document.getElementById('program-publish-about')?.value.trim() || '';
+  const kind = document.getElementById('program-publish-kind')?.value || 'chess';
+  const fail = (message) => {
+    if (formStatus) { formStatus.style.color = '#f87171'; formStatus.textContent = message; }
+  };
+  if (!title || !id) { fail('Add a name and a program id.'); return; }
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(id)) { fail('The program id uses lowercase letters, numbers, and hyphens.'); return; }
+  if (!window._programFilePath) { fail('Choose the file this program runs from.'); return; }
   if (!card) return;
+  if (formStatus) formStatus.textContent = '';
   card.style.display = 'block';
-  const title = document.getElementById('program-publish-title')?.value.trim() || 'Program';
   const summary = document.getElementById('program-publish-summary');
+  const fileName = String(window._programFilePath).split(/[/\\]/).pop();
+  const kindLabel = kind === 'document' ? 'Document, text patches' : 'Chess in Unity';
   if (summary) {
-    summary.textContent = `${title} will be published as a record. The engine is not included. A container run does not publish by itself.`;
+    summary.textContent = [
+      `${title} (${id})`,
+      about,
+      kindLabel,
+      fileName ? `File: ${fileName}` : '',
+      'Publishing costs 1 DAI. The shared record is the name, the id, and the file hash. The file stays on this computer.',
+    ].filter(Boolean).join('\n');
   }
 }
 
@@ -2253,22 +2352,26 @@ async function confirmProgramPublish() {
   const status = document.getElementById('program-publish-status');
   const port = window._minerApiPort || 3456;
   const id = document.getElementById('program-publish-id')?.value.trim();
-  const schema = 'chess';
+  const kind = document.getElementById('program-publish-kind')?.value || 'chess';
+  const chess = kind !== 'document';
+  if (!window._localWallet) {
+    if (status) { status.style.color = '#f87171'; status.textContent = 'Wallet not loaded yet. Wait for the miner, then publish.'; }
+    return;
+  }
+  if (!window._programFilePath) {
+    if (status) { status.style.color = '#f87171'; status.textContent = 'Choose the file this program runs from.'; }
+    return;
+  }
   const body = {
     confirmed: true,
     id,
     title: document.getElementById('program-publish-title')?.value.trim(),
-    engine: {
-      name: document.getElementById('program-publish-engine')?.value.trim() || 'unreal',
-      version: document.getElementById('program-publish-version')?.value.trim() || '5.4',
-    },
-    artifact: {
-      sha256: document.getElementById('program-publish-sha')?.value.trim(),
-      bytes: 0,
-      transport: 'peer',
-    },
+    requesterAddress: window._localWallet,
+    path: window._programFilePath,
+    engine: chess ? { name: 'unity', version: 'mcp' } : { name: 'document', version: '1' },
+    artifact: { transport: 'peer' },
     entry: id,
-    state: schema === 'chess'
+    state: chess
       ? { name: 'chess', ops: ['move'], snapshot: 'fen' }
       : { name: 'document', ops: ['patch'], snapshot: 'text' },
     deterministic: false,
@@ -2287,6 +2390,17 @@ async function confirmProgramPublish() {
     }
     if (status) { status.style.color = '#4ade80'; status.textContent = `Published ${data.program.id}`; }
     hideProgramPublish();
+    _programIdTouched = false;
+    window._programFilePath = '';
+    const nameEl = document.getElementById('program-file-name');
+    if (nameEl) nameEl.textContent = 'No file chosen';
+    const titleEl = document.getElementById('program-publish-title');
+    const idEl = document.getElementById('program-publish-id');
+    const aboutEl = document.getElementById('program-publish-about');
+    if (titleEl) titleEl.value = '';
+    if (idEl) idEl.value = '';
+    if (aboutEl) aboutEl.value = '';
+    refreshProgramList();
   } catch (err) {
     if (status) { status.style.color = '#f87171'; status.textContent = err.message || 'publish failed'; }
   }
@@ -2422,25 +2536,189 @@ async function installHfDataset() {
 
 // ── Tab switching ──────────────────────────────────────────────────────────────
 
-const TAB_PANELS = { home: 'home-panel', logs: 'logs', chat: 'chat-panel', send: 'send-panel', skills: 'skills-panel', settings: 'settings-panel', p2p: 'p2p-panel', explorer: 'explorer-panel' };
-const TAB_BTNS   = { home: 'tab-home-btn', logs: 'tab-logs-btn', chat: 'tab-chat-btn', send: 'tab-send-btn', skills: 'tab-skills-btn', settings: null, p2p: 'tab-p2p-btn', explorer: 'tab-explorer-btn' };
+const TAB_PANELS = {
+  home: 'home-panel',
+  chat: 'chat-panel',
+  studio: 'studio-panel',
+  skills: 'studio-panel',
+  send: 'send-panel',
+  settings: 'settings-panel',
+  logs: 'settings-panel',
+  p2p: 'p2p-panel',
+  explorer: 'explorer-panel',
+  web: 'web-panel',
+  devices: 'devices-panel',
+};
+const PRIMARY_TABS = {
+  web: 'tab-web-btn',
+  chat: 'tab-chat-btn',
+  studio: 'tab-studio-btn',
+  home: 'tab-home-btn',
+  devices: 'tab-devices-btn',
+};
+
+function closeTabMore() {
+  document.getElementById('tab-more-menu')?.classList.remove('open');
+}
+
+window.toggleTabMore = function(event) {
+  event?.stopPropagation?.();
+  document.getElementById('tab-more-menu')?.classList.toggle('open');
+};
+
+document.addEventListener('click', (event) => {
+  if (event.target.closest?.('.tab-more')) return;
+  closeTabMore();
+});
 
 function switchTab(name) {
-  Object.entries(TAB_PANELS).forEach(([key, panelId]) => {
-    const panel = document.getElementById(panelId);
-    const btnId = TAB_BTNS[key];
-    const btn   = btnId ? document.getElementById(btnId) : null;
-    if (panel) panel.classList.toggle('active', key === name);
-    if (btn)   btn.classList.toggle('active', key === name);
+  closeTabMore();
+  const panelKey = name === 'skills' ? 'studio' : name;
+  const panelId = TAB_PANELS[name] || TAB_PANELS[panelKey];
+  document.querySelectorAll('.content-area > .panel').forEach((panel) => {
+    panel.classList.toggle('active', panel.id === panelId);
+  });
+  Object.entries(PRIMARY_TABS).forEach(([key, btnId]) => {
+    document.getElementById(btnId)?.classList.toggle('active', key === panelKey);
+  });
+  const moreTabs = panelKey === 'send' || panelKey === 'explorer' || panelKey === 'settings' || name === 'logs';
+  document.getElementById('tab-more-btn')?.classList.toggle('active', moreTabs);
+  document.querySelectorAll('#tab-more-menu [data-tab]').forEach((btn) => {
+    const inSettings = name === 'settings' || name === 'logs';
+    btn.classList.toggle('active', btn.dataset.tab === name || (btn.dataset.tab === 'settings' && inSettings));
   });
   if (name === 'home')     { syncHomeBalance(); }
   if (name === 'chat')     { loadChatModels(true); document.getElementById('chat-input')?.focus(); }
   if (name === 'send')     { syncSendWallet(); showSendView(); }
-  if (name === 'skills')   { loadSkills(); }
-  if (name === 'settings') { loadSettingsPanel(); refreshHfDatasetsSettings(); refreshLocalDatasets(); }
+  if (name === 'settings') { loadSettingsPanel(); }
+  if (name === 'logs')     { switchSettingsSubpage('logs'); }
+  if (name === 'studio' || name === 'skills') {
+    switchStudioTab(name === 'skills' ? 'skills' : (window._studioOpen || 'programs'));
+  }
   if (name === 'p2p')      { p2pInit(); }
   if (name === 'explorer') { explorerInit(); }
+  if (name === 'web')      { initWebExplorer(); document.getElementById('web-url')?.focus(); }
+  if (name === 'devices')  { refreshClusterPanel(false); }
 }
+
+function switchStudioTab(name) {
+  const tab = name === 'skills' || name === 'files' ? name : 'programs';
+  window._studioOpen = tab;
+  document.querySelectorAll('.studio-subpage').forEach((el) => {
+    el.classList.toggle('active', el.id === `studio-sub-${tab}`);
+  });
+  document.querySelectorAll('[data-studio]').forEach((el) => {
+    el.classList.toggle('active', el.dataset.studio === tab);
+  });
+  if (tab === 'skills') loadSkills();
+  if (tab === 'programs') refreshProgramList();
+  if (tab === 'files') { refreshLocalDatasets(); refreshHfDatasetsSettings(); }
+}
+
+const FONT_SCALES = { S: 1, M: 1.15, L: 1.3, XL: 1.5 };
+const FONT_SIZE_KEY = 'dai.fontSize';
+const FONT_SIZE_VERSION = 'dai.fontSize.v';
+
+function currentFontSize() {
+  try {
+    if (!localStorage.getItem(FONT_SIZE_VERSION)) {
+      localStorage.setItem(FONT_SIZE_KEY, 'S');
+      localStorage.setItem(FONT_SIZE_VERSION, '1');
+    }
+    const saved = localStorage.getItem(FONT_SIZE_KEY) || 'S';
+    return FONT_SCALES[saved] ? saved : 'S';
+  } catch {
+    return 'S';
+  }
+}
+
+function applyFontSize(size) {
+  const name = FONT_SCALES[size] ? size : 'S';
+  document.documentElement.style.zoom = String(FONT_SCALES[name]);
+  try { localStorage.setItem(FONT_SIZE_KEY, name); } catch { /* private mode */ }
+  document.querySelectorAll('#settings-font-size button').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.size === name);
+  });
+}
+
+window.setFontSize = applyFontSize;
+
+function normalizeWebInput(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  if (/^https?:\/\//i.test(text)) return text;
+  if (/^[\w.-]+\.[a-z]{2,}([/:?#].*)?$/i.test(text)) return 'https://' + text;
+  return 'https://duckduckgo.com/?q=' + encodeURIComponent(text);
+}
+
+const EXPLORER_START = 'https://iamai.kg/explorer/';
+const EXPLORER_HOME = 'https://iamai.kg/explorer/#home';
+
+function initWebExplorer() {
+  const view = document.getElementById('web-view');
+  if (!view || view.dataset.wired) return;
+  view.dataset.wired = '1';
+  const urlInput = document.getElementById('web-url');
+  const sync = (event) => {
+    const url = event.url || view.getURL?.();
+    if (urlInput && url && url !== 'about:blank') urlInput.value = url;
+  };
+  const attach = () => {
+    try {
+      const id = view.getWebContentsId?.();
+      if (id != null) window.daiMinerAPI?.web?.attach?.(id);
+    } catch { /* guest not attached yet */ }
+  };
+  view.addEventListener('did-navigate', sync);
+  view.addEventListener('did-navigate-in-page', sync);
+  view.addEventListener('did-attach', attach);
+  attach();
+}
+
+window.webGo = function() {
+  const input = document.getElementById('web-url');
+  const url = normalizeWebInput(input?.value);
+  const view = document.getElementById('web-view');
+  if (!url || !view) return;
+  initWebExplorer();
+  input.value = url;
+  try {
+    if (typeof view.loadURL === 'function') view.loadURL(url);
+    else view.src = url;
+  } catch {
+    view.src = url;
+  }
+};
+
+window.webHome = function() {
+  const input = document.getElementById('web-url');
+  const view = document.getElementById('web-view');
+  if (!view) return;
+  initWebExplorer();
+  if (input) input.value = EXPLORER_HOME;
+  try {
+    if (typeof view.loadURL === 'function') view.loadURL(EXPLORER_HOME);
+    else view.src = EXPLORER_HOME;
+  } catch {
+    view.src = EXPLORER_HOME;
+  }
+};
+
+window.webBack = function() {
+  const view = document.getElementById('web-view');
+  if (view?.canGoBack?.()) view.goBack();
+};
+
+window.webForward = function() {
+  const view = document.getElementById('web-view');
+  if (view?.canGoForward?.()) view.goForward();
+};
+
+window.webReload = function() {
+  document.getElementById('web-view')?.reload?.();
+};
+
+applyFontSize(currentFontSize());
 
 // ── Chat state ─────────────────────────────────────────────────────────────────
 
@@ -2480,7 +2758,7 @@ const HF_DATASET_INSTALL_HINT = `**No Hugging Face datasets installed on this mi
 To install a dataset:
 1. Ask in Chat about a dataset (e.g. "search huggingface for squad")
 2. Approve the download prompt when it appears
-3. Or use **Settings → Datasets**, or call \`POST /api/hf-dataset/{datasetId}/download\` on your miner API (port ${window._minerApiPort || 3456})
+3. Or use **Studio → Files**, or call \`POST /api/hf-dataset/{datasetId}/download\` on your miner API (port ${window._minerApiPort || 3456})
 4. Requires internet; files are stored under \`~/.dai-miner/brain-data/hf-datasets/\``;
 
 function _updateChatQueuePill() {
@@ -2908,7 +3186,7 @@ function _renderMath(el) {
 
 // ── Message rendering ──────────────────────────────────────────────────────────
 
-function renderMessage(role, content, streaming = false) {
+function renderMessage(role, content, streaming = false, files = null) {
   const empty = document.getElementById('chat-empty');
   if (empty) empty.style.display = 'none';
 
@@ -2925,9 +3203,19 @@ function renderMessage(role, content, streaming = false) {
     bubble.innerHTML = _mdParse(bubble._rawText);
     if (!streaming && content) _renderMath(bubble);
   } else {
-    // User messages: plain text (preserve newlines, no markdown)
     bubble.style.whiteSpace = 'pre-wrap';
-    bubble.textContent = content;
+    bubble.textContent = content || '';
+    if (Array.isArray(files) && files.length) {
+      for (const f of files) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chat-file-link';
+        const icon = f.kind === 'image' ? '🖼️' : f.kind === 'audio' ? '🔊' : '📎';
+        btn.textContent = `${icon} ${f.name}`;
+        btn.onclick = () => window.openChatFileById?.(f.id);
+        bubble.appendChild(btn);
+      }
+    }
   }
 
   if (streaming) {
@@ -3353,6 +3641,8 @@ window.installChatModel = async function(model = null) {
 
 window._chatAttachedFile = null;
 window._chatAttachedFiles = [];
+window._chatFileArchive = [];
+window._chatFileSideId = null;
 const MAX_CHAT_FILE_BYTES = 1 * 1024 * 1024; // 1 MB — matches server MAX_ATTACHMENT_BYTES
 const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
 const AUDIO_EXT_RE = /\.(wav|mp3|flac|ogg|m4a|aac|webm)$/i;
@@ -3371,9 +3661,107 @@ function _isTextFile(file) {
   return TEXT_EXT_RE.test(file.name || '');
 }
 
+function newChatFileId() {
+  return `file-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function chatFileBrief(files) {
+  const PREVIEW = 1200;
+  return (files || []).map((f) => {
+    const desc = String(f.description || '').trim();
+    const what = desc ? `What it is: ${desc}` : 'What it is: No description yet.';
+    if (f.kind === 'text') {
+      const body = String(f.content || '');
+      const preview = body.slice(0, PREVIEW);
+      const more = body.length > PREVIEW
+        ? `\n… ${body.length - PREVIEW} more characters remain. Ask if you need more of this file.`
+        : '';
+      return `[Attached file: ${f.name}]\n${what}\nPreview:\n${preview}${more}`;
+    }
+    return `[Attached file: ${f.name}]\n${what}`;
+  }).join('\n\n');
+}
+
+function archiveChatFiles(files) {
+  window._chatFileArchive = window._chatFileArchive || [];
+  const stored = (files || []).map((f) => ({ ...f }));
+  window._chatFileArchive.push(...stored);
+  return stored;
+}
+
+window.openPendingChatFile = function() {
+  const files = window._chatAttachedFiles || [];
+  if (!files[0]) return;
+  showChatFileSide(files[0], true);
+};
+
+window.openChatFileById = function(id) {
+  const pending = (window._chatAttachedFiles || []).find((f) => f.id === id);
+  const archived = (window._chatFileArchive || []).find((f) => f.id === id);
+  const file = pending || archived;
+  if (!file) return;
+  showChatFileSide(file, !!pending);
+};
+
+function showChatFileSide(file, editable) {
+  const group = editable ? (window._chatAttachedFiles || []) : [file];
+  const files = group.length ? group : [file];
+  window._chatFileSideId = file.id;
+  const side = document.getElementById('chat-file-side');
+  if (!side) return;
+  side.classList.add('open');
+  const title = document.getElementById('chat-file-side-title');
+  if (title) title.textContent = files.map((f) => f.name).filter(Boolean).join(' + ') || 'File';
+  const desc = document.getElementById('chat-file-side-desc');
+  if (desc) {
+    desc.disabled = !editable;
+    desc.value = files.map((f) => f.description || '').find((v) => v) || '';
+  }
+  const body = document.getElementById('chat-file-side-body');
+  if (!body) return;
+  body.replaceChildren();
+  for (const item of files) {
+    if (files.length > 1) {
+      const name = document.createElement('div');
+      name.textContent = item.name || 'File';
+      name.style.cssText = 'font-family:monospace;font-size:11px;color:#86efac;margin:8px 0 4px;';
+      body.appendChild(name);
+    }
+    if (item.kind === 'image' && item.dataUrl) {
+      const img = document.createElement('img');
+      img.src = item.dataUrl;
+      img.alt = item.name || 'image';
+      body.appendChild(img);
+    } else if (item.kind === 'audio') {
+      const note = document.createElement('p');
+      note.textContent = 'Audio stays on this computer. The model receives the recording with your description.';
+      body.appendChild(note);
+    } else {
+      const pre = document.createElement('pre');
+      pre.textContent = item.content || '';
+      body.appendChild(pre);
+    }
+  }
+}
+
+window.closeChatFileSide = function() {
+  window._chatFileSideId = null;
+  document.getElementById('chat-file-side')?.classList.remove('open');
+};
+
+window.onChatFileDesc = function(value) {
+  const text = String(value || '');
+  for (const f of window._chatAttachedFiles || []) f.description = text;
+  const chip = document.getElementById('chat-file-desc');
+  const side = document.getElementById('chat-file-side-desc');
+  const pendingOpen = (window._chatAttachedFiles || []).some((f) => f.id === window._chatFileSideId);
+  if (chip && document.activeElement !== chip && chip.value !== text) chip.value = text;
+  if (side && pendingOpen && !side.disabled && document.activeElement !== side && side.value !== text) side.value = text;
+};
+
 window.handleChatFileUpload = function(event) {
   const file = event.target.files?.[0];
-  event.target.value = ''; // allow re-selecting the same file later
+  event.target.value = '';
   if (!file) return;
   if (file.size > MAX_CHAT_FILE_BYTES) {
     alert(`File too large (max 1 MB). "${file.name}" is ${(file.size / 1024).toFixed(0)} KB.`);
@@ -3399,33 +3787,45 @@ window.handleChatFileUpload = function(event) {
   if (_isImageFile(file) || _isAudioFile(file)) {
     const kind = _isAudioFile(file) ? 'audio' : 'image';
     reader.onload = () => {
+      const prev = window._chatAttachedFiles || [];
+      const keep = kind === 'image' && prev.length === 1 && prev[0].kind === 'image';
+      const description = keep ? (document.getElementById('chat-file-desc')?.value || prev[0].description || '') : '';
+      if (!keep) {
+        const desc = document.getElementById('chat-file-desc');
+        if (desc) desc.value = '';
+      }
       const entry = {
+        id: newChatFileId(),
         name: file.name,
         mime: file.type || (kind === 'audio' ? 'audio/wav' : 'image/png'),
         kind,
         dataUrl: String(reader.result),
         size: file.size,
+        description,
       };
-      const prev = window._chatAttachedFiles || [];
-      // A second image is the right view for /stereo. Anything else replaces.
-      if (kind === 'image' && prev.length === 1 && prev[0].kind === 'image') {
+      if (keep) {
+        prev[0].description = description;
         window._chatAttachedFiles = [prev[0], entry];
       } else {
         window._chatAttachedFiles = [entry];
       }
       window._chatAttachedFile = window._chatAttachedFiles[0];
-      const label = window._chatAttachedFiles.map(f => `${f.kind === 'audio' ? '🔊' : '🖼️'} ${f.name}`).join(' + ');
+      const label = window._chatAttachedFiles.map((f) => `${f.kind === 'audio' ? '🔊' : '🖼️'} ${f.name}`).join(' + ');
       showChip(`${label} (${(file.size / 1024).toFixed(0)} KB)`);
     };
     reader.readAsDataURL(file);
   } else {
     reader.onload = () => {
+      const desc = document.getElementById('chat-file-desc');
+      if (desc) desc.value = '';
       const entry = {
+        id: newChatFileId(),
         name: file.name,
         mime: file.type || 'text/plain',
         kind: 'text',
         content: String(reader.result).slice(0, 200_000),
         size: file.size,
+        description: '',
       };
       window._chatAttachedFiles = [entry];
       window._chatAttachedFile = entry;
@@ -3436,10 +3836,14 @@ window.handleChatFileUpload = function(event) {
 };
 
 window.removeChatFile = function() {
+  const ids = new Set((window._chatAttachedFiles || []).map((f) => f.id));
   window._chatAttachedFile = null;
   window._chatAttachedFiles = [];
   const chip = document.getElementById('chat-file-chip');
   if (chip) chip.style.display = 'none';
+  const desc = document.getElementById('chat-file-desc');
+  if (desc) desc.value = '';
+  if (ids.has(window._chatFileSideId)) window.closeChatFileSide?.();
 };
 
 // ── Paid job payments ─────────────────────────────────────────────────────────
@@ -3781,33 +4185,29 @@ async function sendChatMessage() {
     return jobBubble;
   };
 
-  // Build user-visible text + API attachment payload.
-  // Text files are inlined for history; images are sent as dataUrl attachments
-  // so the miner can materialize a path for QVAC multimodal.
+  // The model sees the description and a short preview. The full text stays in the sidebar.
   let llmText = text;
+  let routeMessage = text || (attachedFiles.length ? 'Look at the attached file.' : '');
   let apiAttachments = null;
+  let sentFiles = [];
   if (attachedFiles.length) {
-    const audio = attachedFiles.filter(f => f.kind === 'audio');
-    const images = attachedFiles.filter(f => f.kind === 'image');
-    const texts = attachedFiles.filter(f => f.kind === 'text');
-    apiAttachments = [
-      ...images.map(f => ({ name: f.name, mime: f.mime, dataUrl: f.dataUrl })),
-      ...audio.map(f => ({ name: f.name, mime: f.mime, dataUrl: f.dataUrl })),
-      ...texts.map(f => ({ name: f.name, mime: f.mime || 'text/plain', content: f.content || '' })),
+    const described = attachedFiles.map((f) => ({
+      ...f,
+      description: (document.getElementById('chat-file-desc')?.value || f.description || '').trim(),
+    }));
+    sentFiles = archiveChatFiles(described);
+    const images = described.filter((f) => f.kind === 'image');
+    const audio = described.filter((f) => f.kind === 'audio');
+    const media = [
+      ...images.map((f) => ({ name: f.name, mime: f.mime, dataUrl: f.dataUrl })),
+      ...audio.map((f) => ({ name: f.name, mime: f.mime, dataUrl: f.dataUrl })),
     ];
-    if (audio.length && !text) llmText = 'Please analyze the attached file(s).';
-    else if (images.length && !text) llmText = 'Please describe and analyze the attached image.';
-    else llmText = text;
-    if (texts.length) {
-      llmText += texts.map(f => `\n\n[Attached file: ${f.name}]\n\`\`\`\n${f.content || ''}\n\`\`\``).join('');
-    }
+    apiAttachments = media.length ? media : null;
+    llmText = [text, chatFileBrief(described)].filter(Boolean).join('\n\n');
   }
 
   chatHistory.push({ role: 'user', content: llmText });
-  const userLabel = attachedFiles.length
-    ? `${text || ''}${text ? '\n\n' : ''}${attachedFiles.map(f => `${f.kind === 'image' ? '🖼️' : f.kind === 'audio' ? '🔊' : '📎'} ${f.name}`).join('  ')}`
-    : text;
-  renderMessage('user', userLabel);
+  renderMessage('user', text, false, sentFiles);
   if (attachedFile) window.removeChatFile();
 
   const model = getActiveModel();
@@ -3893,7 +4293,7 @@ async function sendChatMessage() {
     try {
       const routeRes = await fetch(`http://localhost:${port}/chat/route`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, budget: getChatBudget() }),
+        body: JSON.stringify({ message: routeMessage, budget: getChatBudget() }),
         signal: AbortSignal.timeout(8000),
       });
       if (routeRes.ok) route = await routeRes.json();
@@ -3979,7 +4379,7 @@ async function sendChatMessage() {
   try {
     const routeRes = await fetch(`http://localhost:${port}/chat/route`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, budget: getChatBudget() }),
+      body: JSON.stringify({ message: routeMessage, budget: getChatBudget() }),
       signal: AbortSignal.timeout(8000),
     });
     if (routeRes.ok) {
@@ -3995,7 +4395,7 @@ async function sendChatMessage() {
           const cascadeRes = await fetch(`http://localhost:${port}/chat/ask`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(_chatAskPayload(text, historySnapshot, isPrivate, { model })),
+            body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate, { model })),
             signal: AbortSignal.timeout(120000),
           });
           stopCascadeAnim();
@@ -4011,7 +4411,7 @@ async function sendChatMessage() {
                 const retryRes = await fetch(`http://localhost:${port}/chat/ask`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(_chatAskPayload(text, historySnapshot, isPrivate, { model, datasetId: info.datasetId })),
+                  body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate, { model, datasetId: info.datasetId })),
                   signal: AbortSignal.timeout(120000),
                 });
                 const retryData = await retryRes.json();
@@ -4068,7 +4468,7 @@ async function sendChatMessage() {
           const cascadeRes = await fetch(`http://localhost:${port}/chat/ask`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(_chatAskPayload(text, historySnapshot, isPrivate)),
+            body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate)),
             signal: AbortSignal.timeout(60000),
           });
           jobFinalize();
@@ -4108,7 +4508,7 @@ async function sendChatMessage() {
           const seqRes = await fetch(`http://localhost:${port}/chat/ask`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(_chatAskPayload(text, historySnapshot, isPrivate)),
+            body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate)),
             signal: AbortSignal.timeout(120000),
           });
           jobFinalize();
@@ -4137,7 +4537,7 @@ async function sendChatMessage() {
           const hfRes = await fetch(`http://localhost:${port}/chat/ask`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(_chatAskPayload(text, historySnapshot, isPrivate, { model })),
+            body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate, { model })),
             signal: AbortSignal.timeout(60000),
           });
           jobFinalize();
@@ -4175,7 +4575,7 @@ async function sendChatMessage() {
           const dsRes = await fetch(`http://localhost:${port}/chat/ask`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(_chatAskPayload(text, historySnapshot, isPrivate)),
+            body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate)),
             signal: AbortSignal.timeout(60000),
           });
           jobFinalize();
@@ -4192,7 +4592,7 @@ async function sendChatMessage() {
                 const retryRes = await fetch(`http://localhost:${port}/chat/ask`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(_chatAskPayload(text, historySnapshot, isPrivate, { datasetId: info.datasetId })),
+                  body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate, { datasetId: info.datasetId })),
                   signal: AbortSignal.timeout(60000),
                 });
                 const retryData = await retryRes.json();
@@ -4259,7 +4659,7 @@ async function sendChatMessage() {
           const askRes = await fetch(`http://localhost:${port}/chat/ask`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(_chatAskPayload(text, historySnapshot, isPrivate, { model })),
+            body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate, { model })),
             signal: AbortSignal.timeout(120000),
           });
           jobFinalize();
@@ -4322,7 +4722,7 @@ async function sendChatMessage() {
   try {
     // Private mode is the one unpaid model call: localhost /chat/ask with
     // private:true. It does not stream, relay, or call an external provider.
-    const askBody = _chatAskPayload(text, historySnapshot, true, { model });
+    const askBody = _chatAskPayload(llmText, historySnapshot, true, { model });
     if (window._pendingChatAttachments?.length) {
       askBody.attachments = window._pendingChatAttachments;
       window._pendingChatAttachments = null;
@@ -4371,6 +4771,9 @@ async function sendChatMessage() {
 
 function clearChat() {
   chatHistory.length = 0;
+  window._chatFileArchive = [];
+  window.closeChatFileSide?.();
+  window.removeChatFile?.();
   const msgs = document.getElementById('chat-messages');
   msgs.innerHTML = `
     <div class="chat-empty" id="chat-empty">
@@ -5744,7 +6147,7 @@ function showAssetActions(ticker) {
     }).catch(() => {});
   });
   mk('Receive', () => { switchTab('send'); showReceiveView(); });
-  mk('P2P', () => {
+  mk(window.t ? t('action.trade') : 'Trade', () => {
     _p2pCurrency = ticker;
     switchTab('p2p');
     if (typeof p2pBuildCurrencyPicker === 'function') p2pBuildCurrencyPicker();

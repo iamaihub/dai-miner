@@ -1,13 +1,14 @@
 /**
  * A program record is the thing that was built. Peers store this JSON.
  * The artifact bytes are a separate file, written only by an explicit launch
- * fetch. Publishing does not copy Unreal, and it does not publish on its own:
+ * fetch. Publishing does not copy Unity, and it does not publish on its own:
  * the caller has to pass confirmed: true from the ATTENTION card.
+ * Unity is an MCP server on the node. The record names that engine.
+ * The node does not download or spawn an editor.
  */
 
 import crypto from 'crypto';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -158,29 +159,13 @@ export function readArtifact(root, id) {
   return { bytes, sha256: rec.artifact.sha256 };
 }
 
-function wellKnownUnreal() {
-  if (process.platform === 'darwin') {
-    return ['/Users/Shared/Epic Games/UE_5.4/Engine/Binaries/Mac/UnrealEditor'];
-  }
-  if (process.platform === 'win32') {
-    return ['C:\\Program Files\\Epic Games\\UE_5.4\\Engine\\Binaries\\Win64\\UnrealEditor.exe'];
-  }
-  return [
-    '/usr/local/bin/UnrealEditor',
-    '/opt/unreal/Engine/Binaries/Linux/UnrealEditor',
-    path.join(os.homedir(), 'UnrealEngine', 'Engine', 'Binaries', 'Linux', 'UnrealEditor'),
-  ];
-}
-
-/** Configured path, then a well-known install. No download. */
-export function findUnrealBinary(unrealPath, exists = fs.existsSync) {
-  const candidates = [];
-  if (typeof unrealPath === 'string' && unrealPath) candidates.push(unrealPath);
-  candidates.push(...wellKnownUnreal());
-  for (const candidate of candidates) {
-    try { if (exists(candidate)) return candidate; } catch { /* not this path */ }
-  }
-  return null;
+/** True when an MCP server id is the Unity instance attached to this node. */
+export function unityMcpAttached(servers) {
+  const list = Array.isArray(servers) ? servers : [];
+  return list.some((server) => {
+    const id = String(typeof server === 'string' ? server : (server?.id || server?.name || server?.server || '')).toLowerCase();
+    return id === 'unity' || id.startsWith('unity-') || id.endsWith('-unity');
+  });
 }
 
 function programGrant(allowances, id, now) {
@@ -194,37 +179,34 @@ function programGrant(allowances, id, now) {
 }
 
 /**
- * Launch a stored program. A missing Unreal binary returns
- * `{ need: 'unreal', version }` and does not call spawn or fetchArtifact.
- * There is no silent download. mode `open` is the one-shot record view and
- * does not need a channel. Playing, and any Unreal engine session, does.
+ * Launch a stored program. Unity is the MCP server already attached to the
+ * node. A missing Unity server returns `{ need: 'unity', via: 'mcp' }` and
+ * does not fetch the artifact. There is no editor download and no spawned
+ * binary. mode `open` is the one-shot record view and does not need a
+ * channel. Playing, and any Unity session, does. Older records that still
+ * say engine `unreal` use this same Unity MCP check.
  */
 export function launchProgram({
   record,
-  unrealPath = null,
-  exists = fs.existsSync,
+  unityMcp = null,
   allowances = null,
   getAllowances = null,
-  spawn = null,
   fetchArtifact = null,
   channel = null,
   mode = 'play',
   now = null,
 } = {}) {
   if (!record?.id || !record.engine?.name) return { ok: false, error: 'program not found' };
-  const version = record.engine.version || '5.4';
-  let bin = null;
-  if (record.engine.name === 'unreal') {
-    bin = findUnrealBinary(unrealPath, exists);
-    if (!bin) return { need: 'unreal', version, ok: false };
+  const unity = record.engine.name === 'unity' || record.engine.name === 'unreal';
+  if (unity && !unityMcpAttached(unityMcp)) {
+    return { need: 'unity', via: 'mcp', ok: false };
   }
   if (mode === 'open') return { ok: true, opened: true };
   const grants = typeof getAllowances === 'function' ? (getAllowances() || []) : (allowances || []);
   if (!programGrant(grants, record.id, now)) return { ok: false, error: 'no allowance for program' };
-  if ((mode === 'play' || record.engine.name === 'unreal') && !channel) {
+  if ((mode === 'play' || unity) && !channel) {
     return { ok: false, error: 'channel required' };
   }
   if (typeof fetchArtifact === 'function') fetchArtifact(record);
-  if (record.engine.name === 'unreal' && typeof spawn === 'function') spawn({ bin, record });
-  return { ok: true, launched: true };
+  return { ok: true, launched: true, ...(unity ? { engine: 'unity' } : {}) };
 }

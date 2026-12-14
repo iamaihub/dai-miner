@@ -121,10 +121,10 @@
         <img src="../dai-miner-on-light.svg" alt="DAI" width="36" height="36" class="sm:w-[48px] sm:h-[48px]"/>
       </a>
       <div class="nav-links items-center gap-x-6 xl:gap-x-9 text-[17px] xl:text-[20px]">
-        <a href="/sici/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.sici">SICI</a>
-        <a href="../framework.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.framework">Framework</a>
-        <a href="./" class="text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.wallet">Wallet</a>
         <a href="../explorer/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.explorer">Explorer</a>
+        <a href="./" class="text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.wallet">Wallet</a>
+        <a href="../framework.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.framework">Framework</a>
+        <a href="/sici/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.sici">SICI</a>
         <a href="../blog/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.blog">Blog</a>
         <div data-i18n-switch></div>
       </div>
@@ -136,10 +136,10 @@
 
   <!-- Mobile nav drawer -->
   <div class="mobile-drawer" id="mobile-drawer">
-    <a href="/sici/" data-i18n="nav.sici">SICI</a>
-    <a href="../framework.html" data-i18n="nav.framework">Framework</a>
-    <a href="./" data-i18n="nav.wallet">Wallet</a>
     <a href="../explorer/" data-i18n="nav.explorer">Explorer</a>
+    <a href="./" data-i18n="nav.wallet">Wallet</a>
+    <a href="../framework.html" data-i18n="nav.framework">Framework</a>
+    <a href="/sici/" data-i18n="nav.sici">SICI</a>
     <a href="../blog/" data-i18n="nav.blog">Blog</a>
     <div data-i18n-switch style="padding:14px 0"></div>
   </div>
@@ -166,7 +166,7 @@
                class="inline-flex items-center justify-center px-8 py-3 bg-[#16a34a] text-white text-[18px] sm:text-[22px] md:text-[26px] rounded-[4px] hover:bg-black transition" data-i18n="wal.hero.cta1">
               Get the App
             </a>
-            <a href="#balance"
+            <a href="#lend"
                class="inline-flex items-center justify-center px-8 py-3 border border-black/20 text-[18px] sm:text-[22px] md:text-[26px] rounded-[4px] hover:bg-black/5 transition" data-i18n="wal.hero.cta2">
               See features
             </a>
@@ -217,7 +217,7 @@
               <text x="170" y="326" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="sans-serif">Receive</text>
               <rect x="224" y="270" width="88" height="72" rx="12" fill="#111"/>
               <text x="268" y="302" text-anchor="middle" fill="#16a34a" font-size="18" font-family="sans-serif">⇋</text>
-              <text x="268" y="326" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="sans-serif">P2P</text>
+              <text x="268" y="326" text-anchor="middle" fill="#9ca3af" font-size="11" font-family="sans-serif">Trade</text>
               <!-- Transactions -->
               <text x="36" y="368" fill="#4b5563" font-size="10" font-family="monospace" letter-spacing="1.5">RECENT</text>
               <!-- Tx 1 -->
@@ -247,14 +247,14 @@
               <!-- Bottom tab bar -->
               <rect x="16" y="620" width="308" height="64" rx="0" fill="#0a0a0a"/>
               <line x1="16" y1="620" x2="324" y2="620" stroke="#1c1c1c" stroke-width="1"/>
-              <text x="62" y="644" text-anchor="middle" fill="#16a34a" font-size="8" font-family="monospace">●</text>
-              <text x="62" y="660" text-anchor="middle" fill="#16a34a" font-size="9" font-family="monospace">Home</text>
-              <text x="124" y="644" text-anchor="middle" fill="#374151" font-size="16" font-family="sans-serif">⇄</text>
-              <text x="124" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">History</text>
-              <text x="186" y="644" text-anchor="middle" fill="#374151" font-size="16" font-family="sans-serif">⇋</text>
-              <text x="186" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">P2P</text>
-              <text x="262" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">✦</text>
-              <text x="262" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Ask AI</text>
+              <text x="52" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">⌕</text>
+              <text x="52" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Explorer</text>
+              <text x="124" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">✦</text>
+              <text x="124" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">AI</text>
+              <text x="196" y="644" text-anchor="middle" fill="#16a34a" font-size="8" font-family="monospace">●</text>
+              <text x="196" y="660" text-anchor="middle" fill="#16a34a" font-size="9" font-family="monospace">Wallet</text>
+              <text x="276" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">⧉</text>
+              <text x="276" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Connect</text>
             </svg>
           </div>
           </div>
@@ -283,6 +283,40 @@
   </div>
 
   <div class="pocket-band" role="img" aria-label="A phone in the dark, lit by a green light"></div>
+
+  <!-- ═══ FEATURE: LEND THIS PHONE ═══ -->
+  <div id="lend" class="border-t border-black/10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-8 py-14 md:py-32">
+      <div class="reveal max-w-4xl">
+        <div class="uppercase tracking-[3px] text-xs text-[#16a34a] mb-4" data-i18n="wal.lend.eyebrow">LEND THIS PHONE</div>
+        <h2 class="font-display text-[44px] sm:text-[60px] md:text-[80px] leading-[0.9] mb-6" data-i18n-html="wal.lend.title">Share this phone<br>with your computer.</h2>
+        <p class="text-[16px] sm:text-[20px] md:text-[24px] text-[#525252] mb-10" data-i18n="wal.lend.desc">The desktop node can use this phone's memory while it answers. The model stays on the computer. Keep both on the same Wi-Fi, with the wallet open.</p>
+        <div class="grid gap-8 md:grid-cols-3">
+          <div class="flex items-start gap-4">
+            <div class="w-2 h-2 rounded-full bg-[#16a34a] mt-3 flex-shrink-0"></div>
+            <div>
+              <div class="text-[20px]" data-i18n="wal.lend.f1t">Show a code</div>
+              <div class="text-[18px] text-[#737373]" data-i18n="wal.lend.f1d">On the computer, open Devices and show a code</div>
+            </div>
+          </div>
+          <div class="flex items-start gap-4">
+            <div class="w-2 h-2 rounded-full bg-[#16a34a] mt-3 flex-shrink-0"></div>
+            <div>
+              <div class="text-[20px]" data-i18n="wal.lend.f2t">Scan it</div>
+              <div class="text-[18px] text-[#737373]" data-i18n="wal.lend.f2d">In the wallet, open Settings, then Lend this phone</div>
+            </div>
+          </div>
+          <div class="flex items-start gap-4">
+            <div class="w-2 h-2 rounded-full bg-[#16a34a] mt-3 flex-shrink-0"></div>
+            <div>
+              <div class="text-[20px]" data-i18n="wal.lend.f3t">Leave the wallet open</div>
+              <div class="text-[18px] text-[#737373]" data-i18n="wal.lend.f3d">The phone lends memory while the computer answers</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- ═══ FEATURE 1: BALANCE ═══ -->
   <div id="balance" class="max-w-7xl mx-auto px-4 sm:px-8 py-14 md:py-32">
@@ -331,14 +365,14 @@
             <!-- Bottom tabs -->
             <rect x="16" y="620" width="308" height="64" rx="0" fill="#0a0a0a"/>
             <line x1="16" y1="620" x2="324" y2="620" stroke="#1c1c1c" stroke-width="1"/>
-            <text x="62" y="644" text-anchor="middle" fill="#16a34a" font-size="8" font-family="monospace">●</text>
-            <text x="62" y="660" text-anchor="middle" fill="#16a34a" font-size="9" font-family="monospace">Home</text>
-            <text x="124" y="644" text-anchor="middle" fill="#374151" font-size="16" font-family="sans-serif">⇄</text>
-            <text x="124" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">History</text>
-            <text x="186" y="644" text-anchor="middle" fill="#374151" font-size="16" font-family="sans-serif">⇋</text>
-            <text x="186" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">P2P</text>
-            <text x="262" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">✦</text>
-            <text x="262" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Ask AI</text>
+            <text x="52" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">⌕</text>
+            <text x="52" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Explorer</text>
+            <text x="124" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">✦</text>
+            <text x="124" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">AI</text>
+            <text x="196" y="644" text-anchor="middle" fill="#16a34a" font-size="8" font-family="monospace">●</text>
+            <text x="196" y="660" text-anchor="middle" fill="#16a34a" font-size="9" font-family="monospace">Wallet</text>
+            <text x="276" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">⧉</text>
+            <text x="276" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Connect</text>
           </svg>
         </div>
       </div>
@@ -441,14 +475,14 @@
               <!-- Bottom tab bar -->
               <rect x="16" y="620" width="308" height="64" rx="0" fill="#0a0a0a"/>
               <line x1="16" y1="620" x2="324" y2="620" stroke="#1c1c1c" stroke-width="1"/>
-              <text x="62" y="644" text-anchor="middle" fill="#374151" font-size="8" font-family="monospace">○</text>
-              <text x="62" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Home</text>
-              <text x="124" y="644" text-anchor="middle" fill="#374151" font-size="16" font-family="sans-serif">⇄</text>
-              <text x="124" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">History</text>
-              <text x="186" y="644" text-anchor="middle" fill="#374151" font-size="16" font-family="sans-serif">⇋</text>
-              <text x="186" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">P2P</text>
-              <text x="262" y="644" text-anchor="middle" fill="#16a34a" font-size="14" font-family="sans-serif">✦</text>
-              <text x="262" y="660" text-anchor="middle" fill="#16a34a" font-size="9" font-family="monospace">Ask AI</text>
+              <text x="52" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">⌕</text>
+              <text x="52" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Explorer</text>
+              <text x="124" y="644" text-anchor="middle" fill="#16a34a" font-size="14" font-family="sans-serif">✦</text>
+              <text x="124" y="660" text-anchor="middle" fill="#16a34a" font-size="9" font-family="monospace">AI</text>
+              <text x="196" y="644" text-anchor="middle" fill="#374151" font-size="8" font-family="monospace">○</text>
+              <text x="196" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Wallet</text>
+              <text x="276" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">⧉</text>
+              <text x="276" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Connect</text>
             </svg>
           </div>
         </div>
@@ -541,14 +575,14 @@
             <!-- Bottom tabs -->
             <rect x="16" y="620" width="308" height="64" rx="0" fill="#0a0a0a"/>
             <line x1="16" y1="620" x2="324" y2="620" stroke="#1c1c1c" stroke-width="1"/>
-            <text x="62" y="644" text-anchor="middle" fill="#16a34a" font-size="8" font-family="monospace">●</text>
-            <text x="62" y="660" text-anchor="middle" fill="#16a34a" font-size="9" font-family="monospace">Home</text>
-            <text x="124" y="644" text-anchor="middle" fill="#374151" font-size="16" font-family="sans-serif">⇄</text>
-            <text x="124" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">History</text>
-            <text x="186" y="644" text-anchor="middle" fill="#374151" font-size="16" font-family="sans-serif">⇋</text>
-            <text x="186" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">P2P</text>
-            <text x="262" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">✦</text>
-            <text x="262" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Ask AI</text>
+            <text x="52" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">⌕</text>
+            <text x="52" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Explorer</text>
+            <text x="124" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">✦</text>
+            <text x="124" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">AI</text>
+            <text x="196" y="644" text-anchor="middle" fill="#16a34a" font-size="8" font-family="monospace">●</text>
+            <text x="196" y="660" text-anchor="middle" fill="#16a34a" font-size="9" font-family="monospace">Wallet</text>
+            <text x="276" y="644" text-anchor="middle" fill="#374151" font-size="14" font-family="sans-serif">⧉</text>
+            <text x="276" y="660" text-anchor="middle" fill="#374151" font-size="9" font-family="monospace">Connect</text>
           </svg>
         </div>
       </div>
@@ -642,7 +676,7 @@
 
       <div class="flex flex-col items-center gap-6">
         <!-- APK download -->
-        <a href="../binaries/dai-miner-wallet.apk?v=0.5.0.14"
+        <a href="../binaries/dai-miner-wallet.apk?v=0.5.0.16"
            download="dai-miner-wallet.apk"
            class="inline-flex items-center gap-3 px-8 py-4 bg-[#16a34a] text-white text-[18px] sm:text-[22px] md:text-[28px] font-display rounded-[4px] hover:bg-black transition">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M17.523 15.341l-1.374-1.375A6.012 6.012 0 0016 12c0-1.15.323-2.225.875-3.145L15.5 7.5C14.424 8.819 13.8 10.432 13.8 12c0 1.567.623 3.181 1.699 4.5l1.374-1.375.65.216zM4.477 8.659L3.103 7.284A7.985 7.985 0 002 12c0 1.683.519 3.244 1.406 4.53l1.368-1.368A5.96 5.96 0 013.8 12c0-1.236.37-2.386.998-3.341h-.321zm10.016-5.016L13.12 4.916A7.973 7.973 0 0012 4.8c-1.16 0-2.257.25-3.249.695L10.126 6.87A5.98 5.98 0 0112 6.6c.713 0 1.396.127 2.03.36l.463-.317zM12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm0 18c-4.411 0-8-3.589-8-8s3.589-8 8-8 8 3.589 8 8-3.589 8-8 8z"/></svg>

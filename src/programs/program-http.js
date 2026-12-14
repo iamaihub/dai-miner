@@ -7,6 +7,7 @@
  */
 
 import crypto from 'crypto';
+import fs from 'fs';
 import {
   publishProgram, ingestProgram, listPrograms, getProgram, readArtifact,
   launchProgram, ProgramError, artifactPath,
@@ -57,6 +58,30 @@ function schemaFor(ctx, programId, requested) {
   if (rec?.state?.name === 'chess' || rec?.state?.name === 'document') return rec.state.name;
   if (requested === 'chess' || requested === 'document') return requested;
   return null;
+}
+
+/** Hash a localhost path into artifact.sha256 and bytes. Does not copy the file. */
+function hashPublishPath(body) {
+  const filePath = typeof body?.path === 'string' ? body.path.trim() : '';
+  if (!filePath) return;
+  let stat;
+  try { stat = fs.statSync(filePath); }
+  catch { throw new ProgramError('program file is missing or unreadable'); }
+  if (!stat.isFile() || stat.size <= 0) throw new ProgramError('program file is missing or unreadable');
+  const hash = crypto.createHash('sha256');
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.alloc(1024 * 1024);
+    let n = 0;
+    while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) hash.update(buf.subarray(0, n));
+  } finally {
+    fs.closeSync(fd);
+  }
+  const transport = body.artifact?.transport === 'bittorrent-v2' ? 'bittorrent-v2' : 'peer';
+  const artifact = { sha256: hash.digest('hex'), bytes: stat.size, transport };
+  if (transport === 'bittorrent-v2' && body.artifact?.infohash) artifact.infohash = String(body.artifact.infohash);
+  body.artifact = artifact;
+  delete body.path;
 }
 
 /**
@@ -139,10 +164,22 @@ export function handleProgramHttp(req, res, ctx) {
   }
 
   if (req.method === 'GET' && artifactMatch) {
-    const file = readArtifact(ctx.root, decodeURIComponent(artifactMatch[1]));
+    const id = decodeURIComponent(artifactMatch[1]);
+    const file = readArtifact(ctx.root, id);
     if (!file) { sendJson(res, 404, { error: 'artifact not stored' }); return true; }
+    const rec = getProgram(ctx.root, id);
+    const name = rec?.entry || id;
+    const head = file.bytes.subarray(0, 15).toString('utf8').trim().toLowerCase();
+    const ext = String(name).toLowerCase().split('.').pop();
+    const types = {
+      html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8',
+      md: 'text/markdown; charset=utf-8', txt: 'text/plain; charset=utf-8',
+      pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+    };
+    const type = types[ext] || (head.startsWith('<') ? 'text/html; charset=utf-8' : head.startsWith('%pdf-') ? 'application/pdf' : 'application/octet-stream');
     res.statusCode = 200;
-    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Type', type);
+    res.setHeader('Content-Disposition', `inline; filename="${String(name).replace(/"/g, '')}"`);
     res.setHeader('X-Content-Sha256', file.sha256);
     res.end(file.bytes);
     return true;
@@ -159,12 +196,29 @@ export function handleProgramHttp(req, res, ctx) {
         sendJson(res, 403, { attention: true, error: 'confirmation required' });
         return;
       }
+      let charged = false;
       try {
+        hashPublishPath(body);
+        if (typeof ctx.debitPublish === 'function') {
+          const paid = ctx.debitPublish(body);
+          if (!paid || paid.ok !== true) {
+            sendJson(res, Number(paid?.status) || 402, {
+              error: paid?.error || 'payment required',
+              ...(paid?.balance != null ? { balance: paid.balance } : {}),
+              ...(paid?.required != null ? { required: paid.required } : {}),
+            });
+            return;
+          }
+          charged = true;
+        }
         const record = publishProgram(ctx.root, body, ctx.owner || null);
         if (typeof ctx.onPublish === 'function') ctx.onPublish(record);
         sendJson(res, 200, { ok: true, program: record });
       } catch (err) {
-        const status = err instanceof ProgramError ? err.status : 400;
+        if (charged && typeof ctx.refundPublish === 'function') {
+          try { ctx.refundPublish(body); } catch { /* the record was not stored */ }
+        }
+        const status = err instanceof ProgramError ? err.status : (Number(err.status) || 400);
         sendJson(res, status, { error: err.message });
       }
     });
@@ -183,7 +237,7 @@ export function handleProgramHttp(req, res, ctx) {
       if (!record) { sendJson(res, 404, { error: 'program not found' }); return; }
       const result = launchProgram({
         record,
-        unrealPath: ctx.unrealPath || null,
+        unityMcp: typeof ctx.unityMcp === 'function' ? ctx.unityMcp() : (ctx.unityMcp || []),
         mode: body.mode || 'play',
         channel: body.channel || null,
         allowances: ctx.allowances || [],

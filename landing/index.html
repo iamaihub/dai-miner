@@ -130,10 +130,10 @@
         <img src="dai-miner-on-light.svg" alt="DAI" width="36" height="36" class="sm:w-[48px] sm:h-[48px]" style="vertical-align: middle;" />
       </a>
       <div class="nav-links items-center gap-x-6 xl:gap-x-9 text-[17px] xl:text-[20px]">
-        <a href="/sici/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.sici">SICI</a>
-        <a href="framework.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.framework">Framework</a>
-        <a href="wallet/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.wallet">Wallet</a>
         <a href="explorer/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.explorer">Explorer</a>
+        <a href="wallet/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.wallet">Wallet</a>
+        <a href="framework.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.framework">Framework</a>
+        <a href="/sici/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.sici">SICI</a>
         <a href="blog/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.blog">Blog</a>
         <div data-i18n-switch></div>
       </div>
@@ -144,10 +144,10 @@
   </nav>
 
   <div class="mobile-drawer" id="mobile-drawer">
-    <a href="/sici/" data-i18n="nav.sici">SICI</a>
-    <a href="framework.html" data-i18n="nav.framework">Framework</a>
-    <a href="wallet/" data-i18n="nav.wallet">Wallet</a>
     <a href="explorer/" data-i18n="nav.explorer">Explorer</a>
+    <a href="wallet/" data-i18n="nav.wallet">Wallet</a>
+    <a href="framework.html" data-i18n="nav.framework">Framework</a>
+    <a href="/sici/" data-i18n="nav.sici">SICI</a>
     <a href="blog/" data-i18n="nav.blog">Blog</a>
     <div data-i18n-switch style="padding:14px 0"></div>
   </div>
@@ -167,7 +167,7 @@
           Download AppImage (x64)
         </a>
         <a id="hero-apk"
-           href="binaries/dai-miner-wallet.apk?v=0.5.0.14"
+           href="binaries/dai-miner-wallet.apk?v=0.5.0.16"
            download="dai-miner-wallet.apk"
            data-i18n="mnr.wal.cta2"
            class="inline-flex items-center justify-center px-8 py-3 border border-black/20 hover:bg-black/5 text-[18px] sm:text-[24px] md:text-[28px] rounded-[4px] transition">
@@ -332,7 +332,7 @@
           <h3 class="text-[28px] md:text-[36px] tracking-tight mb-3" data-i18n="idx.steps.3t">Earn</h3>
           <p class="text-[#525252] text-[16px] md:text-[19px]" data-i18n="idx.steps.3d">DAI lands in your wallet, block after block.</p>
           <div class="mt-5 flex flex-col gap-3">
-            <a href="binaries/dai-miner-wallet.apk?v=0.5.0.14" download="dai-miner-wallet.apk" data-i18n="mnr.wal.cta2"
+            <a href="binaries/dai-miner-wallet.apk?v=0.5.0.16" download="dai-miner-wallet.apk" data-i18n="mnr.wal.cta2"
                class="inline-flex items-center justify-center px-6 py-3 bg-[#16a34a] text-white hover:bg-black transition text-[18px] rounded-[4px]">
               Download Android (.apk)
             </a>
@@ -355,7 +355,7 @@
         <a href="framework.html" class="hover:text-[#171717]" data-i18n="nav.framework">Framework</a>
         <a href="/sici/" class="hover:text-[#171717]" data-i18n="nav.sici">SICI</a>
         <a href="https://proofofhuman.ge" class="hover:text-[#171717]" data-i18n="idx.foot.scanner">Scanner</a>
-        <a href="https://x.com/i/chat/group_join/g2128361373520601511/6quAi6dgWw" target="_blank" rel="noopener" class="hover:text-[#171717]">Telegram</a>
+        <a href="https://x.com/i/chat/group_join/g2128361373520601511/6quAi6dgWw" target="_blank" rel="noopener" class="hover:text-[#171717]">Group Chat</a>
         <a href="https://x.com/iamaihub" target="_blank" rel="noopener" class="hover:text-[#171717]">X</a>
       </div>
     </div>
@@ -371,7 +371,7 @@
       var win = /Win/i.test(platform) || /Win/i.test(uaPlatform);
       var mac = /Mac/i.test(platform) || /Mac/i.test(uaPlatform);
       if (android) {
-        href = 'binaries/dai-miner-wallet.apk?v=0.5.0.14';
+        href = 'binaries/dai-miner-wallet.apk?v=0.5.0.16';
         key = 'mnr.wal.cta2';
         filename = 'dai-miner-wallet.apk';
       } else if (win) {
