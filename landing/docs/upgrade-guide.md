@@ -1,6 +1,8 @@
 # DAI Miner Upgrade Guide (macOS, Windows, Linux)
 
-**⚠️ This guide is outdated (v0.4.3/v0.4.4 era).** For current v0.4.22:
+**0.5.1** is the mainnet miner. Blocks are five seconds. A block with AI work mints 1 DAI, and an empty block mints 0.05 DAI. Balances are minted from a snapshot taken when that chain is deployed. Until the deploy, the pin stays empty and a node keeps the chain it already has. Wallet files stay. The release also adds the space, file sharing, and programs. Read the [0.5.1 post](../blog/dai-0-5-1.html) and the docs sections Daipers, Space, File sharing, and Programs.
+
+**⚠️ The steps below are from the v0.4.3/v0.4.4 era.** For current v0.4.22:
 - Check the [main README](../README.md) for latest build links
 - v0.4.22 includes stablecoins on main (KGST, P2P 24h markets, i18n) plus chat attachments and task cascade
 - There have been multiple genesis resets and reward model v2; see git history for details
@@ -99,7 +101,7 @@ These landed **after** the security release. You still **do not** need to wipe y
   - **Public** — paid jobs are **queued asynchronously**; a queue pill appears in Chat while work is pending.
 - **On-chain job history (Public):** Submissions are recorded as `job-submitted` state transitions (`promptPreview`, model, dataset). Completed work appears in `jobResults`. Public follow-ups (e.g. "give me the link") can use chain-stored outputs via `GET /api/wallet/jobs?address=...`. Private chat writes nothing to the chain.
 - **Signed payments required** for `skill` and `compute` jobs — no unverified fee fallback. API/SDK callers must sign `paymentTx` bound to `jobId + miner wallet + maxBudget + nonce`. Register your signing key first: `POST /api/wallet/register-key`.
-- **Hugging Face datasets:** Install datasets under **Settings → Datasets**; compute jobs can reference them by id. Chat can suggest installs when a dataset is missing.
+- **Hugging Face datasets:** Install datasets under **Studio → Files**; compute jobs can reference them by id. Chat can suggest installs when a dataset is missing.
 
 ### Desktop app (Electron)
 

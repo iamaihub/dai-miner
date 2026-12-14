@@ -100,6 +100,9 @@ QVAC SDK 0.21+ can split one model's layers across several machines over llama.c
 │   │ • PoW mining │  ← race to compute first valid verdict →    │
 │   │ • LLM brain  │                                              │
 │   │ • Skills     │  ← publish/run on-demand agent logic →      │
+│   │ • Space      │  ← the owner's world on this computer →     │
+│   │ • Programs   │  ← run here, or open a document as a page → │
+│   │ • Files      │  ← pages the model can read for a job →     │
 │   │ • P2P market │  ← peer-to-peer DAI/fiat exchange →         │
 │   │ • Chain sync │  ← bootnode for peer discovery / catch-up → │
 │   │ • Wallet API │                                              │
@@ -117,13 +120,23 @@ Each block contains:
 - `jobResults[]` — mined job results (paid compute, including an identity scan): `requestId`, `verdict`, `profile`, `reasoning`, `minerWallet`, signature. There is no `scanResults` field. The receipt is not in the block.
 - `stateTransitions[]` — on-chain state deltas applied by this block: `job-submitted` (public job queue metadata + `promptPreview`), escrow, brain updates, `brain-state-root`
 - `transactions[]` — signed DAI token transfers with nonces
-- `coinbaseReward` — **1 DAI** when the block has AI work, **0.05 DAI** (`KEEPALIVE_UDAI`) when it is empty. Blocks are 5 seconds apart, 17,280 per day: **17,280 DAI/day** if every block has AI work, **864 DAI/day** if every block is empty. **Reward model v2** (active above `REWARD_V2_HEIGHT` in `src/rewards/reward.js`): the proposer keeps `PROPOSER_CUT` (10%) and the rest is split among workers **weighted by delivered compute**. A block holds at most 4,096 transfers, 1,000,000,000 metered AI tokens, and 1 DAI of settled fees (`src/consensus/block-caps.js`). Blocks at/below the flag-day boundary keep the legacy 60/40 split (history stays valid). Amounts are consensus-recomputed by every node in `src/consensus/coinbase-validator.js` — gossiped amounts are never trusted.
+- `coinbaseReward` — **1 DAI** when the block has AI work, **0.05 DAI** (`KEEPALIVE_UDAI`) when it is empty. Blocks are 5 seconds apart, 17,280 per day: **17,280 DAI/day** if every block has AI work, **864 DAI/day** if every block is empty. The proposer keeps `PROPOSER_CUT` (10%) and the rest is split among workers **weighted by metered tokens**. This chain has no older reward split. A block holds at most 4,096 transfers, 1,000,000,000 metered AI tokens, and 1 DAI of settled fees (`src/consensus/block-caps.js`). Amounts are consensus-recomputed by every node in `src/consensus/coinbase-validator.js` — gossiped amounts are never trusted.
 - `nonce`, `difficulty`, `chainWork` — PoW fields (chainWork is cumulative hex bigint)
 - `stateRoot` — SHA-256 of sorted `{address, balance, nonce}` at this height
 - `brainStateRoot` — SHA-256 of `weights.json` + `pools.json` at this height
 - `minerSignature`, `minerSigningPublicKey` — ed25519 signature over block hash
 
 ---
+
+## Space, programs, and files
+
+A **Daiper** (a DAI-app-er) is a person who builds a decentralized AI-powered app. The people in the app are DAI wallet addresses. The owner of a node is the admin of that node's space. A visitor is another DAI address.
+
+The **space** is the owner's world on the computer that runs the node. Home in the explorer (`#home`) is that world in first person: move, look, jump, sit, lay, take, left hand, right hand. On a phone the actions are buttons on the screen. The DAI balance sits at the top right at half opacity (chain amounts are µDAI; the overlay shows DAI). The owner sets whether visitors can move, talk, create, and take. Create starts off. The public pack travels with the person. The private chest stays at the owner's spawn. A Unity world on this computer starts when Unity is attached by MCP. If it is missing, launch returns `{ need: "unity", via: "mcp" }` and does not start a process.
+
+A **shared file** opens as a page. HTML is a page, Markdown is Markdown, plain text is text, and a PDF is a PDF. Studio lists files under Files. `POST /api/datasets` is local and keeps the original bytes. When a job names a file by id, title, or filename, the node adds that file's text to the prompt (up to 6000 characters across the related files).
+
+A **program** runs on the owner's computer, or, when its state or engine is `document`, opens as a file. Publishing is local, costs 1 DAI, and needs `confirmed: true`. Chat on that node can use what a running program exposes. An Ethereum RPC started by a program is one example. The miner does not ship an Ethereum node. Playing a Unity program needs a program allowance and a session channel. Pixels are not in blocks. The chain settles DAI.
 
 ## What Syncs Between Nodes
 
@@ -392,7 +405,7 @@ The builtin MCP tool is `browser-use` / `browse`. The allowance subject is `brow
 
 ### Programs
 
-A program record (`programs/<id>/program.json`) is separate from `artifact.bin`. `GET /api/programs` lists records. `POST /api/programs/publish` is local and requires `confirmed: true`. `POST /api/programs/:id/launch` is local. Opening a record does not need a channel. Playing, or launching Unreal, needs an allowance of kind `program` for that id and a session channel. A missing Unreal binary returns `{ need: "unreal", version: "5.4" }` and does not start a process. Chess moves are checked before they enter the room log. A document patch whose parent hash is stale is rejected. A follower that sees a bad `prevHash` stops and reports `desync`. A program may set `deterministic: true` only with a named profile. Pixels and frames are not in blocks.
+A program record (`programs/<id>/program.json`) is separate from `artifact.bin`. `GET /api/programs` lists records. `POST /api/programs/publish` is local and requires `confirmed: true`. `POST /api/programs/:id/launch` is local. Opening a record does not need a channel. Playing, or entering a Unity space, needs an allowance of kind `program` for that id and a session channel. Unity is an MCP server attached to the node. A missing Unity server returns `{ need: "unity", via: "mcp" }` and does not fetch the artifact or start a process. Chess moves are checked before they enter the room log. A document patch whose parent hash is stale is rejected. A follower that sees a bad `prevHash` stops and reports `desync`. A program may set `deterministic: true` only with a named profile. Pixels and frames are not in blocks.
 
 A job field `programId` is kept on the job. Before routing, the node appends that id to the prompt when the text does not already name it. If this node has stored the program, the first cascade step is `program-launch`.
 
