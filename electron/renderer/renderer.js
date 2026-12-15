@@ -44,6 +44,7 @@ function updateStatus(status) {
     const short = addr.length > 16 ? addr.slice(0, 8) + '…' + addr.slice(-6) : addr;
     set('dai-wallet-address', short);
     window._localWallet = addr;
+    tellExplorer(addr);
   } else {
     // Clear "Loading..." once we've received at least one status update
     const el = document.getElementById('dai-wallet-address');
@@ -2662,8 +2663,21 @@ const EXPLORER_HOME = 'https://iamai.kg/explorer/#home';
   });
 })();
 
+function tellExplorer(addr) {
+  const frame = document.getElementById('web-frame');
+  if (!frame || !addr || !frame.contentWindow) return;
+  try {
+    frame.contentWindow.postMessage({ type: 'dai-me', address: addr }, 'https://iamai.kg');
+  } catch { /* the frame ignores a message it does not understand */ }
+}
+
 function initWebExplorer() {
   const frame = document.getElementById('web-frame');
+  if (frame && !frame.dataset.meWired) {
+    frame.dataset.meWired = '1';
+    frame.addEventListener('load', () => tellExplorer(window._localWallet));
+    tellExplorer(window._localWallet);
+  }
   if (frame && !frame.getAttribute('src')) frame.src = EXPLORER_START;
   const pending = window.daiMinerAPI?.web?.url?.();
   if (!pending) return;

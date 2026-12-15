@@ -640,24 +640,118 @@
     if (el && window.DaiSpace) el.textContent = DaiSpace.summary();
   }
 
-  function loadBalance() {
-    api('/api/wallet/balance').then(function (b) {
-      var n = Number(b.balance || 0) / 1e9;
-      var shown = (Math.abs(n) >= 1 ? n.toFixed(4) : n.toFixed(6)).replace(/\.?0+$/, '') || '0';
-      if ($('exp-balance')) $('exp-balance').textContent = shown + ' DAI';
+  var ME_KEY = 'dai.space.me';
+  var spaceAddress = '';
+  var spaceMine = true;
+
+  function validSpaceAddress(raw) {
+    var s = String(raw || '').trim();
+    if (/^dai[0-9a-f]{40}$/i.test(s)) return 'dai' + s.slice(3).toLowerCase();
+    if (/^0x[0-9a-f]{40}$/i.test(s)) return '0x' + s.slice(2).toLowerCase();
+    return '';
+  }
+
+  function myAddress() {
+    try { return validSpaceAddress(localStorage.getItem(ME_KEY)); }
+    catch (e) { return ''; }
+  }
+
+  function spaceUrl(addr) {
+    return 'https://iamai.kg/explorer/#join/' + addr;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () { return copyFallback(text); });
+    }
+    copyFallback(text);
+    return Promise.resolve();
+  }
+
+  function copyFallback(text) {
+    var el = document.createElement('textarea');
+    el.value = text;
+    el.setAttribute('readonly', '');
+    el.style.position = 'fixed';
+    el.style.left = '-9999px';
+    document.body.appendChild(el);
+    el.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    el.remove();
+    return Promise.resolve();
+  }
+
+  function paintSpace() {
+    var title = $('exp-space-title');
+    if (title) {
+      title.textContent = spaceMine
+        ? t('exp.space.title', 'Your space')
+        : t('exp.space.connected', 'This space is') + ' ' + shortHash(spaceAddress, 8);
+    }
+    var note = $('exp-space-note');
+    if (note) {
+      note.textContent = spaceMine
+        ? t('exp.space.note', 'Arrow keys move. Drag to look. You are the owner. A visitor is another DAI address. Files open as pages. Programs that run stay on this computer.')
+        : t('exp.space.visitor', 'You are a visitor here. Home takes you back to your space.');
+    }
+    var access = $('exp-access');
+    if (access) access.hidden = !spaceMine;
+    var share = $('exp-share');
+    if (share && share.textContent !== t('exp.space.copied', 'Copied')) {
+      share.disabled = !spaceAddress;
+    }
+  }
+
+  function loadBalance(address) {
+    var el = $('exp-balance');
+    var who = validSpaceAddress(address);
+    if (!el) return;
+    if (!who) { el.textContent = '— DAI'; return; }
+    el.textContent = '— DAI';
+    api('/api/wallet/balance?address=' + encodeURIComponent(who)).then(function (b) {
+      if (spaceAddress !== who) return;
+      var got = validSpaceAddress(b && b.address);
+      if (got && got !== who) return;
+      el.textContent = dai(b.balance) + ' DAI';
     }).catch(function () {});
   }
 
-  function openWorld() {
+  function openWorld(address) {
+    var requested = validSpaceAddress(address);
+    var me = myAddress();
+    spaceAddress = requested || me || '';
+    spaceMine = !requested || (!!me && requested === me);
     hideStages();
     $('exp-space').hidden = false;
-    if ($('exp-space-title')) $('exp-space-title').textContent = t('exp.space.title', 'Your space');
+    viewAsVisitor = !spaceMine;
+    paintSpace();
     if (window.DaiSpace) {
       DaiSpace.mount($('exp-world'));
       DaiSpace.start();
       pushGate();
     }
-    loadBalance();
+    loadBalance(spaceAddress);
+  }
+
+  function rememberMe(raw) {
+    var next = validSpaceAddress(raw);
+    if (!next) return;
+    try { localStorage.setItem(ME_KEY, next); } catch (e) {}
+    var hash = (location.hash || '').replace(/^#/, '');
+    var open = $('exp-space') && !$('exp-space').hidden;
+    if (hash === 'home' && open && spaceAddress !== next) openWorld(next);
+  }
+
+  function shareSpace() {
+    if (!spaceAddress) return;
+    var btn = $('exp-share');
+    copyText(spaceUrl(spaceAddress)).then(function () {
+      if (!btn) return;
+      btn.textContent = t('exp.space.copied', 'Copied');
+      setTimeout(function () {
+        if ($('exp-share')) $('exp-share').textContent = t('exp.space.share', 'Share');
+      }, 1600);
+    });
   }
 
   function sniffName(name, bytes) {
@@ -836,7 +930,14 @@
 
   function applyExplorerHash() {
     var h = (location.hash || '').replace(/^#/, '');
-    if (h === 'home') { showMode('human'); openWorld(); return true; }
+    if (h === 'home') { showMode('human'); openWorld(myAddress()); return true; }
+    if (h.indexOf('join/') === 0) {
+      showMode('human');
+      var joined = validSpaceAddress(decodeURIComponent(h.slice(5)));
+      if (joined) openWorld(joined);
+      else showList();
+      return true;
+    }
     if (h.indexOf('file/') === 0) {
       var rest = h.slice(5);
       var slash = rest.indexOf('/');
@@ -1023,6 +1124,18 @@
       spacePrivate = !spacePrivate;
       $('exp-priv').textContent = spacePrivate ? t('exp.space.private', 'Private') : t('exp.space.public', 'Public');
     });
+    if ($('exp-share')) $('exp-share').addEventListener('click', shareSpace);
+    window.addEventListener('message', function (event) {
+      var origin = event.origin || '';
+      if (origin !== 'null' && origin !== 'file://' && origin !== window.location.origin) return;
+      var data = event.data || {};
+      if (!data || data.type !== 'dai-me') return;
+      rememberMe(data.address);
+    });
+    try {
+      var fromUrl = validSpaceAddress(new URLSearchParams(location.search).get('me'));
+      if (fromUrl) localStorage.setItem(ME_KEY, fromUrl);
+    } catch (e) {}
     $('exp-fullscreen').addEventListener('click', toggleFullscreen);
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
@@ -1039,7 +1152,7 @@
     // Deep link: /explorer/?q=… or #dai1234… opens the chain view.
     // #home opens the space. #file/ opens a shared file. #run/ opens a program that runs here.
     var hash = location.hash.replace(/^#/, '');
-    var spaceLink = hash === 'home' || hash.indexOf('space/') === 0 || hash.indexOf('file/') === 0 || hash.indexOf('run/') === 0 || hash === 'programs';
+    var spaceLink = hash === 'home' || hash.indexOf('join/') === 0 || hash.indexOf('space/') === 0 || hash.indexOf('file/') === 0 || hash.indexOf('run/') === 0 || hash === 'programs';
     var qp = new URLSearchParams(location.search).get('q') || (spaceLink ? '' : hash);
     if (qp) {
       showMode('ai');
@@ -1056,6 +1169,7 @@
     if (window.daiI18n && window.daiI18n.onChange) {
       window.daiI18n.onChange(function () {
         setFullscreenLabel();
+        if ($('exp-space') && !$('exp-space').hidden) paintSpace();
         renderPrograms();
         if ($('view-blocks').style.display !== 'none') loadBlocks();
       });
