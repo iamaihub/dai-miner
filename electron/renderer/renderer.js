@@ -2592,6 +2592,7 @@ function switchTab(name) {
   if (name === 'p2p')      { p2pInit(); }
   if (name === 'explorer') { explorerInit(); }
   if (name === 'web')      { initWebExplorer(); document.getElementById('web-url')?.focus(); }
+  else                     { syncExplorerBounds(); }
   if (name === 'devices')  { refreshClusterPanel(false); }
 }
 
@@ -2636,7 +2637,7 @@ function applyFontSize(size) {
   document.querySelectorAll('#settings-font-size button').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.size === name);
   });
-  requestAnimationFrame(sizeWebView);
+  requestAnimationFrame(syncExplorerBounds);
 }
 
 window.setFontSize = applyFontSize;
@@ -2652,104 +2653,85 @@ function normalizeWebInput(raw) {
 const EXPLORER_START = 'https://iamai.kg/explorer/';
 const EXPLORER_HOME = 'https://iamai.kg/explorer/#home';
 
-// A webview laid out while its panel is display:none keeps a guest hit region
-// the size of that empty box. Clicks then land only on the top strip. Pin the
-// guest to the panel's pixels once the panel is actually on screen.
-function sizeWebView() {
+// The Explorer page is a native child view laid over #web-slot. Report that
+// rectangle in window pixels (CSS pixels times the page zoom). Hide it on
+// every other tab so it cannot cover those pages.
+function syncExplorerBounds() {
+  const api = window.daiMinerAPI?.web;
+  if (!api?.setBounds) return;
   const panel = document.getElementById('web-panel');
-  const view = document.getElementById('web-view');
-  if (!panel || !view || !panel.classList.contains('active')) return;
-  const bar = panel.querySelector('.web-toolbar');
-  const width = panel.clientWidth;
-  const height = panel.clientHeight - (bar ? bar.offsetHeight : 0);
-  if (width < 2 || height < 2) return;
-  view.style.display = 'flex';
-  view.style.flex = '0 0 auto';
-  view.style.width = Math.floor(width) + 'px';
-  view.style.height = Math.floor(height) + 'px';
+  const slot = document.getElementById('web-slot');
+  const appHidden = document.getElementById('main-app')?.classList.contains('hidden');
+  const active = !!(panel && slot && panel.classList.contains('active') && !appHidden);
+  if (!active) {
+    api.setBounds({ visible: false });
+    return;
+  }
+  const rect = slot.getBoundingClientRect();
+  const zoom = typeof api.zoomFactor === 'function' ? Number(api.zoomFactor()) || 1 : 1;
+  api.setBounds({
+    visible: true,
+    x: rect.x * zoom,
+    y: rect.y * zoom,
+    width: rect.width * zoom,
+    height: rect.height * zoom,
+  });
 }
 
-let webViewObserved = false;
-function watchWebViewSize() {
-  if (webViewObserved) return;
+let explorerObserved = false;
+function watchExplorerBounds() {
+  if (explorerObserved) return;
   const panel = document.getElementById('web-panel');
   if (!panel) return;
-  webViewObserved = true;
+  explorerObserved = true;
   if (typeof ResizeObserver !== 'undefined') {
-    const observer = new ResizeObserver(() => sizeWebView());
+    const observer = new ResizeObserver(() => syncExplorerBounds());
     observer.observe(panel);
-  } else {
-    window.addEventListener('resize', sizeWebView);
   }
+  window.addEventListener('resize', syncExplorerBounds);
 }
 
 function initWebExplorer() {
-  const view = document.getElementById('web-view');
-  if (!view) return;
-  watchWebViewSize();
-  if (!view.dataset.wired) {
-    view.dataset.wired = '1';
-    const urlInput = document.getElementById('web-url');
-    const sync = (event) => {
-      const url = event.url || view.getURL?.();
-      if (urlInput && url && url !== 'about:blank') urlInput.value = url;
-    };
-    const attach = () => {
-      try {
-        const id = view.getWebContentsId?.();
-        if (id != null) window.daiMinerAPI?.web?.attach?.(id);
-      } catch { /* guest not attached yet */ }
-    };
-    view.addEventListener('did-navigate', sync);
-    view.addEventListener('did-navigate-in-page', sync);
-    view.addEventListener('did-attach', attach);
-    view.addEventListener('dom-ready', () => requestAnimationFrame(sizeWebView));
-    attach();
+  const slot = document.getElementById('web-slot');
+  if (!slot) return;
+  watchExplorerBounds();
+  if (!slot.dataset.wired) {
+    slot.dataset.wired = '1';
+    window.daiMinerAPI?.web?.onNavigated?.((info) => {
+      const input = document.getElementById('web-url');
+      if (input && info?.url && info.url !== 'about:blank') input.value = info.url;
+    });
   }
-  requestAnimationFrame(() => requestAnimationFrame(sizeWebView));
+  requestAnimationFrame(() => requestAnimationFrame(syncExplorerBounds));
 }
 
 window.webGo = function() {
   const input = document.getElementById('web-url');
   const url = normalizeWebInput(input?.value);
-  const view = document.getElementById('web-view');
-  if (!url || !view) return;
+  if (!url || !window.daiMinerAPI?.web?.go) return;
   initWebExplorer();
   input.value = url;
-  try {
-    if (typeof view.loadURL === 'function') view.loadURL(url);
-    else view.src = url;
-  } catch {
-    view.src = url;
-  }
+  window.daiMinerAPI.web.go(url);
 };
 
 window.webHome = function() {
   const input = document.getElementById('web-url');
-  const view = document.getElementById('web-view');
-  if (!view) return;
+  if (!window.daiMinerAPI?.web?.home) return;
   initWebExplorer();
   if (input) input.value = EXPLORER_HOME;
-  try {
-    if (typeof view.loadURL === 'function') view.loadURL(EXPLORER_HOME);
-    else view.src = EXPLORER_HOME;
-  } catch {
-    view.src = EXPLORER_HOME;
-  }
+  window.daiMinerAPI.web.home();
 };
 
 window.webBack = function() {
-  const view = document.getElementById('web-view');
-  if (view?.canGoBack?.()) view.goBack();
+  window.daiMinerAPI?.web?.back?.();
 };
 
 window.webForward = function() {
-  const view = document.getElementById('web-view');
-  if (view?.canGoForward?.()) view.goForward();
+  window.daiMinerAPI?.web?.forward?.();
 };
 
 window.webReload = function() {
-  document.getElementById('web-view')?.reload?.();
+  window.daiMinerAPI?.web?.reload?.();
 };
 
 applyFontSize(currentFontSize());

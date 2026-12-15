@@ -1,4 +1,5 @@
-const { app, BrowserWindow, ipcMain, Menu, globalShortcut, dialog, webContents } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, globalShortcut, dialog } = require('electron');
+const { attachExplorer } = require('./explorer-view.cjs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const fs = require('fs');
@@ -7,8 +8,8 @@ const crypto = require('crypto');
 
 // Ubuntu 24.04+ tightens kernel user-namespace restrictions which breaks
 // Electron's Zygote sandbox (CLONE_NEWUSER fails with EINVAL). The sandbox
-// stays off so the process can start. The Explorer tab still loads ordinary
-// web pages in a guest webview that does not get nodeIntegration.
+// stays off so the process can start. The Explorer tab is a child view with
+// its own sandbox and no nodeIntegration.
 app.commandLine.appendSwitch('no-sandbox');
 app.commandLine.appendSwitch('disable-setuid-sandbox');
 
@@ -71,8 +72,6 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      // Explorer is a guest webview. It is off unless this is set.
-      webviewTag: true,
     },
     title: 'DAI Miner',
   });
@@ -83,6 +82,8 @@ function createWindow() {
   }
 
   mainWindow.loadFile(path.join(__dirname, 'renderer/index.html'));
+  const explorer = attachExplorer(mainWindow);
+  mainWindow.on('closed', () => explorer.hide());
 
   // Enable right-click "Inspect Element" (very useful during development)
   mainWindow.webContents.on('context-menu', (e, params) => {
@@ -382,19 +383,6 @@ app.on('will-quit', () => {
     }
     minerNode.walletApiServer = null;
   }
-});
-
-// The Explorer webview asks for this once it attaches. Only a guest of this
-// window is accepted. A new window from a page loads in that same guest.
-ipcMain.handle('web:attach', (event, id) => {
-  const wc = webContents.fromId(Number(id));
-  if (!wc || wc.hostWebContents !== event.sender || wc._daiExplorer) return false;
-  wc._daiExplorer = true;
-  wc.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) wc.loadURL(url);
-    return { action: 'deny' };
-  });
-  return true;
 });
 
 ipcMain.handle('get-logs', () => logs.slice(-300));

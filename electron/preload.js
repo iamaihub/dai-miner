@@ -63,9 +63,23 @@ contextBridge.exposeInMainWorld('daiMinerAPI', {
     restart: () => ipcRenderer.invoke('app:restart'),
   },
 
-  // Explorer guest. Popups stay inside that webview instead of a new window.
+  // Explorer is a child view. The renderer only reports the rectangle and the
+  // toolbar actions. Clicks belong to that view, not to this page.
   web: {
-    attach: (webContentsId) => ipcRenderer.invoke('web:attach', webContentsId),
+    setBounds: (bounds) => ipcRenderer.invoke('web:bounds', bounds),
+    go: (url) => ipcRenderer.invoke('web:go', url),
+    home: () => ipcRenderer.invoke('web:home'),
+    back: () => ipcRenderer.invoke('web:back'),
+    forward: () => ipcRenderer.invoke('web:forward'),
+    reload: () => ipcRenderer.invoke('web:reload'),
+    zoomFactor: () => {
+      try { return webFrame.getZoomFactor(); } catch { return 1; }
+    },
+    onNavigated: (cb) => {
+      const handler = (_event, info) => cb(info);
+      ipcRenderer.on('web:navigated', handler);
+      return () => ipcRenderer.removeListener('web:navigated', handler);
+    },
   },
 
   // Public-job chat encryption (v1 X25519, v2 X25519+ML-KEM-768; see CHAT-CRYPTO.md).
