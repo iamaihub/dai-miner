@@ -8,8 +8,9 @@ const crypto = require('crypto');
 
 // Ubuntu 24.04+ tightens kernel user-namespace restrictions which breaks
 // Electron's Zygote sandbox (CLONE_NEWUSER fails with EINVAL). The sandbox
-// stays off so the process can start. The Explorer tab is a child view with
-// its own sandbox and no nodeIntegration.
+// stays off so the process can start. The Explorer tab is an iframe in this
+// page. A separate child view took clicks on large links and missed the
+// smaller controls.
 app.commandLine.appendSwitch('no-sandbox');
 app.commandLine.appendSwitch('disable-setuid-sandbox');
 

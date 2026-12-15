@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' http://127.0.0.1:* http://localhost:* https:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' http://127.0.0.1:* http://localhost:* https:; frame-src http: https: about:;">
   <title>DAI Miner</title>
   <script>
     (function () {
@@ -183,7 +183,8 @@
       color: #e5e7eb; font-size: 12px; font-family: monospace; padding: 7px 10px; outline: none;
     }
     .web-toolbar input:focus { border-color: #22c55e; }
-    #web-slot { flex: 1 1 auto; min-width: 0; min-height: 0; background: #fff; }
+    #web-slot { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; background: #fff; }
+    #web-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #fff; }
     .devices-content {
       padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 16px;
       overflow-y: auto; height: 100%; min-height: 0; box-sizing: border-box;
@@ -2228,7 +2229,10 @@
                  onkeydown="if(event.key==='Enter')webGo()" />
           <button type="button" onclick="webGo()" data-i18n="web.go">Go</button>
         </div>
-        <div id="web-slot"></div>
+        <div id="web-slot">
+          <iframe id="web-frame" name="dai-explorer" title="Explorer" allow="fullscreen"
+                  src="https://iamai.kg/explorer/"></iframe>
+        </div>
       </div>
 
       <!-- DEVICES -->

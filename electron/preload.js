@@ -63,18 +63,15 @@ contextBridge.exposeInMainWorld('daiMinerAPI', {
     restart: () => ipcRenderer.invoke('app:restart'),
   },
 
-  // Explorer is a child view. The renderer only reports the rectangle and the
-  // toolbar actions. Clicks belong to that view, not to this page.
+  // Explorer is an iframe in the page. The toolbar asks the main process to
+  // move that frame because the page cannot read a cross-origin location.
   web: {
-    setBounds: (bounds) => ipcRenderer.invoke('web:bounds', bounds),
+    url: () => ipcRenderer.invoke('web:url'),
     go: (url) => ipcRenderer.invoke('web:go', url),
     home: () => ipcRenderer.invoke('web:home'),
     back: () => ipcRenderer.invoke('web:back'),
     forward: () => ipcRenderer.invoke('web:forward'),
     reload: () => ipcRenderer.invoke('web:reload'),
-    zoomFactor: () => {
-      try { return webFrame.getZoomFactor(); } catch { return 1; }
-    },
     onNavigated: (cb) => {
       const handler = (_event, info) => cb(info);
       ipcRenderer.on('web:navigated', handler);

@@ -2592,7 +2592,6 @@ function switchTab(name) {
   if (name === 'p2p')      { p2pInit(); }
   if (name === 'explorer') { explorerInit(); }
   if (name === 'web')      { initWebExplorer(); document.getElementById('web-url')?.focus(); }
-  else                     { syncExplorerBounds(); }
   if (name === 'devices')  { refreshClusterPanel(false); }
 }
 
@@ -2637,7 +2636,6 @@ function applyFontSize(size) {
   document.querySelectorAll('#settings-font-size button').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.size === name);
   });
-  requestAnimationFrame(syncExplorerBounds);
 }
 
 window.setFontSize = applyFontSize;
@@ -2653,73 +2651,55 @@ function normalizeWebInput(raw) {
 const EXPLORER_START = 'https://iamai.kg/explorer/';
 const EXPLORER_HOME = 'https://iamai.kg/explorer/#home';
 
-// The Explorer page is a native child view laid over #web-slot. Report that
-// rectangle in window pixels (CSS pixels times the page zoom). Hide it on
-// every other tab so it cannot cover those pages.
-function syncExplorerBounds() {
+// The Explorer page is an iframe inside #web-slot. Leaving the tab hides the
+// panel, so the frame cannot sit on top of chat or the wallet.
+(function wireExplorerNav() {
   const api = window.daiMinerAPI?.web;
-  if (!api?.setBounds) return;
-  const panel = document.getElementById('web-panel');
-  const slot = document.getElementById('web-slot');
-  const appHidden = document.getElementById('main-app')?.classList.contains('hidden');
-  const active = !!(panel && slot && panel.classList.contains('active') && !appHidden);
-  if (!active) {
-    api.setBounds({ visible: false });
-    return;
-  }
-  const rect = slot.getBoundingClientRect();
-  const zoom = typeof api.zoomFactor === 'function' ? Number(api.zoomFactor()) || 1 : 1;
-  api.setBounds({
-    visible: true,
-    x: rect.x * zoom,
-    y: rect.y * zoom,
-    width: rect.width * zoom,
-    height: rect.height * zoom,
+  if (!api?.onNavigated) return;
+  api.onNavigated((info) => {
+    const input = document.getElementById('web-url');
+    if (input && info?.url && info.url !== 'about:blank') input.value = info.url;
   });
-}
-
-let explorerObserved = false;
-function watchExplorerBounds() {
-  if (explorerObserved) return;
-  const panel = document.getElementById('web-panel');
-  if (!panel) return;
-  explorerObserved = true;
-  if (typeof ResizeObserver !== 'undefined') {
-    const observer = new ResizeObserver(() => syncExplorerBounds());
-    observer.observe(panel);
-  }
-  window.addEventListener('resize', syncExplorerBounds);
-}
+})();
 
 function initWebExplorer() {
-  const slot = document.getElementById('web-slot');
-  if (!slot) return;
-  watchExplorerBounds();
-  if (!slot.dataset.wired) {
-    slot.dataset.wired = '1';
-    window.daiMinerAPI?.web?.onNavigated?.((info) => {
-      const input = document.getElementById('web-url');
-      if (input && info?.url && info.url !== 'about:blank') input.value = info.url;
-    });
-  }
-  requestAnimationFrame(() => requestAnimationFrame(syncExplorerBounds));
+  const frame = document.getElementById('web-frame');
+  if (frame && !frame.getAttribute('src')) frame.src = EXPLORER_START;
+  const pending = window.daiMinerAPI?.web?.url?.();
+  if (!pending) return;
+  Promise.resolve(pending).then((url) => {
+    const input = document.getElementById('web-url');
+    if (!input || !url || url === 'about:blank') return;
+    const typing = document.activeElement === input && input.value.trim() && input.value !== url;
+    if (!typing) input.value = url;
+  }).catch(() => {});
+}
+
+function goExplorer(url, via) {
+  initWebExplorer();
+  const pending = via ? via() : null;
+  Promise.resolve(pending).then((ok) => {
+    if (ok !== false) return;
+    const frame = document.getElementById('web-frame');
+    if (frame) frame.src = url;
+  }).catch(() => {
+    const frame = document.getElementById('web-frame');
+    if (frame) frame.src = url;
+  });
 }
 
 window.webGo = function() {
   const input = document.getElementById('web-url');
   const url = normalizeWebInput(input?.value);
-  if (!url || !window.daiMinerAPI?.web?.go) return;
-  initWebExplorer();
-  input.value = url;
-  window.daiMinerAPI.web.go(url);
+  if (!url) return;
+  if (input) input.value = url;
+  goExplorer(url, () => window.daiMinerAPI?.web?.go?.(url));
 };
 
 window.webHome = function() {
   const input = document.getElementById('web-url');
-  if (!window.daiMinerAPI?.web?.home) return;
-  initWebExplorer();
   if (input) input.value = EXPLORER_HOME;
-  window.daiMinerAPI.web.home();
+  goExplorer(EXPLORER_HOME, () => window.daiMinerAPI?.web?.home?.());
 };
 
 window.webBack = function() {
