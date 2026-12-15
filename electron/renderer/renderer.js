@@ -2628,11 +2628,15 @@ function currentFontSize() {
 
 function applyFontSize(size) {
   const name = FONT_SCALES[size] ? size : 'S';
-  document.documentElement.style.zoom = String(FONT_SCALES[name]);
+  document.documentElement.style.zoom = '';
+  if (typeof window.daiMinerAPI?.setPageZoom === 'function') {
+    window.daiMinerAPI.setPageZoom(FONT_SCALES[name]);
+  }
   try { localStorage.setItem(FONT_SIZE_KEY, name); } catch { /* private mode */ }
   document.querySelectorAll('#settings-font-size button').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.size === name);
   });
+  requestAnimationFrame(sizeWebView);
 }
 
 window.setFontSize = applyFontSize;
@@ -2648,25 +2652,61 @@ function normalizeWebInput(raw) {
 const EXPLORER_START = 'https://iamai.kg/explorer/';
 const EXPLORER_HOME = 'https://iamai.kg/explorer/#home';
 
+// A webview laid out while its panel is display:none keeps a guest hit region
+// the size of that empty box. Clicks then land only on the top strip. Pin the
+// guest to the panel's pixels once the panel is actually on screen.
+function sizeWebView() {
+  const panel = document.getElementById('web-panel');
+  const view = document.getElementById('web-view');
+  if (!panel || !view || !panel.classList.contains('active')) return;
+  const bar = panel.querySelector('.web-toolbar');
+  const width = panel.clientWidth;
+  const height = panel.clientHeight - (bar ? bar.offsetHeight : 0);
+  if (width < 2 || height < 2) return;
+  view.style.display = 'flex';
+  view.style.flex = '0 0 auto';
+  view.style.width = Math.floor(width) + 'px';
+  view.style.height = Math.floor(height) + 'px';
+}
+
+let webViewObserved = false;
+function watchWebViewSize() {
+  if (webViewObserved) return;
+  const panel = document.getElementById('web-panel');
+  if (!panel) return;
+  webViewObserved = true;
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => sizeWebView());
+    observer.observe(panel);
+  } else {
+    window.addEventListener('resize', sizeWebView);
+  }
+}
+
 function initWebExplorer() {
   const view = document.getElementById('web-view');
-  if (!view || view.dataset.wired) return;
-  view.dataset.wired = '1';
-  const urlInput = document.getElementById('web-url');
-  const sync = (event) => {
-    const url = event.url || view.getURL?.();
-    if (urlInput && url && url !== 'about:blank') urlInput.value = url;
-  };
-  const attach = () => {
-    try {
-      const id = view.getWebContentsId?.();
-      if (id != null) window.daiMinerAPI?.web?.attach?.(id);
-    } catch { /* guest not attached yet */ }
-  };
-  view.addEventListener('did-navigate', sync);
-  view.addEventListener('did-navigate-in-page', sync);
-  view.addEventListener('did-attach', attach);
-  attach();
+  if (!view) return;
+  watchWebViewSize();
+  if (!view.dataset.wired) {
+    view.dataset.wired = '1';
+    const urlInput = document.getElementById('web-url');
+    const sync = (event) => {
+      const url = event.url || view.getURL?.();
+      if (urlInput && url && url !== 'about:blank') urlInput.value = url;
+    };
+    const attach = () => {
+      try {
+        const id = view.getWebContentsId?.();
+        if (id != null) window.daiMinerAPI?.web?.attach?.(id);
+      } catch { /* guest not attached yet */ }
+    };
+    view.addEventListener('did-navigate', sync);
+    view.addEventListener('did-navigate-in-page', sync);
+    view.addEventListener('did-attach', attach);
+    view.addEventListener('dom-ready', () => requestAnimationFrame(sizeWebView));
+    attach();
+  }
+  requestAnimationFrame(() => requestAnimationFrame(sizeWebView));
 }
 
 window.webGo = function() {

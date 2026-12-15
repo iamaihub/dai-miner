@@ -1,6 +1,13 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webFrame } = require('electron');
+
+function setPageZoom(factor) {
+  const n = Number(factor);
+  if (!Number.isFinite(n)) return;
+  try { webFrame.setZoomFactor(Math.min(3, Math.max(0.5, n))); } catch { /* zoom unavailable */ }
+}
 
 contextBridge.exposeInMainWorld('daiMinerAPI', {
+  setPageZoom,
   onLog: (callback) => {
     ipcRenderer.on('log', (_event, message) => callback(message));
   },
