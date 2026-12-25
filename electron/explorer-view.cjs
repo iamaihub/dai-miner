@@ -1,7 +1,7 @@
 const { ipcMain, webFrameMain } = require('electron');
 
-const EXPLORER_START = 'https://iamai.kg/explorer/';
-const EXPLORER_HOME = 'https://iamai.kg/explorer/#home';
+const EXPLORER_START = 'http://127.0.0.1:3456/explorer/';
+const EXPLORER_HOME = 'http://127.0.0.1:3456/explorer/#home';
 const FRAME_NAME = 'dai-explorer';
 
 // A native child view took the click for a large link and missed the smaller
@@ -132,7 +132,7 @@ function attachExplorer(mainWindow) {
 
   ipcMain.handle('web:url', () => lastUrl);
   ipcMain.handle('web:go', (_event, url) => go(url));
-  ipcMain.handle('web:home', () => go(EXPLORER_HOME));
+  ipcMain.handle('web:home', (_event, url) => go(url || EXPLORER_HOME));
   ipcMain.handle('web:back', () => {
     const frame = currentFrame();
     if (!frame) return false;

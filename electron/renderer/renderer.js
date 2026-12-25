@@ -45,6 +45,8 @@ function updateStatus(status) {
     set('dai-wallet-address', short);
     window._localWallet = addr;
     tellExplorer(addr);
+    const bar = document.getElementById('web-url');
+    if (bar && document.activeElement !== bar && (!bar.value || /^https?:/i.test(bar.value))) bar.value = addr;
   } else {
     // Clear "Loading..." once we've received at least one status update
     const el = document.getElementById('dai-wallet-address');
@@ -2641,16 +2643,37 @@ function applyFontSize(size) {
 
 window.setFontSize = applyFontSize;
 
+function localExplorer(hash) {
+  const port = window._minerApiPort || 3456;
+  return `http://127.0.0.1:${port}/explorer/${hash || ''}`;
+}
+
+function daiAddressOf(raw) {
+  const text = String(raw || '').trim();
+  const m = /^dai[0-9a-f]{40}$/i.exec(text);
+  return m ? ('dai' + m[0].slice(3).toLowerCase()) : '';
+}
+
+function barAddress(url) {
+  const text = String(url || '');
+  const join = text.match(/#join\/(dai[0-9a-f]{40})/i);
+  if (join) return 'dai' + join[1].slice(3).toLowerCase();
+  if (/#home\b/i.test(text) && window._localWallet) return window._localWallet;
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/explorer\/?(?:$|[?#])/i.test(text) && window._localWallet) {
+    return window._localWallet;
+  }
+  return '';
+}
+
 function normalizeWebInput(raw) {
   const text = String(raw || '').trim();
   if (!text) return null;
+  const addr = daiAddressOf(text);
+  if (addr) return localExplorer('#join/' + addr);
   if (/^https?:\/\//i.test(text)) return text;
   if (/^[\w.-]+\.[a-z]{2,}([/:?#].*)?$/i.test(text)) return 'https://' + text;
   return 'https://duckduckgo.com/?q=' + encodeURIComponent(text);
 }
-
-const EXPLORER_START = 'https://iamai.kg/explorer/';
-const EXPLORER_HOME = 'https://iamai.kg/explorer/#home';
 
 // The Explorer page is an iframe inside #web-slot. Leaving the tab hides the
 // panel, so the frame cannot sit on top of chat or the wallet.
@@ -2659,7 +2682,16 @@ const EXPLORER_HOME = 'https://iamai.kg/explorer/#home';
   if (!api?.onNavigated) return;
   api.onNavigated((info) => {
     const input = document.getElementById('web-url');
-    if (input && info?.url && info.url !== 'about:blank') input.value = info.url;
+    if (!input || !info?.url || info.url === 'about:blank') return;
+    const shown = barAddress(info.url);
+    if (shown) input.value = shown;
+  });
+  window.addEventListener('message', (event) => {
+    const data = event.data || {};
+    if (data.type !== 'dai-bar') return;
+    const input = document.getElementById('web-url');
+    if (!input || document.activeElement === input) return;
+    if (data.address) input.value = data.address;
   });
 })();
 
@@ -2667,7 +2699,7 @@ function tellExplorer(addr) {
   const frame = document.getElementById('web-frame');
   if (!frame || !addr || !frame.contentWindow) return;
   try {
-    frame.contentWindow.postMessage({ type: 'dai-me', address: addr }, 'https://iamai.kg');
+    frame.contentWindow.postMessage({ type: 'dai-me', address: addr }, '*');
   } catch { /* the frame ignores a message it does not understand */ }
 }
 
@@ -2678,14 +2710,17 @@ function initWebExplorer() {
     frame.addEventListener('load', () => tellExplorer(window._localWallet));
     tellExplorer(window._localWallet);
   }
-  if (frame && !frame.getAttribute('src')) frame.src = EXPLORER_START;
+  if (frame && !frame.getAttribute('src')) frame.src = localExplorer('');
   const pending = window.daiMinerAPI?.web?.url?.();
   if (!pending) return;
   Promise.resolve(pending).then((url) => {
     const input = document.getElementById('web-url');
     if (!input || !url || url === 'about:blank') return;
     const typing = document.activeElement === input && input.value.trim() && input.value !== url;
-    if (!typing) input.value = url;
+    if (typing) return;
+    const shown = barAddress(url);
+    if (shown) input.value = shown;
+    else if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/explorer\//i.test(url)) input.value = url;
   }).catch(() => {});
 }
 
@@ -2704,16 +2739,22 @@ function goExplorer(url, via) {
 
 window.webGo = function() {
   const input = document.getElementById('web-url');
-  const url = normalizeWebInput(input?.value);
+  const typed = input?.value || '';
+  const url = normalizeWebInput(typed);
   if (!url) return;
-  if (input) input.value = url;
-  goExplorer(url, () => window.daiMinerAPI?.web?.go?.(url));
+  const addr = daiAddressOf(typed);
+  if (input) input.value = addr || url;
+  const frame = document.getElementById('web-frame');
+  if (frame) frame.src = url;
 };
 
 window.webHome = function() {
   const input = document.getElementById('web-url');
-  if (input) input.value = EXPLORER_HOME;
-  goExplorer(EXPLORER_HOME, () => window.daiMinerAPI?.web?.home?.());
+  const url = localExplorer('#home');
+  if (input && window._localWallet) input.value = window._localWallet;
+  else if (input) input.value = url;
+  const frame = document.getElementById('web-frame');
+  if (frame) frame.src = url;
 };
 
 window.webBack = function() {

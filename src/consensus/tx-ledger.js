@@ -35,6 +35,8 @@ export class TxLedgerState {
     this.totalMintedAssets = new Map();
     /** μDAI minted in coinbase but not credited due to historical floor-division splits */
     this.coinbaseDust = 0;
+    /** address → { txCount, lastTxHash }. The balance itself stays in `balances`. */
+    this.txMeta = new Map();
   }
 
   clone() {
@@ -50,6 +52,7 @@ export class TxLedgerState {
     copy.totalMinted = this.totalMinted;
     copy.totalMintedAssets = new Map(this.totalMintedAssets);
     copy.coinbaseDust = this.coinbaseDust;
+    copy.txMeta = new Map([...(this.txMeta || [])].map(([k, v]) => [k, { ...v }]));
     return copy;
   }
 
@@ -72,6 +75,15 @@ export class TxLedgerState {
 
   getNonce(address) {
     return this.nonces.get(address) || 0;
+  }
+
+  _noteTx(address, txHash) {
+    if (!address) return;
+    if (!this.txMeta) this.txMeta = new Map();
+    const row = this.txMeta.get(address) || { txCount: 0, lastTxHash: '' };
+    row.txCount += 1;
+    if (txHash) row.lastTxHash = txHash;
+    this.txMeta.set(address, row);
   }
 
   _credit(address, amount, currency = 'DAI') {
@@ -188,6 +200,8 @@ export class TxLedgerState {
     this.nonces.set(tx.from, tx.nonce);
     this._credit(tx.to, tx.amount, txCur);
     this.spentTxHashes.add(tx.txHash);
+    this._noteTx(tx.from, tx.txHash);
+    this._noteTx(tx.to, tx.txHash);
 
     return { valid: true, tx };
   }
@@ -317,6 +331,8 @@ export class TxLedgerState {
     this._bindHybrid(tx.from, tx.mldsaPublicKey, tx.mldsaSignature, { enforce: false });
     this._credit(tx.to, tx.amount, txCur);
     this.spentTxHashes.add(tx.txHash);
+    this._noteTx(tx.from, tx.txHash);
+    this._noteTx(tx.to, tx.txHash);
     return { valid: true, tx };
   }
 

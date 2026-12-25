@@ -22,11 +22,12 @@
   var keys = {};
   var last = 0;
   var dragX = null;
+  var dragY = null;
   var listening = false;
 
   function fresh() {
     return {
-      x: 2.5, z: 2.5, yaw: 0, y: 0, vy: 0,
+      x: 2.5, z: 2.5, yaw: 0, pitch: 0, y: 0, vy: 0, floor: null,
       pose: 'stand',
       gate: { move: true, take: true, create: true, owner: true },
       hands: { left: null, right: null },
@@ -82,6 +83,8 @@
     }
     if (keys.KeyQ) st.yaw += dt * 1.6;
     if (keys.KeyE) st.yaw -= dt * 1.6;
+    if (keys.PitchUp) st.pitch = Math.min(0.7, st.pitch + dt * 0.8);
+    if (keys.PitchDown) st.pitch = Math.max(-0.7, st.pitch - dt * 0.8);
     st.vy -= 9 * dt;
     st.y += st.vy * dt;
     if (st.y < 0) { st.y = 0; st.vy = 0; }
@@ -103,13 +106,17 @@
   }
 
   function cast(ctx, w, h) {
-    var horizon = h * 0.42 - st.y * 80;
+    var horizon = h * (0.42 - st.pitch * 0.45) - st.y * 80;
     if (st.pose === 'sit') horizon += h * 0.1;
     if (st.pose === 'lay') horizon += h * 0.22;
     ctx.fillStyle = '#d7ebe3';
     ctx.fillRect(0, 0, w, horizon);
-    ctx.fillStyle = '#7f9488';
-    ctx.fillRect(0, horizon, w, h - horizon);
+    if (st.floor) {
+      ctx.drawImage(st.floor, 0, horizon, w, h - horizon);
+    } else {
+      ctx.fillStyle = '#7f9488';
+      ctx.fillRect(0, horizon, w, h - horizon);
+    }
     var cam = cameraPlane();
     var b = cam.b;
     var planeX = cam.planeX, planeZ = cam.planeZ;
@@ -150,7 +157,7 @@
       var sw = sh * 0.55;
       var sx = Math.floor((w / 2) * (1 + s.tx / s.tz) - sw / 2);
       var sy = Math.floor(horizon - sh / 2);
-      var colors = { human: '#e7d3b0', chest: '#8a5a2b', token: '#86efac', block: '#16a34a' };
+      var colors = { human: '#e7d3b0', chest: '#8a5a2b', token: '#86efac', block: '#16a34a', player: '#dbe7ff', model: '#c4b5fd' };
       var x0 = Math.max(0, sx), x1 = Math.min(w, sx + sw);
       for (var x = x0; x < x1; x++) {
         if (s.tz < depth[x]) {
@@ -230,7 +237,11 @@
   function onDrag(e) {
     if (!st || !st.gate.move || dragX == null) return;
     st.yaw -= (e.clientX - dragX) * 0.005;
+    st.pitch -= (e.clientY - dragY) * 0.004;
+    if (st.pitch > 0.7) st.pitch = 0.7;
+    if (st.pitch < -0.7) st.pitch = -0.7;
     dragX = e.clientX;
+    dragY = e.clientY;
   }
 
   var api = {
@@ -245,8 +256,8 @@
         window.addEventListener('focusin', function () {
           if (typingTarget(document.activeElement)) keys = {};
         });
-        canvas.addEventListener('pointerdown', function (e) { dragX = e.clientX; });
-        window.addEventListener('pointerup', function () { dragX = null; });
+        canvas.addEventListener('pointerdown', function (e) { dragX = e.clientX; dragY = e.clientY; });
+        window.addEventListener('pointerup', function () { dragX = null; dragY = null; });
         window.addEventListener('pointermove', onDrag);
       }
       last = performance.now();
@@ -315,6 +326,24 @@
       });
       return human ? 'A human is standing in front of you.' : 'Placed in front of you.';
     },
+    place: function () {
+      if (!st) return null;
+      return { x: st.x, z: st.z, yaw: st.yaw, pitch: st.pitch };
+    },
+    setOthers: function (list) {
+      if (!st) return;
+      st.sprites = st.sprites.filter(function (s) { return s.kind !== 'player'; });
+      (list || []).forEach(function (p) {
+        st.sprites.push({ kind: 'player', name: p.name || 'player', x: Number(p.x) || 0, z: Number(p.z) || 0 });
+      });
+    },
+    setFloor: function (image) { if (st) st.floor = image || null; },
+    placeModel: function (name) {
+      if (!st) return 'The space is not open.';
+      var b = basis();
+      st.sprites.push({ kind: 'model', name: name || 'model', x: st.x + b.fX * 1.7, z: st.z + b.fZ * 1.7 });
+      return 'Placed ' + (name || 'the model') + ' in front of you.';
+    },
     summary: function () {
       if (!st) return '';
       return 'Right hand: ' + (st.hands.right || 'empty')
@@ -339,6 +368,14 @@
       var cam = cameraPlane();
       var ahead = project(st.x + 2, st.z, cam);
       var toTheRight = project(st.x + 2, st.z - 1, cam);
+      st = fresh();
+      keys = { PitchUp: true };
+      step(0.25);
+      var lookedUp = st.pitch > 0;
+      keys = {};
+      st.sprites = [];
+      api.setOthers([{ x: 4, z: 4, name: 'a' }, { x: 6, z: 3, name: 'b' }]);
+      var players = st.sprites.filter(function (s) { return s.kind === 'player'; }).length;
       return {
         forward: forward,
         right: right,
@@ -346,6 +383,8 @@
         z: movedZ,
         ahead: ahead.tz > 0.5 && Math.abs(ahead.tx) < 0.05,
         rightOnRight: toTheRight.tx > 0 && toTheRight.tz > 0,
+        lookedUp: lookedUp,
+        players: players,
       };
     },
   };

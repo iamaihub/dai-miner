@@ -24,4 +24,6 @@ test('space frame: forward is +x, right is -z, and that right is on the right of
   assert.equal(result.rightOnRight, true);
   assert.ok(result.x > 3);
   assert.ok(result.z < 2.5);
+  assert.equal(result.lookedUp, true);
+  assert.equal(result.players, 2);
 });

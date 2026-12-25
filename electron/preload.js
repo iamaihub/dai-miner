@@ -68,7 +68,7 @@ contextBridge.exposeInMainWorld('daiMinerAPI', {
   web: {
     url: () => ipcRenderer.invoke('web:url'),
     go: (url) => ipcRenderer.invoke('web:go', url),
-    home: () => ipcRenderer.invoke('web:home'),
+    home: (url) => ipcRenderer.invoke('web:home', url || null),
     back: () => ipcRenderer.invoke('web:back'),
     forward: () => ipcRenderer.invoke('web:forward'),
     reload: () => ipcRenderer.invoke('web:reload'),

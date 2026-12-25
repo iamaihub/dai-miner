@@ -97,14 +97,33 @@
   }
 
   function showMode(which) {
-    var human = which !== 'ai';
-    $('exp-human').hidden = !human;
-    $('exp-ai').hidden = human;
-    $('mode-human').classList.toggle('active', human);
-    $('mode-ai').classList.toggle('active', !human);
-    $('mode-human').setAttribute('aria-selected', human ? 'true' : 'false');
-    $('mode-ai').setAttribute('aria-selected', human ? 'false' : 'true');
-    document.documentElement.classList.toggle('exp-human', human);
+    if (which === 'human') which = 'apps';
+    if (which === 'ai') which = 'data';
+    if (which !== 'space' && which !== 'apps' && which !== 'data') which = 'space';
+    var world = $('exp-space');
+    if (world && !world.hidden && which !== 'apps') {
+      world.hidden = true;
+      if (window.DaiSpace) DaiSpace.stop();
+      stopPresence();
+    }
+    $('exp-constellation').hidden = which !== 'space';
+    $('exp-human').hidden = which !== 'apps';
+    $('exp-ai').hidden = which !== 'data';
+    ['space', 'apps', 'data'].forEach(function (name) {
+      var btn = $('mode-' + name);
+      if (!btn) return;
+      var on = name === which;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.documentElement.classList.toggle('exp-human', which === 'apps');
+    document.documentElement.classList.toggle('exp-tab-space', which === 'space');
+    if (which === 'space' && window.DaiConstellation) {
+      DaiConstellation.mount($('exp-sky'));
+      DaiConstellation.start();
+    } else if (window.DaiConstellation) {
+      DaiConstellation.stop();
+    }
   }
 
   function fullscreenOn() {
@@ -523,15 +542,31 @@
   function bindOpen(box) {
     Array.prototype.forEach.call(box.querySelectorAll('[data-open]'), function (btn) {
       btn.addEventListener('click', function () {
-        location.hash = btn.getAttribute('data-open').indexOf('run/') === 0
-          ? btn.getAttribute('data-open')
-          : 'file/' + btn.getAttribute('data-open');
+        var open = btn.getAttribute('data-open');
+        if (open.indexOf('join/') === 0) location.hash = open;
+        else location.hash = open.indexOf('run/') === 0 ? open : 'file/' + open;
       });
     });
   }
 
   function renderPrograms() {
-    var q = ($('exp-find') && $('exp-find').value || '').trim().toLowerCase();
+    var rawQ = ($('exp-find') && $('exp-find').value || '').trim();
+    var q = rawQ.toLowerCase();
+    var hit = $('exp-address-hit');
+    var foundAddr = validSpaceAddress(rawQ);
+    if (hit) {
+      if (!foundAddr) hit.innerHTML = '';
+      else {
+        hit.innerHTML = cardHtml({
+          source: 'join',
+          id: foundAddr,
+          name: t('exp.space.hosted', 'Space'),
+          desc: t('exp.space.hosted.desc', 'This address hosts a space.'),
+          where: foundAddr,
+        }, t('exp.programs.enter', 'Open'));
+        bindOpen(hit);
+      }
+    }
     var box = $('exp-programs');
     var filesBox = $('exp-files');
     var pinned = pinnedRows().filter(function (row) { return matches(row, q); });
@@ -591,6 +626,7 @@
     $('exp-list').hidden = true;
     $('exp-list-tools').hidden = true;
     $('exp-space').hidden = true;
+    stopPresence();
     if ($('exp-file')) $('exp-file').hidden = true;
     if ($('exp-run')) $('exp-run').hidden = true;
     if (window.DaiSpace) DaiSpace.stop();
@@ -712,8 +748,122 @@
       if (spaceAddress !== who) return;
       var got = validSpaceAddress(b && b.address);
       if (got && got !== who) return;
-      el.textContent = dai(b.balance) + ' DAI';
+      var held = dai(b.balance) + ' DAI';
+      var assets = b.assets || {};
+      Object.keys(assets).forEach(function (ticker) {
+        var row = assets[ticker];
+        if (row && row.display) held += ' · ' + row.display + ' ' + ticker;
+      });
+      spaceAssets = assets;
+      el.textContent = held;
     }).catch(function () {});
+  }
+
+  var spaceAssets = {};
+  var presenceTimer = 0;
+  var presenceId = '';
+
+  function clientId() {
+    if (presenceId) return presenceId;
+    try { presenceId = sessionStorage.getItem('dai.space.client') || ''; } catch (e) { presenceId = ''; }
+    if (!presenceId) {
+      presenceId = 'p' + Math.random().toString(16).slice(2) + Date.now().toString(16);
+      try { sessionStorage.setItem('dai.space.client', presenceId); } catch (e) {}
+    }
+    return presenceId;
+  }
+
+  function stopPresence() {
+    if (presenceTimer) clearInterval(presenceTimer);
+    presenceTimer = 0;
+  }
+
+  function startPresence() {
+    stopPresence();
+    if (!spaceAddress) return;
+    function tick() {
+      if (!window.DaiSpace || !DaiSpace.place) return;
+      var at = DaiSpace.place();
+      if (!at) return;
+      fetch(API + '/api/space/presence', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          space: spaceAddress,
+          id: clientId(),
+          x: at.x,
+          z: at.z,
+          yaw: at.yaw,
+          pitch: at.pitch,
+          name: myAddress() || clientId(),
+        }),
+      }).then(function (r) { return r.json(); }).then(function (data) {
+        if (window.DaiSpace && DaiSpace.setOthers) DaiSpace.setOthers((data && data.others) || []);
+      }).catch(function () {});
+    }
+    tick();
+    presenceTimer = setInterval(tick, 1000);
+  }
+
+  function showComputeCode() {
+    var box = $('exp-compute');
+    var img = $('exp-compute-qr');
+    if (!box || !spaceAddress) return;
+    box.hidden = false;
+    var code = 'dai-cluster:' + spaceAddress;
+    if (img) {
+      api('/api/explorer/qr?text=' + encodeURIComponent(code)).then(function (d) {
+        if (d && d.dataUrl) img.src = d.dataUrl;
+      }).catch(function () {});
+    }
+  }
+
+  function openChest(which) {
+    var modal = $('exp-chest-modal');
+    var title = $('exp-chest-title');
+    var list = $('exp-chest-list');
+    if (!modal || !list) return;
+    if (title) title.textContent = which === 'private'
+      ? t('exp.chest.private', 'Private chest')
+      : t('exp.chest.public', 'Public pack');
+    list.textContent = t('exp.loading', 'Loading…');
+    modal.hidden = false;
+    api('/api/datasets').then(function (data) {
+      var rows = ((data && data.datasets) || []).filter(function (d) {
+        if (which === 'private') return d.sensitivity === 'local';
+        return d.sensitivity && d.sensitivity !== 'local';
+      });
+      if (!rows.length) {
+        list.textContent = t('exp.chest.empty', 'Nothing in here yet.');
+        return;
+      }
+      list.innerHTML = rows.map(function (d) {
+        return '<button type="button" class="exp-app" data-open="d/' + esc(d.id) + '"><h2>' + esc(d.title || d.id) + '</h2><p>' + esc(d.file || d.sensitivity || '') + '</p></button>';
+      }).join('');
+      bindOpen(list);
+    }).catch(function () {
+      list.textContent = t('exp.chest.empty', 'Nothing in here yet.');
+    });
+  }
+
+  function openShop() {
+    var modal = $('exp-shop-modal');
+    var hold = $('exp-shop-hold');
+    if (!modal) return;
+    modal.hidden = false;
+    if (!hold) return;
+    var keys = Object.keys(spaceAssets || {});
+    hold.textContent = keys.length
+      ? keys.map(function (ticker) {
+          var row = spaceAssets[ticker];
+          return (row && row.display ? row.display : '0') + ' ' + ticker;
+        }).join(' · ')
+      : t('exp.shop.empty', 'This wallet is not holding a stablecoin yet.');
+  }
+
+  function publishBar() {
+    var addr = spaceAddress || myAddress() || '';
+    try { parent.postMessage({ type: 'dai-bar', address: addr }, '*'); } catch (e) {}
   }
 
   function openWorld(address) {
@@ -731,6 +881,9 @@
       pushGate();
     }
     loadBalance(spaceAddress);
+    showComputeCode();
+    startPresence();
+    publishBar();
   }
 
   function rememberMe(raw) {
@@ -744,12 +897,26 @@
 
   function shareSpace() {
     if (!spaceAddress) return;
-    var btn = $('exp-share');
-    copyText(spaceUrl(spaceAddress)).then(function () {
+    var modal = $('exp-share-modal');
+    var addr = $('exp-share-addr');
+    var img = $('exp-share-qr');
+    if (addr) addr.textContent = spaceAddress;
+    if (img) img.removeAttribute('src');
+    if (modal) modal.hidden = false;
+    api('/api/explorer/qr?text=' + encodeURIComponent(spaceAddress)).then(function (d) {
+      if (img && d && d.dataUrl) img.src = d.dataUrl;
+    }).catch(function () {});
+    publishBar();
+  }
+
+  function copyShareAddress() {
+    if (!spaceAddress) return;
+    var btn = $('exp-share-copy');
+    copyText(spaceAddress).then(function () {
       if (!btn) return;
       btn.textContent = t('exp.space.copied', 'Copied');
       setTimeout(function () {
-        if ($('exp-share')) $('exp-share').textContent = t('exp.space.share', 'Share');
+        if ($('exp-share-copy')) $('exp-share-copy').textContent = t('exp.share.copy', 'Copy address');
       }, 1600);
     });
   }
@@ -764,7 +931,30 @@
     if (ext === 'md' || ext === 'markdown') return 'md';
     if (ext === 'pdf' || head.indexOf('%pdf') === 0) return 'pdf';
     if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].indexOf(ext) >= 0) return 'image';
+    if (['mp3', 'ogg', 'wav'].indexOf(ext) >= 0) return 'audio';
+    if (['glb', 'fbx'].indexOf(ext) >= 0) return 'model';
     return 'text';
+  }
+
+  function modelDetail(name, bytes) {
+    var lines = [name + ' · ' + bytes.length + ' bytes'];
+    if (bytes.length > 20 && bytes[0] === 0x67 && bytes[1] === 0x6c && bytes[2] === 0x54 && bytes[3] === 0x46) {
+      try {
+        var view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        var chunkLen = view.getUint32(12, true);
+        var doc = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + chunkLen)));
+        lines.push('meshes ' + ((doc.meshes && doc.meshes.length) || 0));
+        lines.push('materials ' + ((doc.materials && doc.materials.length) || 0));
+        if (doc.asset && doc.asset.extras) lines.push(JSON.stringify(doc.asset.extras));
+        if (doc.extras) lines.push(JSON.stringify(doc.extras));
+      } catch (e) { lines.push('glTF'); }
+    } else if (bytes.length > 20) {
+      var head = '';
+      try { head = new TextDecoder().decode(bytes.subarray(0, 18)); } catch (e) { head = ''; }
+      if (head.indexOf('Kaydara') === 0) lines.push('FBX');
+      else lines.push('model');
+    }
+    return lines.join('\n');
   }
 
   function mdInline(s) {
@@ -861,6 +1051,29 @@
       body.appendChild(md);
       return;
     }
+    if (kind === 'audio') {
+      var audioUrl = URL.createObjectURL(new Blob([bytes]));
+      var audio = document.createElement('audio');
+      audio.controls = true;
+      audio.src = audioUrl;
+      body.appendChild(audio);
+      return;
+    }
+    if (kind === 'model') {
+      var note = document.createElement('p');
+      note.style.whiteSpace = 'pre-wrap';
+      note.textContent = modelDetail(name, bytes);
+      body.appendChild(note);
+      var add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'exp-home-btn';
+      add.textContent = t('exp.model.add', 'Add to this space');
+      add.addEventListener('click', function () {
+        if (window.DaiSpace && DaiSpace.placeModel) appendSpaceLog(DaiSpace.placeModel(name));
+      });
+      body.appendChild(add);
+      return;
+    }
     if (kind === 'pdf' || kind === 'image') {
       var url = URL.createObjectURL(new Blob([bytes], { type: kind === 'pdf' ? 'application/pdf' : '' }));
       if (kind === 'pdf') {
@@ -872,6 +1085,18 @@
         img.alt = name;
         img.src = url;
         body.appendChild(img);
+        var tex = document.createElement('button');
+        tex.type = 'button';
+        tex.className = 'exp-home-btn';
+        tex.textContent = t('exp.texture', 'Use as texture');
+        tex.addEventListener('click', function () {
+          var image = new Image();
+          image.onload = function () {
+            if (window.DaiSpace && DaiSpace.setFloor) DaiSpace.setFloor(image);
+          };
+          image.src = url;
+        });
+        body.appendChild(tex);
       }
       return;
     }
@@ -930,9 +1155,9 @@
 
   function applyExplorerHash() {
     var h = (location.hash || '').replace(/^#/, '');
-    if (h === 'home') { showMode('human'); openWorld(myAddress()); return true; }
+    if (h === 'home') { showMode('apps'); openWorld(myAddress()); return true; }
     if (h.indexOf('join/') === 0) {
-      showMode('human');
+      showMode('apps');
       var joined = validSpaceAddress(decodeURIComponent(h.slice(5)));
       if (joined) openWorld(joined);
       else showList();
@@ -942,20 +1167,20 @@
       var rest = h.slice(5);
       var slash = rest.indexOf('/');
       if (slash > 0) {
-        showMode('human');
+        showMode('apps');
         openFile(rest.slice(0, slash), decodeURIComponent(rest.slice(slash + 1)));
         return true;
       }
     }
     if (h.indexOf('run/') === 0) {
-      showMode('human');
+      showMode('apps');
       openRun(decodeURIComponent(h.slice(4)));
       return true;
     }
     if (h.indexOf('space/') === 0) {
       var id = decodeURIComponent(h.slice(6));
       var program = programs.find(function (p) { return p.id === id; });
-      showMode('human');
+      showMode('apps');
       if (program && isFileProgram(program)) openFile('p', id);
       else if (program) openRun(id);
       else if (datasets.some(function (d) { return d.id === id; })) openFile('d', id);
@@ -982,8 +1207,8 @@
     else if (name === 'lay') line = DaiSpace.pose('lay');
     else if (name === 'take') line = DaiSpace.take();
     else if (name === 'left' || name === 'right') line = DaiSpace.hand(name);
-    else if (name === 'pack') line = DaiSpace.stash('public');
-    else if (name === 'chest') line = DaiSpace.stash('private');
+    else if (name === 'pack') { openChest('public'); line = ''; }
+    else if (name === 'chest') { openChest('private'); line = ''; }
     if (line) appendSpaceLog(line);
     refreshInv();
   }
@@ -1081,8 +1306,17 @@
     $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') search(); });
     $('tab-blocks').addEventListener('click', function () { showTab('blocks'); });
     $('tab-result').addEventListener('click', function () { showTab('result'); });
-    $('mode-human').addEventListener('click', function () { showMode('human'); });
-    $('mode-ai').addEventListener('click', function () { showMode('ai'); });
+    $('mode-space').addEventListener('click', function () { showMode('space'); });
+    $('mode-apps').addEventListener('click', function () { showMode('apps'); });
+    $('mode-data').addEventListener('click', function () { showMode('data'); });
+    if ($('exp-zoom-in')) $('exp-zoom-in').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(1.2); });
+    if ($('exp-zoom-out')) $('exp-zoom-out').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(0.8); });
+    if ($('exp-share-copy')) $('exp-share-copy').addEventListener('click', copyShareAddress);
+    if ($('exp-share-close')) $('exp-share-close').addEventListener('click', function () { $('exp-share-modal').hidden = true; });
+    if ($('exp-chest-close')) $('exp-chest-close').addEventListener('click', function () { $('exp-chest-modal').hidden = true; });
+    if ($('exp-shop')) $('exp-shop').addEventListener('click', openShop);
+    if ($('exp-shop-close')) $('exp-shop-close').addEventListener('click', function () { $('exp-shop-modal').hidden = true; });
+    if ($('exp-compute-hide')) $('exp-compute-hide').addEventListener('click', function () { $('exp-compute').hidden = true; });
     $('view-cards').addEventListener('click', function () { setProgramView('cards'); });
     $('view-table').addEventListener('click', function () { setProgramView('table'); });
     $('exp-find').addEventListener('input', renderPrograms);
@@ -1127,7 +1361,14 @@
     if ($('exp-share')) $('exp-share').addEventListener('click', shareSpace);
     window.addEventListener('message', function (event) {
       var origin = event.origin || '';
-      if (origin !== 'null' && origin !== 'file://' && origin !== window.location.origin) return;
+      var trusted = origin === 'null' || origin === 'file://' || origin === window.location.origin;
+      if (!trusted) {
+        try {
+          var host = new URL(origin).hostname;
+          trusted = host === 'localhost' || host === '127.0.0.1';
+        } catch (e) { trusted = false; }
+      }
+      if (!trusted) return;
       var data = event.data || {};
       if (!data || data.type !== 'dai-me') return;
       rememberMe(data.address);
@@ -1155,11 +1396,11 @@
     var spaceLink = hash === 'home' || hash.indexOf('join/') === 0 || hash.indexOf('space/') === 0 || hash.indexOf('file/') === 0 || hash.indexOf('run/') === 0 || hash === 'programs';
     var qp = new URLSearchParams(location.search).get('q') || (spaceLink ? '' : hash);
     if (qp) {
-      showMode('ai');
+      showMode('data');
       $('q').value = decodeURIComponent(qp);
       search();
-    } else {
-      showMode('human');
+    } else if (!spaceLink) {
+      showMode('space');
     }
     loadPrograms();
     applyExplorerHash();

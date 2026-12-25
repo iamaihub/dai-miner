@@ -1791,7 +1791,7 @@
               <div style="font-size:13px;color:#e5e7eb;">Publish a program</div>
               <span class="studio-hint">
                 <button type="button" class="studio-hint-btn" aria-label="How to publish a program">?</button>
-                <span class="studio-hint-pop">Pick an executable on this computer, such as a starter for a geth binary. Publishing stores the name, the id, and the file, and costs 1 DAI. The file runs on this computer. Unity is the space. It is not a program.</span>
+                <span class="studio-hint-pop">Pick an executable on this computer, such as a starter for a geth binary. Publishing stores the name, the id, and the file, and costs 1 DAI. The file runs on this computer.</span>
               </span>
             </div>
             <div style="font-size:12px;color:#71717a;line-height:1.45;">A program is an executable file on this computer. One example is a starter for a geth binary. Publishing stores the name, the id, and the file. It costs 1 DAI, the same as publishing a skill. Unity is built into the node as the space.</div>
@@ -2224,14 +2224,13 @@
           <button type="button" onclick="webForward()" title="Forward">→</button>
           <button type="button" onclick="webReload()" title="Reload">↻</button>
           <input id="web-url" type="text" spellcheck="false" autocomplete="off"
-                 placeholder="Search or enter an address"
+                 placeholder="dai address"
                  data-i18n-placeholder="web.placeholder"
                  onkeydown="if(event.key==='Enter')webGo()" />
           <button type="button" onclick="webGo()" data-i18n="web.go">Go</button>
         </div>
         <div id="web-slot">
-          <iframe id="web-frame" name="dai-explorer" title="Explorer" allow="fullscreen; clipboard-write"
-                  src="https://iamai.kg/explorer/"></iframe>
+          <iframe id="web-frame" name="dai-explorer" title="Explorer" allow="fullscreen; clipboard-write"></iframe>
         </div>
       </div>
 

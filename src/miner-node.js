@@ -80,6 +80,10 @@ import fs from 'fs';
 import path from 'path';
 import { execSync as _execSync } from 'child_process';
 import { ChainStore } from './storage/chain-store.js';
+import { AccountBook, accountsFromLedger, listAccounts } from './storage/account-book.js';
+import { joinSpace } from './space/presence.js';
+import { serveLanding } from './space/landing-static.js';
+import { qrDataUrl } from './space/share-code.js';
 import { WalletManager, Wallet } from './wallet/wallet.js';
 import { RewardClaimStore } from './storage/reward-claim-store.js';
 import { skillsManager } from './skills/manager.js';
@@ -491,6 +495,7 @@ export class DAIMinerNode {
     // Browser↔signer rendezvous. In-memory and bounded; nothing is persisted.
     this.pairingRelay = new PairingRelay();
     this.chainStore = new ChainStore();
+    this.accountBook = new AccountBook(this.chainStore.dataDir);
     const msCfg = this.config.meilisearch || {};
     const msHost = resolveMeilisearchUrl(msCfg);
     this.chatHistorySearch = new ChatHistorySearch({
@@ -1791,6 +1796,8 @@ export class DAIMinerNode {
       res.setHeader('Content-Type', 'application/json');
 
       const url = new URL(req.url, `http://${req.headers.host}`);
+
+      if (serveLanding(req, res, url.pathname)) return;
 
       if (rejectNonLocalStateChange(req, res, url.pathname)) return;
 
@@ -4483,6 +4490,44 @@ export class DAIMinerNode {
             : null;
           res.end(JSON.stringify({ match }));
         })().catch(e => { res.statusCode = 500; res.end(JSON.stringify({ error: e.message })); });
+        return;
+      }
+
+      // GET /api/explorer/accounts — balance DHT: address, balance, last tx, tx count.
+      if (req.method === 'GET' && url.pathname === '/api/explorer/accounts') {
+        const live = this.txLedger ? listAccounts(accountsFromLedger(this.txLedger)) : null;
+        const accounts = live && live.length ? live : (this.accountBook?.list() || []);
+        return res.end(JSON.stringify({ accounts }));
+      }
+
+      // GET /api/explorer/qr?text=dai… — the address as a code, for Share.
+      if (req.method === 'GET' && url.pathname === '/api/explorer/qr') {
+        const text = (url.searchParams.get('text') || '').trim();
+        const ok = /^dai[0-9a-f]{40}$/i.test(text) || /^dai-cluster:[\w.-]{8,128}$/.test(text);
+        if (!ok) { res.statusCode = 400; return res.end(JSON.stringify({ error: 'text must be a dai address or a cluster code' })); }
+        qrDataUrl(text).then((dataUrl) => {
+          res.end(JSON.stringify({ dataUrl }));
+        }).catch((e) => {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: e.message }));
+        });
+        return;
+      }
+
+      // POST /api/space/presence — several devices can stand in one space.
+      if (req.method === 'POST' && url.pathname === '/api/space/presence') {
+        let body = '';
+        req.on('data', c => { body += c; if (body.length > 4096) req.destroy(); });
+        req.on('end', () => {
+          try {
+            const payload = body ? JSON.parse(body) : {};
+            const others = joinSpace(payload);
+            res.end(JSON.stringify({ others }));
+          } catch (e) {
+            res.statusCode = 400;
+            res.end(JSON.stringify({ error: e.message }));
+          }
+        });
         return;
       }
 
@@ -7228,6 +7273,12 @@ export class DAIMinerNode {
     this.txLedger = await replayChainLedgerAsync(this.chain, { applyP2P: true });
     this.txMempool.setSpentTxHashes(this.txLedger.spentTxHashes);
     this.walletManager?.setMldsaPins(this.txLedger.mldsaKeys);
+    this._saveAccountBook();
+  }
+
+  _saveAccountBook() {
+    try { this.accountBook?.save(accountsFromLedger(this.txLedger)); }
+    catch (err) { console.warn('[DAI-Miner] Account book not saved:', err.message); }
   }
 
   _advanceTxLedger(block) {
@@ -7241,6 +7292,7 @@ export class DAIMinerNode {
       this.txLedger.applyP2PEscrowTransition(t, { height: block.height, miner: block.minerWallet });
       this._dropQueuedP2PTransition(t);
     }
+    this._saveAccountBook();
     const newlySpent = [];
     for (const h of this.txLedger.spentTxHashes) {
       if (!beforeSpent.has(h)) newlySpent.push(h);
@@ -10889,7 +10941,7 @@ export class DAIMinerNode {
       await new Promise(r => setTimeout(r, Math.min(1000, earliest - Date.now())));
     }
 
-    // === Work subsidy only when paid DAI fees are at least 1 DAI ===
+    // === Fixed 1 DAI per block + Strict Work Quality Filter ===
     // Only results that passed validateResultWork are allowed in blocks.
     // Non-destructive take: results stay in the (persisted) queue until a block
     // that includes them is actually applied (_applyBlockState removes them by
@@ -10904,17 +10956,12 @@ export class DAIMinerNode {
     const dedupedResults = packJobResults(eligible, this.pendingBrainTransitions || []);
 
     // `tokens` on each result is the metered weight. The validator reads the same field.
-    const validWorkSubmissions = dedupedResults.map(r => {
-      const fee = Math.floor(Number(r.settledFee));
-      return {
-        nodeId: r.minerWallet,
-        requestId: r.requestId,
-        proofHash: r.getResultHash ? r.getResultHash() : `result-${r.requestId}`,
-        tokens: workTokens(r),
-        settledFee: Number.isFinite(fee) && fee > 0 ? fee : 0,
-        currency: r.currency || 'DAI',
-      };
-    });
+    const validWorkSubmissions = dedupedResults.map(r => ({
+      nodeId: r.minerWallet,
+      requestId: r.requestId,
+      proofHash: r.getResultHash ? r.getResultHash() : `result-${r.requestId}`,
+      tokens: workTokens(r),
+    }));
 
     // No AI work: share the keepalive with active peers (proposer excluded).
     const activePeersForReward = validWorkSubmissions.length === 0

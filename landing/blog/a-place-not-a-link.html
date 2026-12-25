@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>A place, not a web address</title>
+  <meta name="description" content="A dai address is a place. Open it and you are in that person's space. The same page in English, Chinese, and Russian.">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Iceland&family=Noto+Sans:wght@400;600&family=Noto+Sans+SC:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/svg+xml" href="../dai-miner-on-light.svg">
+  <script src="../i18n.js" defer></script>
+  <style>
+    :root { --bg: #f5f6f2; --ink: #171717; --muted: #525252; --accent: #16a34a; --line: #e4e6e0; }
+    body { font-family: Iceland, 'Noto Sans', sans-serif; background: var(--bg); color: var(--ink); line-height: 1.45; }
+    html { font-size: 140%; }
+    html:lang(zh), html:lang(zh-CN) { font-family: Iceland, 'Noto Sans SC', sans-serif; }
+    html:lang(ru) { font-family: Iceland, 'Noto Sans', sans-serif; }
+    h1, h2 { font-weight: 400; line-height: 1.05; }
+    .muted { color: var(--muted); }
+    .neon { color: var(--accent); }
+    article { max-width: 42rem; }
+    article p { margin: 0.8rem 0; font-size: 1.15rem; }
+    article h2 { font-size: 1.8rem; margin-top: 1.6rem; }
+    .nav-links { display: none; }
+    @media (min-width: 1024px) { .nav-links { display: flex; } }
+  </style>
+</head>
+<body>
+  <nav class="border-b border-black/10 bg-[#f5f6f2]/85 backdrop-blur-xl fixed w-full z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-8 h-16 sm:h-20 flex items-center justify-between">
+      <a href="../index.html" class="flex items-center gap-2">
+        <img src="../dai-miner-on-light.svg" alt="DAI" width="36" height="36" />
+      </a>
+      <div class="nav-links items-center gap-x-6 text-[18px]">
+        <a href="../explorer/" class="hover:text-[#16a34a]" data-i18n="nav.explorer">Explorer</a>
+        <a href="../wallet/" class="hover:text-[#16a34a]" data-i18n="nav.wallet">Wallet</a>
+        <a href="./" class="text-[#16a34a]" data-i18n="nav.blog">Blog</a>
+        <div data-i18n-switch></div>
+      </div>
+    </div>
+  </nav>
+
+  <main class="pt-24 pb-20 px-4 sm:px-8 max-w-3xl mx-auto">
+    <a href="./" class="muted hover:text-[#16a34a]">← Blog</a>
+
+    <article data-post-lang="en">
+      <p class="muted mt-6">26 December 2026</p>
+      <h1 class="text-[42px] sm:text-[60px] mt-3">A place, not a <span class="neon">web address</span></h1>
+      <p>The bar at the top of the explorer used to look like a website. It does not anymore. It shows a dai address. That address is a person, and also the place they keep on their computer.</p>
+      <h2>Type the address, walk in</h2>
+      <p>An address starts with <span class="mono">dai</span> and then forty marks. Type one, like <span class="mono">dai3d459b3bc9c48a6695cae6b2ea4bc8f454bf00da</span>, and you are in the space that host keeps. Home takes you back to the space on your own computer.</p>
+      <p>Share does not hand you a link to copy and lose. It shows your address as a square code, and a button that copies the address itself.</p>
+      <h2>The night sky</h2>
+      <p>The explorer now has three tabs: Space, Apps, and Data. Space is a dark sky, the color of a switched-off screen. Every address is a small constellation: forty stars, one for each mark after <span class="mono">dai</span>, joined by lines. If that address is holding coins, the lines are colored — white, yellow, blue, green, red. An empty address stays dim. You can zoom in and drag the sky around.</p>
+      <p>Apps is where programs and pinned pages live. The search box there also understands an address, and it shows the space that address hosts. Data is the chain: blocks, jobs, and the record of work.</p>
+      <h2>What you can bring inside</h2>
+      <p>A file you share can be used in the space. A picture can become the ground. A sound can be played before you decide to keep it. A model — the kind of file a 3D tool writes — can be looked at, and then set down in the room. Parameters that came with the file stay with it.</p>
+      <p>The public pack is what you have shared. The model can read a text file you put there, and you can listen to a song you put there or use it in the space. The private chest is only on your computer. Opening either one shows the list.</p>
+      <h2>Free, because the devices help</h2>
+      <p>Walking into a space is also offering a little compute. The space shows a code. A phone that scans it helps that computer with its AI work, which is why the space does not charge an entry fee. More than one phone can help at the same time, and the people in the room can see each other.</p>
+      <p>A shop in a space can say it accepts a stablecoin, such as aiUSD. The price lives on the DAI network. The shop shows what you are holding. It does not take coins until you send them from your wallet.</p>
+      <h2>The network remembers the person, not every empty step</h2>
+      <p>Each node keeps a row for an address: how much it holds, the last transfer, and how many transfers it has made. The AI jobs stay written down as they were. The balance is the row, not a pile of empty pages.</p>
+      <h2>A private chat, if you want one</h2>
+      <p>The phone offers one small model, Qwen3 0.6B. If you keep it on the phone, that chat stays on the phone. That is a private chat. You can skip the download and keep talking through the network as before.</p>
+    </article>
+
+    <article data-post-lang="zh" hidden>
+      <p class="muted mt-6">2026年12月26日</p>
+      <h1 class="text-[42px] sm:text-[60px] mt-3">那是一个地方，<span class="neon">不是网址</span></h1>
+      <p>浏览器顶部的那一条，以前看起来像网址。现在不是了。它显示的是一个 dai 地址。这个地址是一个人，也是他电脑上的那个地方。</p>
+      <h2>输入地址，走进去</h2>
+      <p>地址以 <span class="mono">dai</span> 开头，后面是四十个记号。输入一个，比如 <span class="mono">dai3d459b3bc9c48a6695cae6b2ea4bc8f454bf00da</span>，你就站在那个主机的空间里。按「首页」，回到你自己电脑上的空间。</p>
+      <p>分享不再丢给你一条容易弄丢的链接。它把你的地址画成一个方码，旁边有一个复制地址的按钮。</p>
+      <h2>夜空</h2>
+      <p>浏览器现在有三个标签：空间、应用、数据。空间是一整片深色的天，颜色像关掉的屏幕。每个地址是一小片星座：四十颗星，对应 <span class="mono">dai</span> 后面的四十个记号，用线连起来。如果这个地址里有币，线就是有颜色的——白、黄、蓝、绿、红。空地址的线很淡。你可以放大，也可以拖着这片天看。</p>
+      <p>应用里是程序和钉住的页面。那里的搜索也认得地址，并且告诉你这个地址住着哪个空间。数据是链：区块、任务，以及做过的事。</p>
+      <h2>你可以带进去的东西</h2>
+      <p>你分享的文件可以用在空间里。一张图片可以变成地面。一段声音可以先听，再决定要不要留下。三维工具写出的模型可以先看清楚，再放到房间里。文件自带的参数还在。</p>
+      <p>公开背包是你已经分享的东西。模型可以读你放进去的文字，你也可以听放进去的歌，或在空间里用它。私人箱子只在你自己的电脑上。打开哪一个，都会看到里面的清单。</p>
+      <h2>免费，是因为设备在帮忙</h2>
+      <p>走进一个空间，也是拿出一点算力。空间会显示一个码。手机扫了它，就帮那台电脑做一点人工智能的工作，所以进这个世界不用买票。好几部手机可以同时帮忙。房间里的人能看见彼此。</p>
+      <p>空间里的小店可以说它收稳定币，比如 aiUSD。价格在 DAI 网络上。小店会告诉你手里有多少。在你从钱包亲手转出之前，它不会扣币。</p>
+      <h2>网络记住的是人，不是每一张空白页</h2>
+      <p>每个节点为每个地址留一行：有多少、上一笔转账、一共转过几次。人工智能的任务仍按原来的样子记着。余额就是这一行，不是一叠空页。</p>
+      <h2>想要的话，可以有一段私人聊天</h2>
+      <p>手机会建议一个小模型，Qwen3 0.6B。把它留在手机上，那段聊天就留在手机上。那是私人聊天。你也可以跳过下载，继续像以前一样通过网络聊天。</p>
+    </article>
+
+    <article data-post-lang="ru" hidden>
+      <p class="muted mt-6">26 декабря 2026</p>
+      <h1 class="text-[42px] sm:text-[60px] mt-3">Это место, <span class="neon">а не ссылка</span></h1>
+      <p>Строка сверху в обозревателе раньше выглядела как адрес сайта. Теперь нет. Там адрес dai. Этот адрес — человек, и ещё место, которое он держит на своём компьютере.</p>
+      <h2>Наберите адрес и войдите</h2>
+      <p>Адрес начинается с <span class="mono">dai</span> и ещё сорока знаков. Наберите один, например <span class="mono">dai3d459b3bc9c48a6695cae6b2ea4bc8f454bf00da</span>, и вы в пространстве этого компьютера. Кнопка «Домой» возвращает в пространство на вашем компьютере.</p>
+      <p>«Поделиться» больше не даёт ссылку, которую легко потерять. Оно показывает адрес квадратным кодом и кнопку, которая копирует сам адрес.</p>
+      <h2>Ночное небо</h2>
+      <p>Теперь три вкладки: Пространство, Приложения и Данные. Пространство — тёмное небо, цвета выключенного экрана. Каждый адрес — маленькое созвездие: сорок звёзд, по одной на каждый знак после <span class="mono">dai</span>, соединённых линиями. Если на адресе есть монеты, линии цветные: белые, жёлтые, синие, зелёные, красные. Пустой адрес остаётся тусклым. Небо можно приблизить и потащить.</p>
+      <p>Во вкладке приложений живут программы и закреплённые страницы. Поиск там понимает и адрес, и показывает пространство, которое на нём живёт. Данные — это цепь: блоки, задачи и запись работы.</p>
+      <h2>Что можно принести с собой</h2>
+      <p>Файл, которым вы поделились, можно использовать в пространстве. Картинка может стать полом. Звук можно прослушать, прежде чем оставить. Модель — файл из программы для трёхмерных вещей — можно рассмотреть и поставить в комнату. Параметры, которые были у файла, остаются при нём.</p>
+      <p>Общий рюкзак — это то, чем вы поделились. Модель может прочитать положенный туда текст, а вы можете послушать песню или взять её в пространство. Личный сундук остаётся только на вашем компьютере. Откроете любой — увидите список.</p>
+      <h2>Бесплатно, потому что устройства помогают</h2>
+      <p>Войти в пространство — значит предложить немного вычислений. Пространство показывает код. Телефон, который его считает, помогает тому компьютеру с задачами искусственного интеллекта, поэтому за вход не берут плату. Помогать могут сразу несколько телефонов. Люди в комнате видят друг друга.</p>
+      <p>Лавка в пространстве может принимать стейблкоин, например aiUSD. Цена живёт в сети DAI. Лавка показывает, что у вас на руках. Она не забирает монеты, пока вы сами не отправите их из кошелька.</p>
+      <h2>Сеть помнит человека, а не каждую пустую страницу</h2>
+      <p>У каждого узла на адрес есть одна строка: сколько на нём, последний перевод и сколько переводов было. Задачи для искусственного интеллекта записываются по-прежнему. Баланс — это строка, а не стопка пустых листов.</p>
+      <h2>Личный чат, если он вам нужен</h2>
+      <p>Телефон предлагает одну небольшую модель, Qwen3 0.6B. Если оставить её на телефоне, этот разговор остаётся на телефоне. Это личный чат. Загрузку можно пропустить и говорить через сеть, как раньше.</p>
+    </article>
+  </main>
+  <script>
+    function showPost(code) {
+      var lang = String(code || document.documentElement.lang || 'en').toLowerCase();
+      var which = (lang === 'cn' || lang.indexOf('zh') === 0) ? 'zh' : (lang.indexOf('ru') === 0 ? 'ru' : 'en');
+      var nodes = document.querySelectorAll('[data-post-lang]');
+      for (var i = 0; i < nodes.length; i++) nodes[i].hidden = nodes[i].getAttribute('data-post-lang') !== which;
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+      showPost();
+      if (window.daiI18n && window.daiI18n.onChange) window.daiI18n.onChange(showPost);
+    });
+  </script>
+</body>
+</html>

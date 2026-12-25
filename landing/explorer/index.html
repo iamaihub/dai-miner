@@ -334,7 +334,57 @@
       .exp-app h2 { font-size: 32px; }
       .exp-mode { font-size: 20px; }
     }
+
+    /* Inside the miner window the page is an iframe. The document itself
+       does not scroll there, so main is the scrollport. */
+    html.exp-embedded, html.exp-embedded body { height: 100%; margin: 0; overflow: hidden; }
+    html.exp-embedded body > nav, html.exp-embedded .mobile-drawer, html.exp-embedded body > footer { display: none !important; }
+    html.exp-embedded main {
+      height: 100% !important; max-height: 100%; overflow-y: auto !important; overflow-x: hidden;
+      display: block; box-sizing: border-box; padding-top: 12px !important; padding-bottom: 24px;
+      -webkit-overflow-scrolling: touch;
+    }
+    html.exp-embedded.exp-tab-space, html.exp-embedded.exp-tab-space body { background: #0A0C0D; }
+    html.exp-embedded.exp-tab-space main {
+      overflow: hidden !important; display: flex; flex-direction: column; background: #0A0C0D; max-width: none;
+    }
+    html.exp-tab-space, html.exp-tab-space body { background: #0A0C0D; color: #e7e5e0; }
+    html.exp-tab-space main { background: #0A0C0D; max-width: none; }
+    html.exp-tab-space .exp-modebar { border-bottom-color: #1c2226; }
+    html.exp-tab-space .exp-mode { color: #9aa3a8; }
+    html.exp-tab-space .exp-mode.active { color: #f4f1e8; border-bottom-color: #f4f1e8; }
+    html.exp-tab-space header, html.exp-tab-space .exp-mode-sep { color: #6d767c; }
+    #exp-constellation { position: relative; margin-top: 8px; height: calc(100vh - 150px); min-height: 420px; background: #0A0C0D; border-radius: 16px; overflow: hidden; }
+    html.exp-embedded #exp-constellation { flex: 1 1 auto; height: auto; min-height: 0; margin-top: 8px; border-radius: 0; }
+    #exp-sky { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+    .exp-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 8px; z-index: 2; }
+    .exp-zoom button {
+      font: inherit; font-size: 20px; width: 42px; height: 42px; border-radius: 10px; cursor: pointer;
+      background: #14181b; color: #f4f1e8; border: 1px solid #2a3238;
+    }
+    .exp-modal {
+      position: fixed; inset: 0; z-index: 80; background: rgba(10,12,13,0.72);
+      display: flex; align-items: center; justify-content: center; padding: 18px;
+    }
+    .exp-modal[hidden] { display: none !important; }
+    .exp-modal-card {
+      width: min(420px, 100%); background: #f5f6f2; color: #171717; border-radius: 16px; padding: 22px;
+      display: flex; flex-direction: column; gap: 12px; align-items: stretch;
+    }
+    .exp-modal-card h2 { margin: 0; font-size: 32px; }
+    .exp-modal-card img, .exp-modal-card canvas { align-self: center; background: #fff; border-radius: 8px; }
+    .exp-modal-card .mono { font-size: 14px; word-break: break-all; }
+    .exp-compute {
+      display: flex; gap: 10px; align-items: center; max-width: 520px; pointer-events: auto;
+      background: rgba(8,14,12,0.72); color: #e7efe9; border-radius: 12px; padding: 8px;
+    }
+    .exp-compute img { width: 88px; height: 88px; background: #fff; border-radius: 6px; flex: none; }
+    .exp-compute p { margin: 0; font-size: 15px; }
   </style>
+  <script>
+    try { if (window.self !== window.top) document.documentElement.classList.add('exp-embedded'); }
+    catch (e) { document.documentElement.classList.add('exp-embedded'); }
+  </script>
 </head>
 <body class="overflow-x-hidden">
   <!-- Nav -->
@@ -372,21 +422,32 @@
 
     <div class="exp-modebar">
       <div class="exp-modes" role="tablist">
-        <button type="button" class="exp-mode active" id="mode-human" role="tab" aria-selected="true" aria-controls="exp-human" data-i18n="exp.mode.human">I am Human</button>
+        <button type="button" class="exp-mode active" id="mode-space" role="tab" aria-selected="true" aria-controls="exp-constellation" data-i18n="exp.mode.space">Space</button>
         <span class="exp-mode-sep" aria-hidden="true">|</span>
-        <button type="button" class="exp-mode" id="mode-ai" role="tab" aria-selected="false" aria-controls="exp-ai" data-i18n="exp.mode.ai">AI</button>
+        <button type="button" class="exp-mode" id="mode-apps" role="tab" aria-selected="false" aria-controls="exp-human" data-i18n="exp.mode.apps">Apps</button>
+        <span class="exp-mode-sep" aria-hidden="true">|</span>
+        <button type="button" class="exp-mode" id="mode-data" role="tab" aria-selected="false" aria-controls="exp-ai" data-i18n="exp.mode.data">Data</button>
       </div>
       <button type="button" class="exp-fs" id="exp-fullscreen" data-i18n="exp.fullscreen">Full Screen</button>
     </div>
 
-    <section id="exp-human" role="tabpanel" aria-labelledby="mode-human">
+    <section id="exp-constellation" role="tabpanel" aria-labelledby="mode-space">
+      <canvas id="exp-sky"></canvas>
+      <div class="exp-zoom">
+        <button type="button" id="exp-zoom-in" aria-label="Zoom in">+</button>
+        <button type="button" id="exp-zoom-out" aria-label="Zoom out">−</button>
+      </div>
+    </section>
+
+    <section id="exp-human" role="tabpanel" aria-labelledby="mode-apps" hidden>
       <div class="exp-tools" id="exp-list-tools">
-        <input id="exp-find" type="search" autocomplete="off" data-i18n-ph="exp.find.ph" placeholder="Search programs and pinned apps" />
+        <input id="exp-find" type="search" autocomplete="off" data-i18n-ph="exp.find.ph" placeholder="Search programs, apps, or a dai address" />
         <button type="button" class="exp-view active" id="view-cards" data-i18n="exp.view.cards">Cards</button>
         <button type="button" class="exp-view" id="view-table" data-i18n="exp.view.table">Table</button>
         <a class="exp-home-btn" id="exp-home" href="#home" data-i18n="exp.home">Home</a>
       </div>
       <div id="exp-list">
+        <div id="exp-address-hit" class="exp-market"></div>
         <h3 class="exp-block-title" data-i18n="exp.pinned">Pinned</h3>
         <div class="exp-market" id="exp-pinned">
       <a class="exp-app" href="https://proofofhuman.ge" target="_blank" rel="noopener noreferrer">
@@ -458,10 +519,18 @@
               <h2 id="exp-space-title" data-i18n="exp.space.title">Your space</h2>
               <a class="exp-home-btn" id="exp-space-home" href="#home" data-i18n="exp.home">Home</a>
               <button type="button" class="exp-home-btn" id="exp-share" data-i18n="exp.space.share">Share</button>
+              <button type="button" class="exp-home-btn" id="exp-shop" data-i18n="exp.shop">Shop</button>
               <button type="button" class="exp-home-btn" id="exp-space-fs" data-i18n="exp.fullscreen">Full Screen</button>
               <a class="exp-home-btn" href="#programs" data-i18n="exp.space.back">Programs</a>
             </div>
             <p class="exp-space-note" id="exp-space-note" data-i18n="exp.space.note">Arrow keys move. Drag to look. You are the owner. A visitor is another DAI address. Files open as pages. Programs that run stay on this computer.</p>
+          </div>
+          <div class="exp-compute" id="exp-compute">
+            <img id="exp-compute-qr" alt="" width="88" height="88" />
+            <div>
+              <p data-i18n="exp.compute">Joining shares this device's compute with the space, so the world is free to walk. Several devices can join at once.</p>
+              <button type="button" class="exp-home-btn" id="exp-compute-hide" data-i18n="exp.compute.hide">Hide</button>
+            </div>
           </div>
           <div class="exp-hud-bottom">
           <div class="exp-access" id="exp-access">
@@ -485,6 +554,8 @@
             <button type="button" data-hold="ArrowRight" aria-label="Right"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-hold="KeyQ">Look left</button>
             <button type="button" data-hold="KeyE">Look right</button>
+            <button type="button" data-hold="PitchUp">Look up</button>
+            <button type="button" data-hold="PitchDown">Look down</button>
             <button type="button" data-act="jump">Jump</button>
             <button type="button" data-act="sit">Sit</button>
             <button type="button" data-act="lay">Lay</button>
@@ -499,7 +570,7 @@
       </div>
     </section>
 
-    <section id="exp-ai" role="tabpanel" aria-labelledby="mode-ai" hidden>
+    <section id="exp-ai" role="tabpanel" aria-labelledby="mode-data" hidden>
       <section class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-8" id="stats">
         <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.height">Chain height</div><div class="text-[26px] neon mono" id="stat-height">—</div></div>
         <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.peers">Peers</div><div class="text-[26px] mono" id="stat-peers">—</div></div>
@@ -551,6 +622,40 @@
     </div>
   </footer>
 
+  <div class="exp-modal" id="exp-share-modal" hidden>
+    <div class="exp-modal-card" role="dialog" aria-modal="true" aria-labelledby="exp-share-title">
+      <h2 id="exp-share-title" data-i18n="exp.share.title">This space</h2>
+      <img id="exp-share-qr" alt="" width="220" height="220" />
+      <p id="exp-share-addr" class="mono"></p>
+      <button type="button" class="exp-home-btn" id="exp-share-copy" data-i18n="exp.share.copy">Copy address</button>
+      <button type="button" class="exp-view" id="exp-share-close" data-i18n="exp.share.close">Close</button>
+    </div>
+  </div>
+  <div class="exp-modal" id="exp-chest-modal" hidden>
+    <div class="exp-modal-card" role="dialog" aria-modal="true" aria-labelledby="exp-chest-title">
+      <h2 id="exp-chest-title">Chest</h2>
+      <div id="exp-chest-list"></div>
+      <button type="button" class="exp-view" id="exp-chest-close" data-i18n="exp.share.close">Close</button>
+    </div>
+  </div>
+  <div class="exp-modal" id="exp-shop-modal" hidden>
+    <div class="exp-modal-card" role="dialog" aria-modal="true" aria-labelledby="exp-shop-title">
+      <h2 id="exp-shop-title" data-i18n="exp.shop">Shop</h2>
+      <p id="exp-shop-note" data-i18n="exp.shop.note">A shop on this space can take a stablecoin such as aiUSD. The price is on the DAI network. Nothing here spends coins until you send them from your wallet.</p>
+      <div id="exp-shop-hold"></div>
+      <button type="button" class="exp-view" id="exp-shop-close" data-i18n="exp.share.close">Close</button>
+    </div>
+  </div>
+  <div class="exp-modal" id="exp-model-modal" hidden>
+    <div class="exp-modal-card" role="dialog" aria-modal="true" aria-labelledby="exp-model-title">
+      <h2 id="exp-model-title"></h2>
+      <p id="exp-model-note"></p>
+      <button type="button" class="exp-home-btn" id="exp-model-add" data-i18n="exp.model.add">Add to this space</button>
+      <button type="button" class="exp-view" id="exp-model-close" data-i18n="exp.share.close">Close</button>
+    </div>
+  </div>
+
+  <script src="constellation.js" defer></script>
   <script src="space.js" defer></script>
   <script src="explorer.js" defer></script>
 </body>
