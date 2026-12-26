@@ -63,6 +63,15 @@ contextBridge.exposeInMainWorld('daiMinerAPI', {
     restart: () => ipcRenderer.invoke('app:restart'),
   },
 
+  window: {
+    setFullScreen: (on) => ipcRenderer.invoke('window:fullscreen', !!on),
+    onFullScreen: (cb) => {
+      const handler = (_event, on) => cb(!!on);
+      ipcRenderer.on('window:fullscreen', handler);
+      return () => ipcRenderer.removeListener('window:fullscreen', handler);
+    },
+  },
+
   // Explorer is an iframe in the page. The toolbar asks the main process to
   // move that frame because the page cannot read a cross-origin location.
   web: {

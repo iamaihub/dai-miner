@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Menu, globalShortcut, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, globalShortcut, dialog, session } = require('electron');
 const { attachExplorer } = require('./explorer-view.cjs');
 const path = require('path');
 const { pathToFileURL } = require('url');
@@ -92,7 +92,23 @@ process.on('unhandledRejection', (reason) => {
   sendLog(`[Error] Unhandled rejection: ${reason && reason.stack ? reason.stack : reason}`);
 });
 
+function isMicPermission(permission) {
+  return permission === 'media' || permission === 'microphone' || permission === 'audioCapture';
+}
+
 function createWindow() {
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(isMicPermission(permission) || permission === 'fullscreen');
+  });
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => {
+    if (isMicPermission(permission)) return true;
+    return permission === 'clipboard-read'
+      || permission === 'clipboard-sanitized-write'
+      || permission === 'fullscreen'
+      || permission === 'pointerLock'
+      || permission === 'notifications';
+  });
+
   mainWindow = new BrowserWindow({
     width: 1100,
     height: 720,
@@ -110,6 +126,12 @@ function createWindow() {
   }
 
   mainWindow.loadFile(path.join(__dirname, 'renderer/index.html'));
+  const tellFullscreen = (on) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.webContents.send('window:fullscreen', !!on);
+  };
+  mainWindow.on('enter-full-screen', () => tellFullscreen(true));
+  mainWindow.on('leave-full-screen', () => tellFullscreen(false));
   const explorer = attachExplorer(mainWindow);
   mainWindow.on('closed', () => explorer.hide());
 
@@ -1016,6 +1038,12 @@ ipcMain.handle('onboarding:reset', async () => {
     fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
   }
   return { success: true, message: 'Onboarding reset. Restart the app.' };
+});
+
+ipcMain.handle('window:fullscreen', (_event, on) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  mainWindow.setFullScreen(!!on);
+  return mainWindow.isFullScreen();
 });
 
 ipcMain.handle('miner:start', async () => {

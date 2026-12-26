@@ -93,7 +93,7 @@ v2 needs the ML-KEM seed as well as the X25519 scalar. The scalar alone still op
 
 | Client | Must do |
 |--------|---------|
-| **Node** | derives both keys, registers them, seals v2 when the ML-KEM key is known, decrypts owner history |
+| **Node** | derives both keys, registers them, seals v2 when the ML-KEM key is known, decrypts owner history. Before a public job is gossiped or relayed, the node copies its X25519 and ML-KEM public keys onto the job payload when the client did not send them. Private and local jobs stay cleartext and are not stamped |
 | **SDK** | register `encryptionPublicKey` and `mlkemPublicKey`; `open()` v1 and v2 replies. The iOS SDK still opens v1 only (its minimum OS has no ML-KEM in CryptoKit) and rejects a v2 envelope |
 | **Electron** | uses local node (server-side decrypt); `window.daiMinerAPI.crypto.{seal,open}` for remote nodes. `seal` takes the ML-KEM public key as an optional third argument |
 | **Mobile wallet** | the phone talks to a node. The node seals when it holds the wallet or the job carries both public keys |

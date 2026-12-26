@@ -30,6 +30,7 @@
   <!-- print media so a hung fonts request cannot block first paint offline.
        onload promotes it once the file actually arrives. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600&amp;family=Noto+Sans+Thai:wght@400;600&amp;display=swap" media="print" onload="this.media='all'">
+  <script src="onboarding-i18n.js"></script>
   <script src="i18n.js"></script>
   <!-- Markdown + Math rendering for chat -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
@@ -594,8 +595,10 @@
     /* ── Star-rating feedback dialog ───────────────────────────────────────── */
     .fbdlg-overlay {
       position: fixed; inset: 0; background: rgba(0,0,0,0.72);
-      display: flex; align-items: center; justify-content: center; z-index: 9000;
+      display: flex; align-items: safe center; justify-content: safe center; z-index: 9000;
+      overflow-y: auto; overscroll-behavior: contain;
     }
+    .fbdlg { flex-shrink: 0; }
     .fbdlg {
       background: #0d0d0d; border: 1px solid #262626; border-radius: 10px;
       width: min(420px, calc(100vw - 40px)); padding: 18px 18px 14px;
@@ -753,6 +756,18 @@
     }
     #chat-send-btn:hover { background: #16a34a; }
     #chat-send-btn:disabled { background: #1a3a2a; color: #2d6a3f; cursor: default; }
+    #chat-mic {
+      background: #1a1a1a;
+      color: #ddd;
+      border: 1px solid #2a2a2a;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      align-self: flex-end;
+    }
+    #chat-mic.is-listening { background: #14532d; border-color: #22c55e; color: #bbf7d0; }
     #chat-stop-btn {
       background: #1a1a1a;
       color: #ef4444;
@@ -1091,7 +1106,8 @@
     /* Model picker modal (also reused by the download-model chooser) */
     #model-picker-backdrop, #model-dl-backdrop {
       position: fixed; inset: 0; background: rgba(0,0,0,.75); z-index: 300;
-      display: flex; align-items: center; justify-content: center;
+      display: flex; align-items: safe center; justify-content: safe center;
+      overflow-y: auto; overscroll-behavior: contain;
     }
     #model-picker-backdrop.hidden, #model-dl-backdrop.hidden { display: none; }
     #model-picker-panel, #model-dl-panel {
@@ -1121,6 +1137,52 @@
     .mp-item-badge { font-size: 9px; color: #22c55e; background: #0a1f12; border: 1px solid #1a3a27; border-radius: 4px; padding: 1px 6px; flex-shrink: 0; }
     .mp-empty { padding: 28px 20px; text-align: center; color: #555; font-size: 12px; }
     .mp-footer { padding: 12px 20px; border-top: 1px solid #1a1a1a; font-size: 10px; color: #374151; flex-shrink: 0; }
+
+    /* Tall overlays scroll inside the window. :not(.hidden) keeps Tailwind's
+       .hidden rule in charge, so a closed overlay stays display:none. */
+    #onboarding:not(.hidden),
+    #rpc-config:not(.hidden),
+    #skill-disabled-modal:not(.hidden),
+    #skill-fee-modal:not(.hidden) {
+      display: block;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 0;
+    }
+    #onboarding:not(.hidden) > div,
+    #rpc-config:not(.hidden) > div {
+      width: min(720px, calc(100% - 48px));
+      margin-inline: auto;
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      box-sizing: border-box;
+      padding: 24px 0;
+    }
+    #skill-disabled-modal:not(.hidden) > div,
+    #skill-fee-modal:not(.hidden) > div {
+      min-height: 100%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      box-sizing: border-box;
+      padding: 24px 16px;
+    }
+    #pair-modal { overflow-y: auto; overscroll-behavior: contain; }
+    body.explorer-fullscreen .left-sidebar,
+    body.explorer-fullscreen .tab-nav,
+    body.explorer-fullscreen .sb-toggle { display: none !important; }
+    #ob-lang-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 8px; max-height: 46vh; overflow-y: auto; margin: 0 0 20px;
+    }
+    #ob-lang-grid button {
+      padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.12);
+      background: transparent; color: inherit; cursor: pointer; text-align: start;
+    }
+    #ob-lang-grid button.is-on { border-color: #22c55e; background: rgba(34,197,94,0.12); }
   </style>
 </head>
 <body>
@@ -1129,6 +1191,24 @@
   <div id="onboarding" class="hidden fixed inset-0 bg-black z-50 flex items-center justify-center p-6">
     <div class="w-full max-w-[720px]">
       
+      <!-- Language is always the first step. Later screens use this choice. -->
+      <div id="step-language" class="onboarding-step hidden">
+        <div class="text-center mb-8">
+          <div class="inline-flex items-center gap-x-3 mb-4">
+            <img src="logo.png" alt="DAI" width="36" height="36" class="w-9 h-9 rounded-md" />
+            <span class="font-display text-4xl tracking-tight">DAI Miner</span>
+          </div>
+          <h1 class="font-display text-5xl leading-none tracking-tighter mb-2" data-i18n="ob.lang.title">Choose language</h1>
+          <p class="text-zinc-400" data-i18n="ob.lang.sub">The rest of this setup uses this language. You can change it later in Settings.</p>
+        </div>
+        <div id="ob-lang-grid"></div>
+        <div class="text-center">
+          <button type="button" onclick="continueFromLanguage()"
+                  class="px-8 py-3 bg-[#22c55e] text-black font-semibold rounded-2xl"
+                  data-i18n="ob.continue">Continue</button>
+        </div>
+      </div>
+
       <!-- AI Setup Screen (shown when the QVAC model is not ready) -->
       <div id="step-ai-setup" class="onboarding-step hidden">
         <div class="text-center mb-8">
@@ -1136,17 +1216,17 @@
             <img src="logo.png" alt="DAI" width="36" height="36" class="w-9 h-9 rounded-md" />
             <span class="font-display text-4xl tracking-tight">DAI Miner</span>
           </div>
-          <h1 class="font-display text-5xl leading-none tracking-tighter mb-2">AI Engine Setup</h1>
+          <h1 class="font-display text-5xl leading-none tracking-tighter mb-2" data-i18n="ob.ai.title">AI Engine Setup</h1>
         </div>
         <div class="glass rounded-3xl p-6 border border-white/10 space-y-4">
           <!-- Model picker: three categories with small/big, plus Narrow AI by specialty -->
           <div id="model-picker" class="hidden space-y-3">
-            <div class="text-sm font-medium">Choose the AI model to download</div>
-            <div id="model-hw-summary" class="text-xs text-zinc-500">Detecting hardware…</div>
+            <div class="text-sm font-medium" data-i18n="ob.ai.choose">Choose the AI model to download</div>
+            <div id="model-hw-summary" class="text-xs text-zinc-500" data-i18n="ob.ai.detect">Detecting hardware…</div>
             <div id="model-options" class="space-y-2"></div>
             <button id="model-download-btn" disabled
                     class="w-full px-4 py-2.5 bg-[#22c55e] text-black font-semibold rounded-2xl disabled:opacity-30 disabled:cursor-not-allowed">
-              Download selected model
+              <span data-i18n="ob.ai.download">Download selected model</span>
             </button>
           </div>
           <!-- Download / warm-up status (shown after a model is chosen) -->
@@ -1155,15 +1235,15 @@
           <div class="flex items-center gap-3">
             <span id="setup-ollama-icon" class="text-xl">⏳</span>
             <div class="flex-1">
-              <div class="text-sm font-medium">QVAC inference engine</div>
-              <div id="setup-ollama-status" class="text-xs text-zinc-500">Checking...</div>
+              <div class="text-sm font-medium" data-i18n="ob.ai.engine">QVAC inference engine</div>
+              <div id="setup-ollama-status" class="text-xs text-zinc-500" data-i18n="ob.ai.checking">Checking...</div>
             </div>
           </div>
           <div class="flex items-center gap-3">
             <span id="setup-model-icon" class="text-xl">⏳</span>
             <div class="flex-1">
-              <div id="setup-model-name" class="text-sm font-medium">AI model</div>
-              <div id="setup-model-status" class="text-xs text-zinc-500">Waiting...</div>
+              <div id="setup-model-name" class="text-sm font-medium" data-i18n="ob.ai.model">AI model</div>
+              <div id="setup-model-status" class="text-xs text-zinc-500" data-i18n="ob.ai.waiting">Waiting...</div>
             </div>
             <!-- Progress bar -->
             <div id="setup-progress-wrap" class="hidden w-28">
@@ -1179,19 +1259,19 @@
         <div class="mt-6 text-center">
           <button id="setup-retry-btn"
                   class="hidden px-8 py-3 mr-2 bg-transparent border border-[#22c55e] text-[#22c55e] font-semibold rounded-2xl">
-            Retry download
+            <span data-i18n="ob.ai.retry">Retry download</span>
           </button>
           <button id="setup-change-model-btn"
                   class="hidden px-8 py-3 mr-2 bg-transparent border border-zinc-600 text-zinc-300 font-semibold rounded-2xl">
-            Choose another model
+            <span data-i18n="ob.ai.change">Choose another model</span>
           </button>
           <button id="setup-continue-btn" onclick="goToStep('welcome')" disabled
                   class="px-8 py-3 bg-[#22c55e] text-black font-semibold rounded-2xl disabled:opacity-30 disabled:cursor-not-allowed">
-            Continue
+            <span data-i18n="ob.continue">Continue</span>
           </button>
           <div class="mt-3">
             <button onclick="goToStep('welcome')" class="text-xs text-zinc-600 hover:text-zinc-400 underline">
-              Skip (the model loads automatically on first use)
+              <span data-i18n="ob.ai.skip">Skip (the model loads automatically on first use)</span>
             </button>
           </div>
         </div>
@@ -1204,18 +1284,14 @@
             <img src="logo.png" alt="DAI" width="36" height="36" class="w-9 h-9 rounded-md" />
             <span class="font-display text-5xl tracking-tight">DAI Miner</span>
           </div>
-          <h1 class="font-display text-6xl leading-none tracking-tighter mb-3">
-            Welcome to the<br>DAI Miner Network
-          </h1>
-          <p class="text-xl text-zinc-400 max-w-md mx-auto">
-            You’re about to run a node that powers decentralized identity.
-          </p>
+          <h1 class="font-display text-6xl leading-none tracking-tighter mb-3" data-i18n="ob.welcome.title">Welcome to the DAI</h1>
+          <p class="text-xl text-zinc-400 max-w-md mx-auto" data-i18n="ob.welcome.sub">You're about to join Artificial Intelligence.</p>
         </div>
 
         <div class="flex justify-center">
           <button onclick="goToStep('wallet')"
                   class="px-10 py-4 bg-white hover:bg-[#22c55e] active:bg-[#16a34a] transition text-black font-semibold text-xl rounded-xl">
-            Get Started
+            <span data-i18n="ob.welcome.start">Get Started</span>
           </button>
         </div>
       </div>
@@ -1224,21 +1300,21 @@
       <div id="step-wallet" class="onboarding-step hidden">
         <div class="max-w-lg mx-auto">
           <div class="mb-8">
-            <h2 class="font-display text-4xl tracking-tight">Create your DAI Wallet</h2>
-            <p class="text-zinc-400 mt-2">This is your identity and reward wallet on the DAI blockchain.</p>
+            <h2 class="font-display text-4xl tracking-tight" data-i18n="ob.wallet.title">Create your DAI Wallet</h2>
+            <p class="text-zinc-400 mt-2" data-i18n="ob.wallet.sub">This is your identity and reward wallet on the Decentralized AI.</p>
           </div>
 
           <div id="wallet-creation-ui">
             <button onclick="createDAIWallet()"
                     class="w-full py-4 bg-zinc-900 hover:bg-zinc-800 border border-white/20 rounded-2xl text-lg font-medium transition">
-              Generate New DAI Wallet
+              <span data-i18n="ob.wallet.generate">Generate New DAI Wallet</span>
             </button>
           </div>
 
           <div id="wallet-display" class="hidden">
             <div class="glass rounded-3xl p-6 space-y-5">
               <div>
-                <div class="text-xs uppercase tracking-widest text-zinc-500 mb-1">Your DAI Address</div>
+                <div class="text-xs uppercase tracking-widest text-zinc-500 mb-1" data-i18n="ob.wallet.address">Your DAI Address</div>
                 <div id="dai-address" class="font-mono text-lg break-all text-[#22c55e]"></div>
               </div>
 
@@ -1246,21 +1322,18 @@
                 <div class="flex items-start gap-3">
                   <div class="text-red-500 mt-0.5">⚠️</div>
                   <div class="text-sm">
-                    <div class="font-semibold text-red-400 mb-1">Back up your Private Key now.</div>
-                    <div class="text-red-300/90 leading-snug">
-                      This key controls your DAI funds and identity. 
-                      It will <span class="font-semibold">never</span> be shown again.
-                    </div>
+                    <div class="font-semibold text-red-400 mb-1" data-i18n="ob.wallet.warn_title">Back up your Private Key now.</div>
+                    <div class="text-red-300/90 leading-snug" data-i18n="ob.wallet.warn_body">This key controls your DAI funds and identity. It will never be shown again.</div>
                   </div>
                 </div>
               </div>
 
               <div>
-                <div class="text-xs uppercase tracking-widest text-zinc-500 mb-1">Private Key</div>
+                <div class="text-xs uppercase tracking-widest text-zinc-500 mb-1" data-i18n="ob.wallet.pk">Private Key</div>
                 <div class="bg-black/60 p-4 rounded-xl font-mono text-sm break-all border border-white/10" id="dai-private-key"></div>
                 <button onclick="copyPrivateKey()" 
                         class="mt-2 text-xs px-3 py-1 bg-white/5 hover:bg-white/10 rounded-lg text-zinc-400 hover:text-white transition">
-                  Copy Private Key
+                  <span data-i18n="ob.wallet.copy">Copy Private Key</span>
                 </button>
               </div>
             </div>
@@ -1268,17 +1341,19 @@
             <div class="mt-6 flex gap-3">
               <div class="mt-4">
                 <label class="block text-xs text-red-400 mb-1.5">
-                  Type <span class="font-mono font-semibold">"I have backed up my private key"</span> to continue
+                  <span data-i18n="ob.wallet.type">Type this phrase to continue:</span>
+                  <span class="font-mono font-semibold" data-i18n="ob.wallet.phrase">I have backed up my private key</span>
                 </label>
                 <input id="backup-confirm-input" type="text" 
                        class="w-full bg-black border border-red-900/50 focus:border-red-500 text-sm px-4 py-2.5 rounded-xl outline-none"
+                       data-i18n-placeholder="ob.wallet.phrase"
                        placeholder="I have backed up my private key"
                        oninput="checkBackupConfirmation()">
               </div>
 
               <button id="wallet-continue-btn" onclick="proceedToWalletKeyBackup()" disabled
                       class="mt-3 w-full py-3.5 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-2xl transition">
-                Continue
+                <span data-i18n="ob.continue">Continue</span>
               </button>
             </div>
           </div>
@@ -1289,21 +1364,17 @@
       <div id="step-wallet-key" class="onboarding-step hidden">
         <div class="max-w-lg mx-auto">
           <div class="mb-8">
-            <h2 class="font-display text-4xl tracking-tight">Save your Wallet Encryption Key</h2>
-            <p class="text-zinc-400 mt-2">One more secret to back up — this protects your wallet file on disk.</p>
+            <h2 class="font-display text-4xl tracking-tight" data-i18n="ob.key.title">Save your Wallet Encryption Key</h2>
+            <p class="text-zinc-400 mt-2" data-i18n="ob.key.sub">One more secret to back up — this protects your wallet file on disk.</p>
           </div>
 
           <div class="glass rounded-3xl p-6 space-y-5">
             <div class="text-sm text-zinc-300 leading-relaxed space-y-3">
-              <p>
-                <span class="text-white font-medium">DAI_WALLET_KEY</span> encrypts your wallet file at
-                <span class="font-mono text-zinc-400">~/.dai-miner/wallets/</span>.
-                It is <span class="text-white">not</span> the same as your private key.
-              </p>
+              <p data-i18n="ob.key.body">DAI_WALLET_KEY encrypts your wallet file at ~/.dai-miner/wallets/. It is not the same as your private key.</p>
               <ul class="list-disc pl-5 text-zinc-400 space-y-1">
-                <li>Needed if you reinstall the app or move your wallet to another computer</li>
-                <li>Without it, the encrypted wallet file cannot be opened</li>
-                <li>Store it like a password — password manager or paper backup</li>
+                <li data-i18n="ob.key.item1">Needed if you reinstall the app or move your wallet to another computer</li>
+                <li data-i18n="ob.key.item2">Without it, the encrypted wallet file cannot be opened</li>
+                <li data-i18n="ob.key.item3">Store it like a password — password manager or paper backup</li>
               </ul>
             </div>
 
@@ -1311,33 +1382,35 @@
               <div class="flex items-start gap-3">
                 <div class="text-amber-400 mt-0.5">🔐</div>
                 <div class="text-sm text-amber-200/90 leading-snug">
-                  This key will <span class="font-semibold">only be shown once</span>. Write it down before continuing.
+                  <span data-i18n="ob.key.once">This key will only be shown once. Write it down before continuing.</span>
                 </div>
               </div>
             </div>
 
             <div>
               <div class="text-xs uppercase tracking-widest text-zinc-500 mb-1">DAI_WALLET_KEY</div>
-              <div class="bg-black/60 p-4 rounded-xl font-mono text-sm break-all border border-white/10" id="dai-wallet-key">Generating…</div>
+              <div class="bg-black/60 p-4 rounded-xl font-mono text-sm break-all border border-white/10" id="dai-wallet-key" data-i18n="ob.key.generating">Generating…</div>
               <button onclick="copyWalletBackupKey()"
                       class="mt-2 text-xs px-3 py-1 bg-white/5 hover:bg-white/10 rounded-lg text-zinc-400 hover:text-white transition">
-                Copy Wallet Encryption Key
+                <span data-i18n="ob.key.copy">Copy Wallet Encryption Key</span>
               </button>
             </div>
           </div>
 
           <div class="mt-6">
             <label class="block text-xs text-amber-400 mb-1.5">
-              Type <span class="font-mono font-semibold">"I have backed up my wallet encryption key"</span> to continue
+              <span data-i18n="ob.key.type">Type this phrase to continue:</span>
+              <span class="font-mono font-semibold" data-i18n="ob.key.phrase">I have backed up my wallet encryption key</span>
             </label>
             <input id="wallet-key-confirm-input" type="text"
                    class="w-full bg-black border border-amber-900/50 focus:border-amber-500 text-sm px-4 py-2.5 rounded-xl outline-none"
+                   data-i18n-placeholder="ob.key.phrase"
                    placeholder="I have backed up my wallet encryption key"
                    oninput="checkWalletKeyConfirmation()">
 
             <button id="wallet-key-continue-btn" onclick="completeOnboarding()" disabled
                     class="mt-4 w-full py-3.5 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold rounded-2xl transition">
-              Launch Miner
+              <span data-i18n="ob.key.launch">Launch Miner</span>
             </button>
           </div>
         </div>
@@ -1751,6 +1824,7 @@
           <input type="file" id="chat-file-input" style="display:none"
                  accept=".txt,.md,.json,.csv,.log,.js,.jsx,.ts,.tsx,.py,.html,.css,.yaml,.yml,.xml,.sh,.png,.jpg,.jpeg,.webp,.gif,.bmp,.wav,.mp3,.ogg,.flac,.m4a,.aac,image/*,audio/*,text/*"
                  onchange="handleChatFileUpload(event)" />
+          <button id="chat-mic" type="button" onclick="toggleChatMic()" aria-pressed="false" title="Voice input" aria-label="Voice input">🎤</button>
           <button id="chat-upload-btn" onclick="document.getElementById('chat-file-input').click()"
                   title="Attach a photo to read it, or audio to transcribe it. Max 1 MB." data-i18n="chat.attach">📎</button>
           <div id="chat-suggest-wrap">
@@ -2208,7 +2282,7 @@
           <button type="button" onclick="webGo()" data-i18n="web.go">Go</button>
         </div> -->
         <div id="web-slot">
-          <iframe id="web-frame" name="dai-explorer" title="Explorer" allow="fullscreen; clipboard-write"></iframe>
+          <iframe id="web-frame" name="dai-explorer" title="Explorer" allowfullscreen allow="fullscreen; clipboard-write; microphone"></iframe>
         </div>
       </div>
 
@@ -2530,6 +2604,7 @@
 
   <!-- Skill-not-enabled modal -->
   <div id="skill-disabled-modal" class="hidden fixed inset-0 bg-black/80 z-[200] flex items-center justify-center">
+    <div>
     <div class="glass w-full max-w-sm rounded-3xl p-6 border border-white/10 text-center">
       <div class="text-3xl mb-3">⚡</div>
       <h3 class="font-display text-lg mb-2" data-i18n="skill_modal.title">Skill Not Enabled</h3>
@@ -2544,10 +2619,12 @@
                 class="w-full py-2 text-zinc-500 text-xs" data-i18n="skill_modal.cancel">Cancel</button>
       </div>
     </div>
+    </div>
   </div>
 
   <!-- Skill fee required modal -->
   <div id="skill-fee-modal" class="hidden fixed inset-0 bg-black/80 z-[200] flex items-center justify-center">
+    <div>
     <div class="glass w-full max-w-sm rounded-3xl p-6 border border-white/10 text-center">
       <div class="text-3xl mb-3">💡</div>
       <h3 class="font-display text-lg mb-2">Skills Require a Fee</h3>
@@ -2555,6 +2632,7 @@
       <p class="text-xs text-zinc-500 mb-5">Set a budget using the slider above the chat input, then try again.</p>
       <button onclick="document.getElementById('skill-fee-modal').classList.add('hidden')"
               class="w-full py-2.5 bg-[#22c55e] text-black font-semibold rounded-2xl text-sm">Got it</button>
+    </div>
     </div>
   </div>
 

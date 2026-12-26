@@ -3971,8 +3971,10 @@ export class DAIMinerNode {
             message = (rawMessage || '').trim();
             let askAttachments = null;
             let askHasImages = false;
+            let askFiles = [];
             if (Array.isArray(rawAttachments) && rawAttachments.length) {
               const { files, errors } = materializeAttachments(rawAttachments, { maxBytes: MAX_ATTACHMENT_BYTES });
+              askFiles = files;
               if (errors.length && !files.length) {
                 res.statusCode = 400;
                 return res.end(JSON.stringify({ error: errors.join('; '), code: 'ATTACHMENT_ERROR' }));
@@ -3985,6 +3987,42 @@ export class DAIMinerNode {
               askAttachments = applied.messages;
               askHasImages = applied.hasImages;
               message = applied.messages.find(m => m.role === 'user')?.content || message;
+            }
+            const askAudio = askFiles.some(f => f && f.kind === 'audio');
+            if (askAudio || parsedAsk.task) {
+              const askedTranscribe = String(parsedAsk.task || '').replace(/^\//, '').toLowerCase() === 'transcribe'
+                || /^\/transcribe\b/i.test(message);
+              try {
+                const taskHit = await this._runExplicitQvacTask({
+                  prompt: message,
+                  files: askFiles,
+                  payload: parsedAsk,
+                  model: reqModel || null,
+                });
+                if (taskHit?.reply && taskHit.task === 'transcribe') {
+                  return res.end(JSON.stringify({
+                    type: 'chat',
+                    message: String(taskHit.reply).trim(),
+                    task: 'transcribe',
+                  }));
+                }
+                if (taskHit?.reply) {
+                  return res.end(JSON.stringify({
+                    type: 'chat',
+                    message: say(taskHit.reply),
+                    task: taskHit.task,
+                  }));
+                }
+                if (taskHit?.inject) message = taskHit.inject + message;
+              } catch (err) {
+                if (askedTranscribe) {
+                  res.statusCode = 503;
+                  return res.end(JSON.stringify({
+                    error: err.message || 'Transcription failed',
+                    code: 'TRANSCRIBE_FAILED',
+                  }));
+                }
+              }
             }
             if (!message && !askAttachments) {
               res.statusCode = 400;
@@ -10580,15 +10618,36 @@ export class DAIMinerNode {
   /**
    * Decide how a job's prompt/reply should be persisted on-chain.
    *   local/private  → cleartext (computed on the requester's own node; searchable)
-   *   public         → sealed to the requester's X25519 key (raced by miners the
-   *                    requester doesn't control; only the requester can decrypt)
-   * A job is cleartext only when explicitly marked local/private; anything dispatched
-   * for paid/network compute defaults to public. Returns { encrypt, encPub, mlkemPub }.
+   *   public         → sealed v2 (X25519 + ML-KEM-768) when the ML-KEM key is known,
+   *                    else v1 (X25519 only), else cleartext when no key exists
+   * A job is cleartext only when explicitly marked local/private, or when a public
+   * job has no encryption key. Returns { encrypt, encPub, mlkemPub }.
    * mlkemPub is set only alongside encPub. Seal then writes v2; otherwise v1.
    */
+  _stampChatKeys(job) {
+    if (!job || typeof job !== 'object') return;
+    if (!job.payload || typeof job.payload !== 'object' || Array.isArray(job.payload)) job.payload = {};
+    let w = null;
+    if (job.requesterAddress && this.walletManager?.loadWallet) {
+      try { w = this.walletManager.loadWallet(job.requesterAddress); } catch { w = null; }
+    }
+    if (w?.ensureEncryptionKeys) {
+      try { w.ensureEncryptionKeys(); } catch { /* watch-only, or no signing key */ }
+    }
+    if (!job.payload.requesterEncryptionPublicKey && w?.encryptionPublicKey) {
+      job.payload.requesterEncryptionPublicKey = w.encryptionPublicKey;
+    }
+    if (!job.payload.requesterMlkemPublicKey && w?.mlkemPublicKey) {
+      job.payload.requesterMlkemPublicKey = w.mlkemPublicKey;
+    }
+  }
+
   _chatVisibility(job) {
     const explicit = job?.visibility || job?.payload?.visibility;
     if (explicit === 'local' || explicit === 'private') return { encrypt: false, encPub: null, mlkemPub: null };
+    // Copy this node's wallet keys onto the payload before gossip and relay.
+    // Do not replace keys the client already sent.
+    this._stampChatKeys(job);
     // Public: prefer the requester's registered key (authoritative), else the one the
     // client supplied in the payload (they seal to themselves, so a bad key only hurts them).
     let encPub = null;

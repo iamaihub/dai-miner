@@ -54,6 +54,24 @@ test('every segment of one address is the same palette color', () => {
   assert.equal(sky.edgeColor(ADDR, 0, 39), color);
 });
 
+test('previous and next step one address and stop at the ends', () => {
+  const sky = loadSky();
+  const addrs = [0, 1, 2].map(i => 'dai' + i.toString(16).repeat(40).slice(0, 40));
+  const seen = [];
+  sky.setListener(state => seen.push(state.index));
+  sky.setRows(addrs.map(address => ({ address, balance: 0 })));
+  assert.equal(sky.selected().address, addrs[0]);
+  assert.equal(sky.step(1).address, addrs[1]);
+  assert.equal(sky.step(1).address, addrs[2]);
+  assert.equal(sky.step(1).address, addrs[2]);
+  assert.equal(sky.step(-1).address, addrs[1]);
+  assert.equal(sky.step(-1).address, addrs[0]);
+  assert.equal(sky.step(-1).address, addrs[0]);
+  assert.deepEqual(seen, [-1, 0, 1, 2, 2, 1, 0, 0]);
+  assert.equal(sky.start.toString().includes('wheel'), false);
+  assert.equal(sky.stop.toString().includes('wheel'), false);
+});
+
 test('a dai address shortens to the first three symbols and the last four', () => {
   const sky = loadSky();
   assert.equal(sky.shortAddress('dai9c6d42a6445ee775de7496c22bb591e3f7f3a46c'), 'dai9c6...a46c');

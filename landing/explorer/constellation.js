@@ -1,7 +1,7 @@
 /* A DAI address is the prefix "dai" plus 40 hex symbols.
  * X is the slot (0 through 39). Y is the symbol chosen there (0-9, a-f).
- * Z scrolls from one wallet to the next. One wallet is one connected path,
- * and every segment of that path is one color.
+ * Previous and next move from one wallet to the next. One wallet is one
+ * connected path, and every segment of that path is one color.
  */
 (function (root, factory) {
   var api = factory();
@@ -55,6 +55,14 @@
   var displayZ = 0;
   var raf = 0;
   var aliases = Object.create(null);
+  var listener = null;
+
+  function notify() {
+    if (typeof listener !== 'function') return;
+    var count = rows.length;
+    var index = count ? Math.max(0, Math.min(count - 1, z)) : -1;
+    listener({ index: index, count: count, row: count ? rows[index] : null });
+  }
 
   function selected() {
     if (!rows.length) return null;
@@ -137,6 +145,31 @@
     ctx.restore();
   }
 
+  /* Electron starts with the GPU off (Linux VMs fail GPU process init), so
+     every blurred frame is software-painted. The browser keeps the blur. */
+  function softwareCanvas() {
+    return typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '');
+  }
+
+  var gridCanvas = null;
+  var gridKey = '';
+
+  function drawGridLayer(ctx, w, h) {
+    if (typeof document === 'undefined' || !document.createElement) {
+      drawGrid(ctx, w, h);
+      return;
+    }
+    var key = w + 'x' + h;
+    if (!gridCanvas || gridKey !== key) {
+      gridCanvas = document.createElement('canvas');
+      gridCanvas.width = w;
+      gridCanvas.height = h;
+      drawGrid(gridCanvas.getContext('2d'), w, h);
+      gridKey = key;
+    }
+    ctx.drawImage(gridCanvas, 0, 0);
+  }
+
   function drawPath(ctx, row, w, h, depth) {
     var pts = points(row.address);
     if (!pts) return;
@@ -144,7 +177,7 @@
     var live = Number(row.balance) > 0;
     var color = edgeColor(row.address);
     ctx.save();
-    ctx.filter = d > 0.08 ? ('blur(' + (d * 2.6).toFixed(2) + 'px)') : 'none';
+    if (!softwareCanvas()) ctx.filter = d > 0.08 ? ('blur(' + (d * 2.6).toFixed(2) + 'px)') : 'none';
     ctx.globalAlpha = Math.max(0.18, (1 - d * 0.22) * (live ? 1 : 0.55));
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
@@ -171,7 +204,8 @@
   function draw() {
     if (!canvas) return;
     var rect = canvas.getBoundingClientRect();
-    var dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    var dprCap = softwareCanvas() ? 1 : 2;
+    var dpr = Math.min(dprCap, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
     var w = Math.max(2, Math.floor(rect.width * dpr));
     var h = Math.max(2, Math.floor(rect.height * dpr));
     if (canvas.width !== w || canvas.height !== h) {
@@ -184,7 +218,7 @@
     ctx.globalAlpha = 1;
     ctx.fillStyle = '#0A0C0D';
     ctx.fillRect(0, 0, w, h);
-    drawGrid(ctx, w, h);
+    drawGridLayer(ctx, w, h);
     if (rows.length) {
       var base = Math.floor(displayZ);
       for (var layer = 3; layer >= 0; layer--) {
@@ -225,24 +259,24 @@
         if (z >= rows.length) z = 0;
         displayZ = z;
         draw();
+        notify();
       })
-      .catch(function () { draw(); });
+      .catch(function () { draw(); notify(); });
   }
 
-  function onWheel(e) {
-    e.preventDefault();
-    if (e.ctrlKey) {
-      zoom = Math.max(0.35, Math.min(8, zoom * (e.deltaY > 0 ? 0.9 : 1.1)));
-      draw();
-      return;
-    }
-    if (!rows.length) return;
-    z += e.deltaY > 0 ? 1 : -1;
-    if (z < 0) z = 0;
-    if (z >= rows.length) z = rows.length - 1;
+  function step(delta) {
+    if (!rows.length) { notify(); return null; }
+    var next = z + (Number(delta) < 0 ? -1 : 1);
+    if (next < 0) next = 0;
+    if (next >= rows.length) next = rows.length - 1;
+    z = next;
     paintLabel();
-    if (typeof requestAnimationFrame === 'function') settle();
-    else { displayZ = z; draw(); }
+    if (softwareCanvas() || typeof requestAnimationFrame !== 'function') {
+      displayZ = z;
+      draw();
+    } else settle();
+    notify();
+    return selected();
   }
 
   return {
@@ -259,7 +293,10 @@
       if (z >= rows.length) z = 0;
       displayZ = z;
       draw();
+      notify();
     },
+    setListener: function (fn) { listener = typeof fn === 'function' ? fn : null; notify(); },
+    step: step,
     selected: function () { return selected(); },
     select: function (address) {
       var want = String(address || '').trim().toLowerCase();
@@ -275,6 +312,7 @@
       z = i;
       displayZ = z;
       draw();
+      notify();
       return true;
     },
     visit: function () {
@@ -291,14 +329,12 @@
       if (!canvas) return;
       this.stop();
       load();
-      canvas.addEventListener('wheel', onWheel, { passive: false });
       draw();
+      notify();
     },
     stop: function () {
       if (raf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
       raf = 0;
-      if (!canvas) return;
-      canvas.removeEventListener('wheel', onWheel);
     },
     redraw: draw,
   };

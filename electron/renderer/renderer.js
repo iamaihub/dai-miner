@@ -97,7 +97,7 @@ function updateStatus(status) {
     const od = document.getElementById('onboarding');
     const ma = document.getElementById('main-app');
     if (ma) ma.classList.add('hidden');
-    if (od) { od.classList.remove('hidden'); showOnboardingStep('welcome'); }
+    if (od) revealOnboarding();
   }
 }
 
@@ -117,10 +117,7 @@ if (window.daiMinerAPI) {
       const onboardingDiv = document.getElementById('onboarding');
       const mainAppDiv = document.getElementById('main-app');
       if (mainAppDiv) mainAppDiv.classList.add('hidden');
-      if (onboardingDiv) {
-        onboardingDiv.classList.remove('hidden');
-        showOnboardingStep('welcome');
-      }
+      if (onboardingDiv) revealOnboarding();
     }
   });
 
@@ -132,13 +129,8 @@ if (window.daiMinerAPI) {
       const mainAppDiv = document.getElementById('main-app');
       if (mainAppDiv) mainAppDiv.classList.add('hidden');
       if (onboardingDiv) {
-        onboardingDiv.classList.remove('hidden');
-        // Run AI setup check first; skip to welcome if setup not available
-        if (window.daiMinerAPI?.setup?.check) {
-          await runAiSetupStep();
-        } else {
-          showOnboardingStep('welcome');
-        }
+        window._afterLanguage = window.daiMinerAPI?.setup?.check ? 'ai' : 'welcome';
+        revealOnboarding();
       }
     });
   }
@@ -431,8 +423,8 @@ async function checkAndStartOnboarding() {
 
     // No DAI wallet yet and not marked onboarded → show the full onboarding wizard
     if (onboardingDiv) {
-      onboardingDiv.classList.remove('hidden');
-      showOnboardingStep('welcome');
+      window._afterLanguage = window.daiMinerAPI?.setup?.check ? 'ai' : 'welcome';
+      revealOnboarding();
     }
 
   } catch (err) {
@@ -644,14 +636,57 @@ async function promptModelChoice(fallback) {
   });
 }
 
+function revealOnboarding() {
+  const od = document.getElementById('onboarding');
+  const ma = document.getElementById('main-app');
+  if (ma) ma.classList.add('hidden');
+  if (!od) return;
+  od.classList.remove('hidden');
+  if (!od.querySelector('.onboarding-step:not(.hidden)')) showOnboardingStep('language');
+}
+
+function renderLanguageChoices() {
+  const grid = document.getElementById('ob-lang-grid');
+  if (!grid || !window.LANG_NAMES) return;
+  const saved = localStorage.getItem('dai-miner-lang') || 'en';
+  if (!window._obLangPick) window._obLangPick = window.LANG_NAMES[saved] ? saved : 'en';
+  if (!grid.childElementCount) {
+    Object.keys(window.LANG_NAMES).forEach((code) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.lang = code;
+      b.textContent = window.LANG_NAMES[code];
+      b.addEventListener('click', () => {
+        window._obLangPick = code;
+        if (window.setLanguage) window.setLanguage(code);
+        paintLang();
+      });
+      grid.appendChild(b);
+    });
+  }
+  function paintLang() {
+    grid.querySelectorAll('button').forEach((el) => {
+      el.classList.toggle('is-on', el.dataset.lang === window._obLangPick);
+    });
+  }
+  paintLang();
+}
+
 function showOnboardingStep(step) {
-  // Hide all steps
   document.querySelectorAll('#onboarding .onboarding-step').forEach(el => el.classList.add('hidden'));
-  
-  // Show requested step
   const stepEl = document.getElementById(`step-${step}`);
   if (stepEl) stepEl.classList.remove('hidden');
+  if (step === 'language') renderLanguageChoices();
 }
+
+window.continueFromLanguage = async function () {
+  const pick = window._obLangPick || localStorage.getItem('dai-miner-lang') || 'en';
+  if (window.setLanguage) window.setLanguage(pick);
+  const next = window._afterLanguage;
+  window._afterLanguage = 'welcome';
+  if (next === 'ai' && window.daiMinerAPI?.setup?.check) await runAiSetupStep();
+  else showOnboardingStep('welcome');
+};
 
 window.goToStep = function(step) {
   showOnboardingStep(step);
@@ -685,16 +720,12 @@ window.copyPrivateKey = function() {
   if (!currentOnboardingData.privateKey) return;
   navigator.clipboard.writeText(currentOnboardingData.privateKey);
   
-  const buttons = document.querySelectorAll('#wallet-display button');
-  buttons.forEach(btn => {
-    if (btn.innerText.includes('Copy')) {
-      const original = btn.innerText;
-      btn.innerText = 'Copied!';
-      setTimeout(() => {
-        if (btn) btn.innerText = original;
-      }, 1600);
-    }
-  });
+  const btn = document.querySelector('#wallet-display [data-i18n="ob.wallet.copy"]');
+  if (!btn) return;
+  btn.textContent = window.t ? t('ob.copied') : 'Copied!';
+  setTimeout(() => {
+    if (btn) btn.textContent = window.t ? t('ob.wallet.copy') : 'Copy Private Key';
+  }, 1600);
 };
 
 window.checkBackupConfirmation = function() {
@@ -703,7 +734,7 @@ window.checkBackupConfirmation = function() {
   
   if (!input || !btn) return;
 
-  const expected = "I have backed up my private key";
+  const expected = window.t ? t('ob.wallet.phrase') : 'I have backed up my private key';
   if (input.value.trim() === expected) {
     btn.disabled = false;
     btn.classList.remove('bg-zinc-800', 'hover:bg-zinc-700');
@@ -718,7 +749,7 @@ window.checkBackupConfirmation = function() {
 window.proceedToWalletKeyBackup = async function() {
   goToStep('wallet-key');
   const keyEl = document.getElementById('dai-wallet-key');
-  if (keyEl) keyEl.textContent = 'Generating…';
+  if (keyEl) keyEl.textContent = window.t ? t('ob.key.generating') : 'Generating…';
 
   try {
     const result = await window.daiMinerAPI.onboarding.generateWalletBackupKey();
@@ -741,7 +772,7 @@ window.checkWalletKeyConfirmation = function() {
   const btn = document.getElementById('wallet-key-continue-btn');
   if (!input || !btn) return;
 
-  const expected = 'I have backed up my wallet encryption key';
+  const expected = window.t ? t('ob.key.phrase') : 'I have backed up my wallet encryption key';
   if (input.value.trim() === expected) {
     btn.disabled = false;
     btn.classList.remove('bg-zinc-800', 'hover:bg-zinc-700');
@@ -1692,7 +1723,7 @@ setTimeout(async () => {
     } else if (mainAppDiv && mainAppDiv.classList.contains('hidden') && onboardingDiv && onboardingDiv.classList.contains('hidden')) {
       // Nothing visible — show onboarding as fallback
       onboardingDiv.classList.remove('hidden');
-      showOnboardingStep('welcome');
+      showOnboardingStep('language');
     }
   } catch (e) {
     // ignore
@@ -1720,11 +1751,7 @@ window.forceShowOnboarding = function() {
   if (onboardingDiv) {
     onboardingDiv.classList.remove('hidden');
     // Try to show the first step
-    const welcome = document.getElementById('step-welcome');
-    if (welcome) {
-      document.querySelectorAll('#onboarding .onboarding-step').forEach(s => s.classList.add('hidden'));
-      welcome.classList.remove('hidden');
-    }
+    showOnboardingStep('language');
   }
   console.log('%c[Dev] Onboarding screen forced visible. You can now go through the wizard.', 'color:#22c55e');
 };
@@ -2689,14 +2716,183 @@ function normalizeWebInput(raw) {
     const shown = barAddress(info.url);
     if (shown) input.value = shown;
   });
+  if (window.daiMinerAPI?.window?.onFullScreen) {
+    window.daiMinerAPI.window.onFullScreen((on) => {
+      document.body.classList.toggle('explorer-fullscreen', !!on);
+      const frame = document.getElementById('web-frame');
+      try { frame?.contentWindow?.postMessage({ type: 'dai-fullscreen', on: !!on }, '*'); } catch { /* frame gone */ }
+    });
+  }
   window.addEventListener('message', (event) => {
     const data = event.data || {};
+    if (data.type === 'dai-fullscreen') {
+      const frame = document.getElementById('web-frame');
+      if (!frame || event.source !== frame.contentWindow) return;
+      document.body.classList.toggle('explorer-fullscreen', !!data.on);
+      window.daiMinerAPI?.window?.setFullScreen(!!data.on);
+      return;
+    }
+    if (data.type === 'dai-voice') {
+      const frame = document.getElementById('web-frame');
+      if (!frame || event.source !== frame.contentWindow) return;
+      const id = data.id;
+      const tooBig = typeof data.dataUrl !== 'string' || data.dataUrl.length > 1400000;
+      const reply = (payload) => {
+        try { frame.contentWindow.postMessage(Object.assign({ type: 'dai-voice-text', id }, payload), '*'); }
+        catch { /* the frame ignores a message it does not understand */ }
+      };
+      if (tooBig) { reply({ error: 'That recording is too long. Try a shorter phrase.' }); return; }
+      transcribeLocal({ name: data.name || 'voice.webm', mime: data.mime || 'audio/webm', dataUrl: data.dataUrl })
+        .then((text) => reply({ text }))
+        .catch((err) => reply({ error: err.message || 'Transcription failed' }));
+      return;
+    }
     if (data.type !== 'dai-bar') return;
     const input = document.getElementById('web-url');
     if (!input || document.activeElement === input) return;
     if (data.address) input.value = data.address;
   });
 })();
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('Could not read the recording'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function transcribeLocal(file) {
+  const port = window._minerApiPort || 3456;
+  const res = await fetch(`http://localhost:${port}/chat/ask`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({
+      message: '/transcribe',
+      private: true,
+      task: 'transcribe',
+      attachments: [{ name: file.name || 'voice.webm', mime: file.mime || 'audio/webm', dataUrl: file.dataUrl }],
+    }),
+  });
+  const raw = await res.text();
+  let data = {};
+  try { data = JSON.parse(raw); } catch { data = { error: raw.slice(0, 180) }; }
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return String(data.message || '').trim();
+}
+
+function insertChatTranscript(text) {
+  const input = document.getElementById('chat-input');
+  if (!input || !text) return;
+  const cur = input.value;
+  input.value = cur && !/\s$/.test(cur) ? cur + ' ' + text : cur + text;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.focus();
+}
+
+let chatMicRec = null;
+let chatMicRecorder = null;
+let chatMicTimer = null;
+
+function setChatMicListening(on) {
+  const btn = document.getElementById('chat-mic');
+  if (!btn) return;
+  btn.classList.toggle('is-listening', !!on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+function stopChatMicRecorder() {
+  if (chatMicTimer) { clearTimeout(chatMicTimer); chatMicTimer = null; }
+  if (chatMicRecorder && chatMicRecorder.state !== 'inactive') {
+    try { chatMicRecorder.stop(); } catch { /* already stopped */ }
+  }
+}
+
+async function startChatMicRecorder() {
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    throw new Error('Microphone unavailable');
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+    ? 'audio/webm;codecs=opus'
+    : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
+  const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const chunks = [];
+  chatMicRecorder = rec;
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  rec.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    chatMicRecorder = null;
+    setChatMicListening(false);
+    const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+    if (!blob.size) return;
+    if (blob.size > 900000) { alert('That recording is too long to transcribe. Try a shorter phrase.'); return; }
+    try {
+      const dataUrl = await blobToDataUrl(blob);
+      const text = await transcribeLocal({ name: 'voice.webm', mime: blob.type || 'audio/webm', dataUrl });
+      if (text) insertChatTranscript(text);
+    } catch (err) {
+      alert(err.message || 'Transcription failed');
+    }
+  };
+  setChatMicListening(true);
+  rec.start();
+  chatMicTimer = setTimeout(stopChatMicRecorder, 20000);
+}
+
+function toggleChatMic() {
+  if (chatMicRecorder && chatMicRecorder.state === 'recording') { stopChatMicRecorder(); return; }
+  if (chatMicRec) {
+    try { chatMicRec.onend = null; chatMicRec.onerror = null; chatMicRec.stop(); } catch { /* already stopped */ }
+    chatMicRec = null;
+    setChatMicListening(false);
+    return;
+  }
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) {
+    startChatMicRecorder().catch((err) => { setChatMicListening(false); alert(err.message || 'Microphone unavailable'); });
+    return;
+  }
+  const rec = new Rec();
+  chatMicRec = rec;
+  rec.lang = document.documentElement.lang || 'en';
+  rec.continuous = true;
+  rec.interimResults = false;
+  rec.onresult = (event) => {
+    let said = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (event.results[i].isFinal) said += event.results[i][0].transcript;
+    }
+    said = said.trim();
+    if (said) insertChatTranscript(said);
+  };
+  rec.onerror = (event) => {
+    const code = event && event.error;
+    if (code === 'network' || code === 'service-not-allowed') {
+      chatMicRec = null;
+      try { rec.abort(); } catch { /* already stopped */ }
+      startChatMicRecorder().catch((err) => { setChatMicListening(false); alert(err.message || 'Microphone unavailable'); });
+      return;
+    }
+    if (code === 'not-allowed' || code === 'aborted') {
+      chatMicRec = null;
+      setChatMicListening(false);
+    }
+  };
+  rec.onend = () => {
+    if (chatMicRec !== rec) return;
+    chatMicRec = null;
+    setChatMicListening(false);
+  };
+  setChatMicListening(true);
+  try { rec.start(); }
+  catch {
+    chatMicRec = null;
+    startChatMicRecorder().catch((err) => { setChatMicListening(false); alert(err.message || 'Microphone unavailable'); });
+  }
+}
+window.toggleChatMic = toggleChatMic;
 
 function tellExplorer(addr) {
   const frame = document.getElementById('web-frame');
@@ -6170,7 +6366,7 @@ function showAssetActions(ticker) {
   const sub = [meta.name, meta.country].filter(Boolean).join(' · ');
 
   const overlay = document.createElement('div');
-  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:10000;display:flex;align-items:center;justify-content:center;';
+  overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.82);z-index:10000;display:flex;align-items:safe center;justify-content:safe center;overflow-y:auto;padding:24px 0;';
   const panel = document.createElement('div');
   panel.style.cssText = 'width:min(320px,88vw);background:#0a0a0a;border:1px solid #222;border-radius:10px;padding:16px;font-family:monospace;';
 

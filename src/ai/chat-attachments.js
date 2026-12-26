@@ -77,11 +77,20 @@ function decodeAttachment(raw, { maxBytes = MAX_ATTACHMENT_BYTES } = {}) {
   let text = null;
 
   if (typeof raw.dataUrl === 'string' && raw.dataUrl.startsWith('data:')) {
-    const m = raw.dataUrl.match(/^data:([^;,]+)?(;base64)?,(.*)$/s);
-    if (!m) throw new Error(`Invalid data URL for "${name}"`);
-    mime = mime || m[1] || 'application/octet-stream';
-    const payload = m[3] || '';
-    buf = m[2] ? Buffer.from(payload, 'base64') : Buffer.from(decodeURIComponent(payload), 'utf8');
+    // MediaRecorder emits data:audio/webm;codecs=opus;base64,... — parameters sit
+    // between the mime type and the base64 marker, so a single ;base64 group misses them.
+    const comma = raw.dataUrl.indexOf(',');
+    if (comma < 5) throw new Error(`Invalid data URL for "${name}"`);
+    const header = raw.dataUrl.slice(5, comma);
+    const payload = raw.dataUrl.slice(comma + 1);
+    const base64 = /;base64$/i.test(header);
+    const mimePart = (base64 ? header.slice(0, -';base64'.length) : header).split(';')[0].trim();
+    mime = String(mime || mimePart || 'application/octet-stream').split(';')[0].trim() || 'application/octet-stream';
+    try {
+      buf = base64 ? Buffer.from(payload, 'base64') : Buffer.from(decodeURIComponent(payload), 'utf8');
+    } catch {
+      throw new Error(`Invalid data URL for "${name}"`);
+    }
   } else if (typeof raw.contentBase64 === 'string') {
     buf = Buffer.from(raw.contentBase64, 'base64');
   } else if (typeof raw.content === 'string' || typeof raw.text === 'string') {

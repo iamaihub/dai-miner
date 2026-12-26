@@ -146,6 +146,25 @@
     return document.body.classList.contains('exp-immersive');
   }
 
+  function embeddedHost() {
+    try { return window.parent && window.parent !== window; } catch (e) { return true; }
+  }
+
+  function askHostFullscreen(on) {
+    if (!embeddedHost()) return;
+    try { window.parent.postMessage({ type: 'dai-fullscreen', on: !!on }, '*'); } catch (e) {}
+  }
+
+  function applyHostFullscreen(on) {
+    document.body.classList.toggle('exp-immersive', !!on);
+    if (!on) {
+      var frame = spaceFrame();
+      if (frame) frame.classList.remove('exp-space-fill');
+    }
+    setFullscreenLabel();
+    setSpaceFullscreenLabel();
+  }
+
   function setFullscreenLabel() {
     var btn = $('exp-fullscreen');
     if (!btn) return;
@@ -165,6 +184,12 @@
   }
 
   function toggleFullscreen() {
+    if (embeddedHost()) {
+      var next = !fullscreenOn();
+      applyHostFullscreen(next);
+      askHostFullscreen(next);
+      return;
+    }
     if (fullscreenOn()) {
       document.body.classList.remove('exp-immersive');
       var exit = document.exitFullscreen || document.webkitExitFullscreen;
@@ -205,6 +230,14 @@
   function toggleSpaceFullscreen() {
     var frame = spaceFrame();
     if (!frame) return;
+    if (embeddedHost()) {
+      var next = !spaceFullscreenOn();
+      frame.classList.toggle('exp-space-fill', next);
+      applyHostFullscreen(next);
+      if (next) frame.classList.add('exp-space-fill');
+      askHostFullscreen(next);
+      return;
+    }
     if (spaceFullscreenOn()) {
       frame.classList.remove('exp-space-fill');
       var exit = document.exitFullscreen || document.webkitExitFullscreen;
@@ -240,6 +273,11 @@
   }
 
   function onFullscreenChange() {
+    if (embeddedHost()) {
+      setFullscreenLabel();
+      setSpaceFullscreenLabel();
+      return;
+    }
     var active = document.fullscreenElement || document.webkitFullscreenElement;
     if (!active && fullscreenOn()) {
       document.body.classList.remove('exp-immersive');
@@ -622,6 +660,7 @@
         var open = tr.getAttribute('data-open');
         var href = tr.getAttribute('data-href');
         if (open) location.hash = open;
+        else if (href && href.charAt(0) === '#') location.hash = href.slice(1);
         else if (href) window.open(href, '_blank', 'noopener');
       });
     });
@@ -646,6 +685,7 @@
     if ($('exp-file')) $('exp-file').hidden = true;
     if ($('exp-run')) $('exp-run').hidden = true;
     if ($('exp-verify')) $('exp-verify').hidden = true;
+    if ($('exp-wifi')) $('exp-wifi').hidden = true;
     if (window.DaiSpace) DaiSpace.stop();
   }
 
@@ -1496,6 +1536,13 @@
       if ($('exp-verify')) $('exp-verify').hidden = false;
       return true;
     }
+    if (h === 'wifi') {
+      showMode('apps');
+      hideStages();
+      if ($('exp-wifi')) $('exp-wifi').hidden = false;
+      if (window.DaiWifi && DaiWifi.open) DaiWifi.open();
+      return true;
+    }
     if (h === 'home') { showMode('apps'); openWorld(myAddress()); return true; }
     if (h.indexOf('join/') === 0) {
       showMode('apps');
@@ -1607,6 +1654,166 @@
     if (speakBtn) speakBtn.textContent = t(key, fallback);
   }
 
+  var expMicRec = null;
+  var expMicRecorder = null;
+  var expMicTimer = null;
+
+  function setExpMic(on) {
+    var btn = $('exp-mic');
+    if (!btn) return;
+    btn.classList.toggle('is-listening', !!on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function fillSay(text) {
+    var input = $('exp-say');
+    if (!input || !text) return;
+    var cur = input.value || '';
+    input.value = cur && !/\s$/.test(cur) ? (cur + ' ' + text) : (cur + text);
+    input.focus();
+  }
+
+  function stopExpMicRecorder() {
+    if (expMicTimer) { clearTimeout(expMicTimer); expMicTimer = null; }
+    if (expMicRecorder && expMicRecorder.state !== 'inactive') {
+      try { expMicRecorder.stop(); } catch (e) { /* already stopped */ }
+    }
+  }
+
+  function transcribeSameOrigin(file) {
+    return fetch(API + '/chat/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        message: '/transcribe',
+        private: true,
+        task: 'transcribe',
+        attachments: [{ name: file.name || 'voice.webm', mime: file.mime || 'audio/webm', dataUrl: file.dataUrl }],
+      }),
+    }).then(function (r) {
+      return r.text().then(function (text) {
+        var data = {};
+        try { data = JSON.parse(text); } catch (e) { data = { error: text.slice(0, 180) }; }
+        if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+        return String(data.message || '').trim();
+      });
+    });
+  }
+
+  function transcribeViaParent(file) {
+    var id = 'v' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () {
+        window.removeEventListener('message', onMsg);
+        reject(new Error('Voice transcription timed out'));
+      }, 60000);
+      function onMsg(event) {
+        var data = event.data || {};
+        if (!data || data.type !== 'dai-voice-text' || data.id !== id) return;
+        clearTimeout(timer);
+        window.removeEventListener('message', onMsg);
+        if (data.error) reject(new Error(data.error));
+        else resolve(String(data.text || '').trim());
+      }
+      window.addEventListener('message', onMsg);
+      window.parent.postMessage({
+        type: 'dai-voice', id: id,
+        dataUrl: file.dataUrl, mime: file.mime || 'audio/webm', name: file.name || 'voice.webm',
+      }, '*');
+    });
+  }
+
+  function deliverVoice(file) {
+    if (window.parent && window.parent !== window) return transcribeViaParent(file);
+    return transcribeSameOrigin(file);
+  }
+
+  function startExpMicRecorder() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      return Promise.reject(new Error('Microphone unavailable'));
+    }
+    return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var mime = '';
+      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mime = 'audio/webm;codecs=opus';
+      else if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
+      var rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      var chunks = [];
+      expMicRecorder = rec;
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = function () {
+        stream.getTracks().forEach(function (t) { t.stop(); });
+        expMicRecorder = null;
+        setExpMic(false);
+        var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        if (!blob.size) return;
+        if (blob.size > 900000) { appendSpaceLog('That recording is too long. Try a shorter phrase.'); return; }
+        var reader = new FileReader();
+        reader.onload = function () {
+          deliverVoice({ dataUrl: reader.result, mime: blob.type || 'audio/webm', name: 'voice.webm' })
+            .then(function (text) { if (text) fillSay(text); })
+            .catch(function (e) { appendSpaceLog(e.message || 'Transcription failed'); });
+        };
+        reader.onerror = function () { appendSpaceLog('Could not read the recording'); };
+        reader.readAsDataURL(blob);
+      };
+      setExpMic(true);
+      rec.start();
+      expMicTimer = setTimeout(stopExpMicRecorder, 20000);
+    });
+  }
+
+  function onExplorerMic() {
+    if (expMicRecorder && expMicRecorder.state === 'recording') { stopExpMicRecorder(); return; }
+    if (expMicRec) {
+      try { expMicRec.onend = null; expMicRec.onerror = null; expMicRec.stop(); } catch (e) { /* already stopped */ }
+      expMicRec = null;
+      setExpMic(false);
+      return;
+    }
+    var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Rec) {
+      startExpMicRecorder().catch(function (e) { setExpMic(false); appendSpaceLog(e.message || 'Microphone unavailable'); });
+      return;
+    }
+    var rec = new Rec();
+    expMicRec = rec;
+    rec.lang = document.documentElement.lang || 'en';
+    rec.continuous = true;
+    rec.interimResults = false;
+    rec.onresult = function (event) {
+      var said = '';
+      for (var i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) said += event.results[i][0].transcript;
+      }
+      said = said.trim();
+      if (said) fillSay(said);
+    };
+    rec.onerror = function (event) {
+      var code = event && event.error;
+      if (code === 'network' || code === 'service-not-allowed') {
+        expMicRec = null;
+        try { rec.abort(); } catch (e) { /* already stopped */ }
+        startExpMicRecorder().catch(function (e) { setExpMic(false); appendSpaceLog(e.message || 'Microphone unavailable'); });
+        return;
+      }
+      if (code === 'not-allowed' || code === 'aborted') {
+        expMicRec = null;
+        setExpMic(false);
+      }
+    };
+    rec.onend = function () {
+      if (expMicRec !== rec) return;
+      expMicRec = null;
+      setExpMic(false);
+    };
+    setExpMic(true);
+    try { rec.start(); }
+    catch (e) {
+      expMicRec = null;
+      startExpMicRecorder().catch(function (err) { setExpMic(false); appendSpaceLog(err.message || 'Microphone unavailable'); });
+    }
+  }
+
   function onSpeak() {
     var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
     var typed = ($('exp-say').value || '').trim();
@@ -1660,6 +1867,18 @@
     // if ($('exp-zoom-in')) $('exp-zoom-in').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(1.2); });
     // if ($('exp-zoom-out')) $('exp-zoom-out').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(0.8); });
     if ($('exp-sky-visit')) $('exp-sky-visit').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.visit(); });
+    if (window.DaiConstellation && DaiConstellation.setListener) {
+      DaiConstellation.setListener(function (state) {
+        var count = state && state.count ? state.count : 0;
+        var index = state && state.index != null ? state.index : -1;
+        var prev = $('exp-sky-prev');
+        var next = $('exp-sky-next');
+        if (prev) prev.disabled = count < 2 || index <= 0;
+        if (next) next.disabled = count < 2 || index >= count - 1;
+      });
+    }
+    if ($('exp-sky-prev')) $('exp-sky-prev').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.step(-1); });
+    if ($('exp-sky-next')) $('exp-sky-next').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.step(1); });
     if ($('exp-share-copy')) $('exp-share-copy').addEventListener('click', copyShareAddress);
     if ($('exp-share-close')) $('exp-share-close').addEventListener('click', function () { $('exp-share-modal').hidden = true; });
     if ($('exp-chest-close')) $('exp-chest-close').addEventListener('click', function () { $('exp-chest-modal').hidden = true; });
@@ -1669,6 +1888,7 @@
     $('view-cards').addEventListener('click', function () { setProgramView('cards'); });
     $('view-table').addEventListener('click', function () { setProgramView('table'); });
     $('exp-speak').addEventListener('click', onSpeak);
+    if ($('exp-mic')) $('exp-mic').addEventListener('click', onExplorerMic);
     $('exp-space-fs').addEventListener('click', toggleSpaceFullscreen);
     ['ac-move', 'ac-talk', 'ac-create', 'ac-take'].forEach(function (id) {
       var box = $(id);
@@ -1736,6 +1956,7 @@
       }
       if (!trusted) return;
       var data = event.data || {};
+      if (data.type === 'dai-fullscreen') { applyHostFullscreen(!!data.on); return; }
       if (!data || data.type !== 'dai-me') return;
       rememberMe(data.address);
     });
@@ -1759,7 +1980,7 @@
     // Deep link: /explorer/?q=… or #dai1234… opens the chain view.
     // #home opens the space. #file/ opens a shared file. #run/ opens a program that runs here.
     var hash = location.hash.replace(/^#/, '');
-    var spaceLink = hash === 'home' || hash === 'verify' || hash.indexOf('join/') === 0 || hash.indexOf('space/') === 0 || hash.indexOf('file/') === 0 || hash.indexOf('run/') === 0 || hash === 'programs';
+    var spaceLink = hash === 'home' || hash === 'verify' || hash === 'wifi' || hash.indexOf('join/') === 0 || hash.indexOf('space/') === 0 || hash.indexOf('file/') === 0 || hash.indexOf('run/') === 0 || hash === 'programs';
     var qp = new URLSearchParams(location.search).get('q') || (spaceLink ? '' : hash);
     if (qp) {
       showMode('data');

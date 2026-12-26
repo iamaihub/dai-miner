@@ -87,4 +87,16 @@ describe('chat-attachments', () => {
     expect(user.mediaFiles?.[0]?.kind).toBe('audio');
     expect(user.content).toBe('what was said?');
   });
+
+  it('accepts a MediaRecorder webm data URL that includes codec parameters', () => {
+    const bytes = Buffer.from('webm-bytes');
+    const dataUrl = `data:audio/webm;codecs=opus;base64,${bytes.toString('base64')}`;
+    const { files } = materializeAttachments([{ name: 'voice.webm', mime: 'audio/webm;codecs=opus', dataUrl }]);
+    expect(files).toHaveLength(1);
+    expect(files[0].kind).toBe('audio');
+    expect(files[0].mime).toBe('audio/webm');
+    expect(files[0].bytes).toBe(bytes.length);
+    expect(files[0].path).toMatch(/\.webm$/);
+    created.push(files[0].path);
+  });
 });
