@@ -504,7 +504,7 @@ run();</div>
             <div class="neon mb-2 text-[20px]" data-i18n="doc.jobs.pricing.title">Pricing &amp; fees</div>
             <p class="mb-2" data-i18n-html="doc.jobs.pricing.p1">Paid jobs are metered per AI compute token at <strong>1&nbsp;μDAI&nbsp;per&nbsp;token</strong> (the default <code>gasPrice</code>; μDAI is the smallest unit, so this is the floor). Since <strong>1&nbsp;DAI&nbsp;=&nbsp;1&nbsp;000&nbsp;000&nbsp;000&nbsp;μDAI</strong>, one DAI buys up to <strong>1&nbsp;billion&nbsp;tokens</strong>.</p>
             <p class="mb-2" data-i18n-html="doc.jobs.pricing.p2">The fee is <code>tokensUsed × gasPrice</code> and is <strong>never less than the tokens actually used</strong> (1&nbsp;000 tokens ⇒ ≥ 1&nbsp;000&nbsp;μDAI). Unused budget is refunded. A <code>maxBudget</code> too small to cover the job's token cost is rejected with <code>402 FEE_TOO_LOW</code>.</p>
-            <p class="mb-2" data-i18n-html="doc.jobs.pricing.p3"><strong>Block reward.</strong> A block mints <strong>1 DAI</strong> only when the paid DAI job fees in that block add up to at least 1 DAI. A block whose paid fees are under 1 DAI does not mint that 1 DAI. The proposer keeps 10% of a minted reward and the rest is split among the workers who completed jobs, weighted by delivered compute. An empty block mints <strong>0.05 DAI</strong>. At one block per 5 seconds that is 17,280 blocks a day: 17,280 DAI/day when every block's paid fees are at least 1 DAI, and 864 DAI/day if every block is empty.</p>
+            <p class="mb-2" data-i18n-html="doc.jobs.pricing.p3"><strong>Block reward.</strong> A block with AI work mints <strong>1 DAI</strong>. The proposer keeps 10% of a minted reward and the rest is split among the workers who completed jobs, weighted by delivered compute. An empty block mints <strong>0.05 DAI</strong>. At one block per 5 seconds that is 17,280 blocks a day: 17,280 DAI/day when every block has AI work, and 864 DAI/day if every block is empty.</p>
             <p class="mb-2" data-i18n-html="doc.jobs.pricing.p4">DAI has no fixed price — the market defines it via the best open P2P order (see <code>GET /api/p2p/price</code>).</p>
             <p data-i18n-html="doc.jobs.pricing.currency">Job fees can be paid in DAI or any stablecoin: set <code>currency</code> on the job payload. The fee floor is priced per currency, and <strong>the miner receives exactly the currency paid</strong> — no conversion.</p>
           </div>
@@ -713,7 +713,7 @@ run();</div>
 
         <section id="daipers" class="mb-16">
           <h2 class="text-[32px] mb-6 neon" data-i18n="doc.daipers.title">Daipers</h2>
-          <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.daipers.intro">A Daiper is a DAI-app-er: a person who builds a decentralized AI-powered app. The people in the app are DAI wallet addresses. The owner of a node is the admin of that node's space. A visitor is another DAI address, and the owner sets what that visitor can do. A Daiper publishes a skill or a program for 1 DAI, shares a file the model can read, and can open a space. The five SDKs sign the jobs. The miner on the device is the chain, the model, the files, the programs, and the space.</p>
+          <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.daipers.intro">A Daiper is a DAI-app-er: a person who builds a decentralized AI-powered app. The people in the app are DAI wallet addresses. The owner of a node is the admin of that node's space. A visitor is another DAI address, and the owner sets what that visitor can do. A Daiper publishes a skill or a program for 0.01 DAI, shares a file the model can read, and can open a space. The five SDKs sign the jobs. The miner on the device is the chain, the model, the files, the programs, and the space.</p>
         </section>
 
         <section id="space" class="mb-16">
@@ -727,7 +727,7 @@ run();</div>
         <section id="skills" class="mb-16">
           <h2 class="text-[32px] mb-6 neon" data-i18n="doc.skills.title">Skills</h2>
           <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.skills.intro">
-            On-demand agent modules. Publishing a public skill costs <strong>1 DAI</strong>. A skill with code still runs <code>code_audit</code> before it is gossiped. There is no graduation stake. Every node stores a synced skill. This node runs it only when its enable switch is on.
+            On-demand agent modules. Publishing a public skill costs <strong>0.01 DAI</strong>. A skill with code still runs <code>code_audit</code> before it is gossiped. There is no graduation stake. Every node stores a synced skill. This node runs it only when its enable switch is on.
           </p>
 
           <div class="endpoint-card">
@@ -743,7 +743,7 @@ run();</div>
 
           <div class="endpoint-card">
             <div class="mb-2"><span class="method method-post">POST</span> <code class="text-[#171717]">/api/skills/propose</code></div>
-            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.skills.propose">Propose a new skill. Public proposals cost 1 DAI (escrowed for <code>code_audit</code>).</p>
+            <p class="text-[#525252] text-[18px]" data-i18n-html="doc.skills.propose">Propose a new skill. Public proposals cost 0.01 DAI (escrowed for <code>code_audit</code>).</p>
             <div class="code-block mt-3">{ "manifest": { ... }, "code": "...", "private": false }</div>
           </div>
 
@@ -790,7 +790,7 @@ run();</div>
 
         <section id="programs" class="mb-16">
           <h2 class="text-[32px] mb-6 neon" data-i18n="doc.program.title">Programs</h2>
-          <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.program.intro">A program is an executable file on the owner's computer. Publishing is local, costs 1 DAI, and needs <code>confirmed: true</code>. There is no kind to choose. Unity is built into the node as the space, and it is not a program. One example is a starter for a geth binary. Chat on that node can use the local Ethereum RPC that starter exposes. The miner does not ship a geth node. <code>GET /api/programs</code> lists records. Publishing the file on this computer stores the bytes, and <code>GET /api/programs/:id/artifact</code> returns them. A page you want to read is a shared file, not a program. Opening the record does not need a channel. Running the executable needs a program allowance and a session channel, and it starts on this computer. A job field <code>programId</code> is appended to the prompt, and a named program starts the cascade at program-launch.</p>
+          <p class="text-[#525252] text-[18px] mb-6" data-i18n-html="doc.program.intro">A program is an executable file on the owner's computer. Publishing is local, costs 0.01 DAI, and needs <code>confirmed: true</code>. There is no kind to choose. Unity is built into the node as the space, and it is not a program. One example is a starter for a geth binary. Chat on that node can use the local Ethereum RPC that starter exposes. The miner does not ship a geth node. <code>GET /api/programs</code> lists records. Publishing the file on this computer stores the bytes, and <code>GET /api/programs/:id/artifact</code> returns them. A page you want to read is a shared file, not a program. Opening the record does not need a channel. Running the executable needs a program allowance and a session channel, and it starts on this computer. A job field <code>programId</code> is appended to the prompt, and a named program starts the cascade at program-launch.</p>
         </section>
 
         <!-- HF Datasets -->

@@ -96,10 +96,13 @@
     $('tab-result').setAttribute('aria-expanded', blocks ? 'false' : 'true');
   }
 
+  var modeName = 'space';
+
   function showMode(which) {
     if (which === 'human') which = 'apps';
     if (which === 'ai') which = 'data';
     if (which !== 'space' && which !== 'apps' && which !== 'data') which = 'space';
+    modeName = which;
     var world = $('exp-space');
     if (world && !world.hidden && which !== 'apps') {
       world.hidden = true;
@@ -118,6 +121,19 @@
     });
     document.documentElement.classList.toggle('exp-human', which === 'apps');
     document.documentElement.classList.toggle('exp-tab-space', which === 'space');
+    var ph = {
+      space: ['exp.search.ph.space', 'Search spaces by a dai address or a wallet'],
+      apps: ['exp.search.ph.apps', 'Search programs and apps'],
+      data: ['exp.search.ph', 'Search by address, tx hash, or block height…'],
+    }[which];
+    var query = $('q');
+    if (query && ph) {
+      query.setAttribute('data-i18n-ph', ph[0]);
+      query.placeholder = t(ph[0], ph[1]);
+    }
+    var hint = $('exp-search-hint');
+    if (hint) hint.hidden = which !== 'data';
+    if (which === 'apps') renderPrograms();
     if (which === 'space' && window.DaiConstellation) {
       DaiConstellation.mount($('exp-sky'));
       DaiConstellation.start();
@@ -550,7 +566,7 @@
   }
 
   function renderPrograms() {
-    var rawQ = ($('exp-find') && $('exp-find').value || '').trim();
+    var rawQ = ($('q') && $('q').value || '').trim();
     var q = rawQ.toLowerCase();
     var hit = $('exp-address-hit');
     var foundAddr = validSpaceAddress(rawQ);
@@ -629,6 +645,7 @@
     stopPresence();
     if ($('exp-file')) $('exp-file').hidden = true;
     if ($('exp-run')) $('exp-run').hidden = true;
+    if ($('exp-verify')) $('exp-verify').hidden = true;
     if (window.DaiSpace) DaiSpace.stop();
   }
 
@@ -696,6 +713,45 @@
     return 'https://iamai.kg/explorer/#join/' + addr;
   }
 
+  var IDENTITY_RE = /^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44}|(bc1|[13])[a-zA-HJ-NP-Z0-9]{25,87}|T[1-9A-HJ-NP-Za-km-z]{33}|(EQ|UQ|kQ|0Q)[a-zA-Z0-9_-]{46}|G[A-Z2-7]{55})$/;
+  var DOMAIN_RE = /^[a-z0-9_-]+(\.[a-z0-9_-]+)+$/i;
+
+  function identityInput(raw) {
+    var s = String(raw || '').trim();
+    if (!s || s.length > 253) return '';
+    if (IDENTITY_RE.test(s) || DOMAIN_RE.test(s)) return s;
+    return '';
+  }
+
+  function searchSpaces(q) {
+    var daiAddr = validSpaceAddress(q);
+    if (daiAddr && daiAddr.indexOf('dai') === 0 && window.DaiConstellation) {
+      DaiConstellation.select(daiAddr);
+      return;
+    }
+    var id = identityInput(q);
+    var label = $('exp-sky-addr');
+    if (!id) {
+      if (label) label.textContent = q;
+      return;
+    }
+    api('/api/space/verified?wallet=' + encodeURIComponent(id)).then(function (d) {
+      var spaces = (d && d.spaces) || [];
+      if (spaces[0] && window.DaiConstellation) DaiConstellation.select(spaces[0].space);
+      else if (label) label.textContent = id;
+    }).catch(function () {
+      if (label) label.textContent = id;
+    });
+  }
+
+  function runQuery() {
+    var q = ($('q').value || '').trim();
+    if (!q) return;
+    if (modeName === 'apps') { renderPrograms(); return; }
+    if (modeName === 'space') { searchSpaces(q); return; }
+    search();
+  }
+
   function copyText(text) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       return navigator.clipboard.writeText(text).catch(function () { return copyFallback(text); });
@@ -736,16 +792,83 @@
     if (share && share.textContent !== t('exp.space.copied', 'Copied')) {
       share.disabled = !spaceAddress;
     }
+    var home = $('exp-space-home');
+    if (home) home.hidden = !!spaceMine;
+    var verifyBtn = $('exp-get-verified');
+    if (verifyBtn) verifyBtn.hidden = !spaceMine;
+    var logBtn = $('exp-log');
+    if (logBtn) logBtn.hidden = !spaceMine;
+    paintOwner(null);
+  }
+
+  function shortDai(address) {
+    if (window.DaiConstellation && DaiConstellation.shortAddress) return DaiConstellation.shortAddress(address);
+    var m = /^dai([0-9a-f]{40})$/i.exec(String(address || '').trim());
+    if (!m) return String(address || '');
+    return 'dai' + m[1].slice(0, 3) + '...' + m[1].slice(-4);
+  }
+
+  function paintOwner(record) {
+    var log = $('exp-space-log');
+    if (!log || !spaceAddress) return;
+    var alias = record && record.verified && record.alias;
+    log.setAttribute('data-who', alias ? ('\u2713 ' + alias) : shortDai(spaceAddress));
+    if (alias && window.DaiConstellation && DaiConstellation.rememberAlias) {
+      DaiConstellation.rememberAlias(spaceAddress, alias);
+    }
+  }
+
+  var balanceTicket = '';
+  var downloadShown = false;
+
+  function downloadHref() {
+    var ua = navigator.userAgent || '';
+    var platform = navigator.platform || '';
+    if (/Android/i.test(ua)) return { href: 'https://iamai.kg/binaries/dai-miner-wallet.apk?v=0.5.1.17', name: 'dai-miner-wallet.apk' };
+    if (/iPhone|iPad|iPod/i.test(ua)) return { href: 'https://iamai.kg/wallet/', name: 'DAI Wallet' };
+    if (/Win/i.test(platform) || /Windows/i.test(ua)) return { href: 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-windows-x64.exe', name: 'dai-miner-windows-x64.exe' };
+    if (/Mac/i.test(platform)) {
+      var arm = /arm|aarch64/i.test(ua);
+      return arm
+        ? { href: 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-macos-amd.dmg', name: 'dai-miner-macos-amd.dmg' }
+        : { href: 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-macos-intel.dmg', name: 'dai-miner-macos-intel.dmg' };
+    }
+    var armL = /aarch64|arm64/i.test(ua + ' ' + platform);
+    return armL
+      ? { href: 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-linux-arm64.AppImage', name: 'dai-miner-linux-arm64.AppImage' }
+      : { href: 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-linux-x64.AppImage', name: 'dai-miner-linux-x64.AppImage' };
+  }
+
+  function showDownload() {
+    var modal = $('exp-download-modal');
+    var link = $('exp-download-link');
+    if (!modal || !link) return;
+    var pick = downloadHref();
+    link.href = pick.href;
+    link.textContent = t('exp.download.get', 'Download') + ' · ' + pick.name;
+    modal.hidden = false;
+    downloadShown = true;
   }
 
   function loadBalance(address) {
     var el = $('exp-balance');
     var who = validSpaceAddress(address);
     if (!el) return;
-    if (!who) { el.textContent = '— DAI'; return; }
+    if (!who) {
+      el.hidden = true;
+      el.textContent = '';
+      spaceAssets = {};
+      var embedded = document.documentElement.classList.contains('exp-embedded');
+      if (!embedded && !downloadShown) showDownload();
+      return;
+    }
+    var gone = $('exp-download-modal');
+    if (gone) gone.hidden = true;
+    el.hidden = false;
     el.textContent = '— DAI';
+    balanceTicket = who;
     api('/api/wallet/balance?address=' + encodeURIComponent(who)).then(function (b) {
-      if (spaceAddress !== who) return;
+      if (balanceTicket !== who) return;
       var got = validSpaceAddress(b && b.address);
       if (got && got !== who) return;
       var held = dai(b.balance) + ' DAI';
@@ -880,19 +1003,24 @@
       DaiSpace.start();
       pushGate();
     }
-    loadBalance(spaceAddress);
+    loadBalance(myAddress());
     showComputeCode();
     startPresence();
     publishBar();
+    maybeLease();
+    mountUnity();
+    refreshVerified();
   }
 
   function rememberMe(raw) {
     var next = validSpaceAddress(raw);
     if (!next) return;
     try { localStorage.setItem(ME_KEY, next); } catch (e) {}
+    loadBalance(next);
     var hash = (location.hash || '').replace(/^#/, '');
     var open = $('exp-space') && !$('exp-space').hidden;
     if (hash === 'home' && open && spaceAddress !== next) openWorld(next);
+    else if (open) paintSpace();
   }
 
   function shareSpace() {
@@ -900,10 +1028,11 @@
     var modal = $('exp-share-modal');
     var addr = $('exp-share-addr');
     var img = $('exp-share-qr');
-    if (addr) addr.textContent = spaceAddress;
+    var link = spaceUrl(spaceAddress);
+    if (addr) addr.textContent = link;
     if (img) img.removeAttribute('src');
     if (modal) modal.hidden = false;
-    api('/api/explorer/qr?text=' + encodeURIComponent(spaceAddress)).then(function (d) {
+    api('/api/explorer/qr?text=' + encodeURIComponent(link)).then(function (d) {
       if (img && d && d.dataUrl) img.src = d.dataUrl;
     }).catch(function () {});
     publishBar();
@@ -912,12 +1041,218 @@
   function copyShareAddress() {
     if (!spaceAddress) return;
     var btn = $('exp-share-copy');
-    copyText(spaceAddress).then(function () {
+    copyText(spaceUrl(spaceAddress)).then(function () {
       if (!btn) return;
       btn.textContent = t('exp.space.copied', 'Copied');
       setTimeout(function () {
-        if ($('exp-share-copy')) $('exp-share-copy').textContent = t('exp.share.copy', 'Copy address');
+        if ($('exp-share-copy')) $('exp-share-copy').textContent = t('exp.share.copy', 'Copy link');
       }, 1600);
+    });
+  }
+
+  function maybeLease() {
+    if (!spaceAddress) return;
+    if (document.documentElement.classList.contains('exp-embedded')) return;
+    var mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    if (!mobile) return;
+    try { if (sessionStorage.getItem('dai.leased') === spaceAddress) return; } catch (e) {}
+    try { sessionStorage.setItem('dai.leased', spaceAddress); } catch (e) {}
+    var deep = /Android/i.test(navigator.userAgent || '')
+      ? 'intent://join/' + spaceAddress + '#Intent;scheme=dai;package=com.dai.wallet;end'
+      : 'dai://join/' + spaceAddress;
+    var frame = document.createElement('iframe');
+    frame.style.display = 'none';
+    frame.src = deep;
+    document.body.appendChild(frame);
+    setTimeout(function () { frame.remove(); }, 1500);
+  }
+
+  function mountUnity() {
+    var frame = $('exp-unity');
+    var world = $('exp-world');
+    if (!frame) return;
+    api('/api/space/unity').then(function (d) {
+      if (!d || !d.url) return;
+      frame.hidden = false;
+      if (frame.getAttribute('src') !== d.url) frame.src = d.url;
+      if (world) world.hidden = true;
+    }).catch(function () {});
+  }
+
+  function refreshVerified() {
+    var mark = $('exp-check');
+    if (!mark) return;
+    mark.hidden = true;
+    if (!spaceAddress) return;
+    api('/api/space/verified?space=' + encodeURIComponent(spaceAddress)).then(function (d) {
+      paintOwner(d && d.record);
+      if (!d || !d.verified || !d.record) return;
+      mark.hidden = false;
+      mark.dataset.record = JSON.stringify(d.record);
+    }).catch(function () {});
+  }
+
+  function showProfiles() {
+    var mark = $('exp-check');
+    var modal = $('exp-profiles-modal');
+    var box = $('exp-profiles');
+    if (!mark || !modal || !box) return;
+    var record = {};
+    try { record = JSON.parse(mark.dataset.record || '{}'); } catch (e) { record = {}; }
+    var profile = record.profile || {};
+    var links = (profile.links || []).map(function (link) {
+      var href = link.url || link.profileUrl || '';
+      var name = (link.platform || '') + (link.identity ? ' · ' + link.identity : '');
+      return href
+        ? '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(name || href) + '</a>'
+        : '<div>' + esc(name) + '</div>';
+    }).join('');
+    box.innerHTML = '<div class="mono">' + esc(record.address || '') + '</div>'
+      + '<div>' + esc(record.verdict || '') + (record.confidence ? ' · ' + esc(String(record.confidence)) : '') + '</div>'
+      + (profile.displayName ? '<div>' + esc(profile.displayName) + '</div>' : '')
+      + (profile.bio ? '<p>' + esc(profile.bio) + '</p>' : '')
+      + (record.reasoning ? '<p>' + esc(record.reasoning) + '</p>' : '')
+      + links;
+    modal.hidden = false;
+  }
+
+  function openSayLog() {
+    var modal = $('exp-log-modal');
+    var body = $('exp-log-body');
+    if (!modal || !body || !spaceAddress) return;
+    modal.hidden = false;
+    body.textContent = t('exp.loading', 'Loading…');
+    api('/api/space/say?space=' + encodeURIComponent(spaceAddress)).then(function (d) {
+      var rows = (d && d.messages) || [];
+      body.textContent = rows.length
+        ? rows.map(function (row) { return (row.from || row.role || '') + ': ' + row.text; }).join('\n\n')
+        : t('exp.log.empty', 'No messages yet.');
+    }).catch(function (e) {
+      body.textContent = e.message || 'log unavailable';
+    });
+  }
+
+  function recordSay(text, role) {
+    if (!spaceAddress || !text) return;
+    fetch(API + '/api/space/say', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        space: spaceAddress,
+        from: myAddress() || clientId(),
+        text: String(text).slice(0, 500),
+        role: role || 'player',
+        private: spacePrivate,
+      }),
+    }).catch(function () {});
+  }
+
+  var WC_PROJECT = '19b665fdf05c123dbde90a97b27eafc2';
+
+  function loadWalletConnect() {
+    if (window.DaiWalletConnect && window.DaiWalletConnect.SignClient && window.DaiWalletConnect.WalletConnectModal) {
+      return Promise.resolve(window.DaiWalletConnect);
+    }
+    return new Promise(function (resolve, reject) {
+      var src = 'vendor/wc.js';
+      var scripts = document.getElementsByTagName('script');
+      for (var i = 0; i < scripts.length; i++) {
+        var current = scripts[i].getAttribute('src') || '';
+        if (current.indexOf('explorer.js') >= 0) {
+          src = current.replace(/explorer\.js(\?.*)?$/, 'vendor/wc.js');
+          break;
+        }
+      }
+      var s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = function () {
+        if (window.DaiWalletConnect && window.DaiWalletConnect.SignClient) resolve(window.DaiWalletConnect);
+        else reject(new Error('WalletConnect loaded without SignClient'));
+      };
+      s.onerror = function () { reject(new Error('WalletConnect script failed to load')); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function hexMessage(text) {
+    var bytes = new TextEncoder().encode(text);
+    var hex = '0x';
+    for (var i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0');
+    return hex;
+  }
+
+  function wcAccount(session, chain) {
+    var ns = session && session.namespaces && session.namespaces[chain === 'solana' ? 'solana' : 'eip155'];
+    var full = ns && ns.accounts && ns.accounts[0];
+    if (!full) return null;
+    var parts = String(full).split(':');
+    return { chainId: parts.slice(0, 2).join(':'), address: parts.slice(2).join(':') };
+  }
+
+  function openWallet(chain) {
+    var status = $('exp-verify-status');
+    if (!spaceAddress) {
+      if (status) status.textContent = t('exp.verify.needspace', 'This page does not know the space address yet.');
+      return;
+    }
+    if (status) status.textContent = t('exp.verify.opening', 'Opening the wallet…');
+    var namespaces = chain === 'solana'
+      ? { solana: { methods: ['solana_signMessage'], chains: ['solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp'], events: [] } }
+      : { eip155: { methods: ['personal_sign'], chains: ['eip155:1'], events: ['accountsChanged'] } };
+    loadWalletConnect().then(function (mod) {
+      var SignClient = mod.SignClient;
+      var Modal = mod.WalletConnectModal;
+      return SignClient.init({
+          projectId: WC_PROJECT,
+          metadata: {
+            name: 'DAI Explorer',
+            description: 'Verify a DAI space',
+            url: 'https://iamai.kg',
+            icons: ['https://iamai.kg/favicon-32.png'],
+          },
+        }).then(function (client) {
+          var modal = new Modal({ projectId: WC_PROJECT });
+          return client.connect({ requiredNamespaces: namespaces }).then(function (started) {
+            if (started.uri) modal.openModal({ uri: started.uri });
+            return started.approval().then(function (session) {
+              try { modal.closeModal(); } catch (e) {}
+              var account = wcAccount(session, chain);
+              if (!account) throw new Error('wallet did not share an account');
+              return api('/api/space/verify-nonce?space=' + encodeURIComponent(spaceAddress)).then(function (nonce) {
+                var message = nonce.message;
+                var request = chain === 'solana'
+                  ? { method: 'solana_signMessage', params: { pubkey: account.address, message: message } }
+                  : { method: 'personal_sign', params: [hexMessage(message), account.address] };
+                return client.request({
+                  topic: session.topic,
+                  chainId: account.chainId,
+                  request: request,
+                }).then(function (signature) {
+                  var sig = signature && signature.signature ? signature.signature : signature;
+                  return fetch(API + '/api/space/verify', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify({
+                      space: spaceAddress,
+                      chain: chain,
+                      address: account.address,
+                      message: message,
+                      signature: sig,
+                    }),
+                  }).then(function (r) { return r.json(); });
+                });
+              });
+            });
+          });
+        });
+    }).then(function (result) {
+      if (!result) return;
+      if (status) status.textContent = (result.record && result.record.verdict) || (result.error || '');
+      refreshVerified();
+      if (result.verified) location.hash = 'home';
+    }).catch(function (e) {
+      if (status) status.textContent = e.message || String(e);
     });
   }
 
@@ -1155,6 +1490,12 @@
 
   function applyExplorerHash() {
     var h = (location.hash || '').replace(/^#/, '');
+    if (h === 'verify') {
+      showMode('apps');
+      hideStages();
+      if ($('exp-verify')) $('exp-verify').hidden = false;
+      return true;
+    }
     if (h === 'home') { showMode('apps'); openWorld(myAddress()); return true; }
     if (h.indexOf('join/') === 0) {
       showMode('apps');
@@ -1218,14 +1559,19 @@
     if (!say) return;
     pushGate();
     appendSpaceLog(say);
+    recordSay(say, 'player');
     $('exp-say').value = '';
     if (CREATE_RE.test(say)) {
-      appendSpaceLog(DaiSpace.createFromSpeech(say));
+      var made = DaiSpace.createFromSpeech(say);
+      appendSpaceLog(made);
+      recordSay(made, 'space');
       setSpeak('exp.space.speak', 'Speak');
       return;
     }
     if (!gate().talk) {
-      appendSpaceLog(t('exp.access.noTalk', 'Visitors cannot talk here.'));
+      var blocked = t('exp.access.noTalk', 'Visitors cannot talk here.');
+      appendSpaceLog(blocked);
+      recordSay(blocked, 'space');
       setSpeak('exp.space.speak', 'Speak');
       return;
     }
@@ -1248,6 +1594,7 @@
         spaceHistory.push({ role: 'assistant', content: String(reply) });
         if (spaceHistory.length > 12) spaceHistory = spaceHistory.slice(-12);
         appendSpaceLog(String(reply));
+        recordSay(String(reply), 'space');
       })
       .catch(function (e) { appendSpaceLog(e.message || 'ask failed'); })
       .then(function () {
@@ -1302,15 +1649,17 @@
   }
 
   function init() {
-    $('go').addEventListener('click', search);
-    $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') search(); });
+    $('go').addEventListener('click', runQuery);
+    $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') runQuery(); });
+    $('q').addEventListener('input', function () { if (modeName === 'apps') renderPrograms(); });
     $('tab-blocks').addEventListener('click', function () { showTab('blocks'); });
     $('tab-result').addEventListener('click', function () { showTab('result'); });
     $('mode-space').addEventListener('click', function () { showMode('space'); });
     $('mode-apps').addEventListener('click', function () { showMode('apps'); });
     $('mode-data').addEventListener('click', function () { showMode('data'); });
-    if ($('exp-zoom-in')) $('exp-zoom-in').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(1.2); });
-    if ($('exp-zoom-out')) $('exp-zoom-out').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(0.8); });
+    // if ($('exp-zoom-in')) $('exp-zoom-in').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(1.2); });
+    // if ($('exp-zoom-out')) $('exp-zoom-out').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(0.8); });
+    if ($('exp-sky-visit')) $('exp-sky-visit').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.visit(); });
     if ($('exp-share-copy')) $('exp-share-copy').addEventListener('click', copyShareAddress);
     if ($('exp-share-close')) $('exp-share-close').addEventListener('click', function () { $('exp-share-modal').hidden = true; });
     if ($('exp-chest-close')) $('exp-chest-close').addEventListener('click', function () { $('exp-chest-modal').hidden = true; });
@@ -1319,7 +1668,6 @@
     if ($('exp-compute-hide')) $('exp-compute-hide').addEventListener('click', function () { $('exp-compute').hidden = true; });
     $('view-cards').addEventListener('click', function () { setProgramView('cards'); });
     $('view-table').addEventListener('click', function () { setProgramView('table'); });
-    $('exp-find').addEventListener('input', renderPrograms);
     $('exp-speak').addEventListener('click', onSpeak);
     $('exp-space-fs').addEventListener('click', toggleSpaceFullscreen);
     ['ac-move', 'ac-talk', 'ac-create', 'ac-take'].forEach(function (id) {
@@ -1359,6 +1707,24 @@
       $('exp-priv').textContent = spacePrivate ? t('exp.space.private', 'Private') : t('exp.space.public', 'Public');
     });
     if ($('exp-share')) $('exp-share').addEventListener('click', shareSpace);
+    if ($('exp-hint')) $('exp-hint').addEventListener('click', function () {
+      var pop = $('exp-hint-pop');
+      if (pop) pop.hidden = !pop.hidden;
+    });
+    if ($('exp-ui-toggle')) $('exp-ui-toggle').addEventListener('click', function () {
+      var frame = $('exp-space');
+      if (!frame) return;
+      var hidden = frame.classList.toggle('exp-ui-hidden');
+      this.textContent = t(hidden ? 'exp.ui.show' : 'exp.ui.hide', hidden ? 'Show' : 'Hide');
+    });
+    if ($('exp-get-verified')) $('exp-get-verified').addEventListener('click', function () { location.hash = 'verify'; });
+    if ($('exp-verify-evm')) $('exp-verify-evm').addEventListener('click', function () { openWallet('evm'); });
+    if ($('exp-verify-sol')) $('exp-verify-sol').addEventListener('click', function () { openWallet('solana'); });
+    if ($('exp-check')) $('exp-check').addEventListener('click', showProfiles);
+    if ($('exp-log')) $('exp-log').addEventListener('click', openSayLog);
+    if ($('exp-download-close')) $('exp-download-close').addEventListener('click', function () { $('exp-download-modal').hidden = true; });
+    if ($('exp-profiles-close')) $('exp-profiles-close').addEventListener('click', function () { $('exp-profiles-modal').hidden = true; });
+    if ($('exp-log-close')) $('exp-log-close').addEventListener('click', function () { $('exp-log-modal').hidden = true; });
     window.addEventListener('message', function (event) {
       var origin = event.origin || '';
       var trusted = origin === 'null' || origin === 'file://' || origin === window.location.origin;
@@ -1393,7 +1759,7 @@
     // Deep link: /explorer/?q=… or #dai1234… opens the chain view.
     // #home opens the space. #file/ opens a shared file. #run/ opens a program that runs here.
     var hash = location.hash.replace(/^#/, '');
-    var spaceLink = hash === 'home' || hash.indexOf('join/') === 0 || hash.indexOf('space/') === 0 || hash.indexOf('file/') === 0 || hash.indexOf('run/') === 0 || hash === 'programs';
+    var spaceLink = hash === 'home' || hash === 'verify' || hash.indexOf('join/') === 0 || hash.indexOf('space/') === 0 || hash.indexOf('file/') === 0 || hash.indexOf('run/') === 0 || hash === 'programs';
     var qp = new URLSearchParams(location.search).get('q') || (spaceLink ? '' : hash);
     if (qp) {
       showMode('data');

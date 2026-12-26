@@ -15,10 +15,12 @@ const FILES = {
   '/explorer/explorer.js': 'explorer/explorer.js',
   '/explorer/space.js': 'explorer/space.js',
   '/explorer/constellation.js': 'explorer/constellation.js',
+  '/explorer/vendor/wc.js': 'explorer/vendor/wc.js',
   '/i18n.js': 'i18n.js',
   '/dai-miner-on-light.svg': 'dai-miner-on-light.svg',
   '/favicon-32.png': 'favicon-32.png',
   '/favicon.ico': 'favicon.ico',
+  '/.well-known/assetlinks.json': '.well-known/assetlinks.json',
 };
 
 const TYPES = {
@@ -27,6 +29,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.json': 'application/json; charset=utf-8',
 };
 
 export function serveLanding(req, res, pathname) {

@@ -31,12 +31,39 @@ if (!gotSingleInstanceLock) {
   process.exit(0);
 }
 
-app.on('second-instance', () => {
-  // Someone tried to launch a second copy — bring the existing window to front instead.
+function daiUrlFromArgv(argv) {
+  return (argv || []).map(String).find(arg => /^dai:\/\//i.test(arg) || /^https:\/\/iamai\.kg\/explorer/i.test(arg)) || '';
+}
+
+let pendingDaiUrl = daiUrlFromArgv(process.argv);
+
+function deliverDaiUrl(url) {
+  if (!url || !mainWindow || mainWindow.isDestroyed()) {
+    if (url) pendingDaiUrl = url;
+    return;
+  }
+  pendingDaiUrl = '';
+  mainWindow.webContents.send('dai-url', url);
+}
+
+if (process.defaultApp && process.argv.length >= 2) {
+  app.setAsDefaultProtocolClient('dai', process.execPath, [path.resolve(process.argv[1])]);
+} else {
+  app.setAsDefaultProtocolClient('dai');
+}
+
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  deliverDaiUrl(url);
+});
+
+app.on('second-instance', (_event, argv) => {
+  const url = daiUrlFromArgv(argv);
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.focus();
   }
+  if (url) deliverDaiUrl(url);
 });
 
 let mainWindow;
@@ -313,6 +340,9 @@ app.whenReady().then(() => {
   });
 
   createWindow();
+  if (pendingDaiUrl) {
+    mainWindow.webContents.once('did-finish-load', () => deliverDaiUrl(pendingDaiUrl));
+  }
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

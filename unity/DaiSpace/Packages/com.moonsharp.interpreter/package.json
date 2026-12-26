@@ -1,0 +1,11 @@
+{
+  "name": "com.moonsharp.interpreter",
+  "version": "2.0.0",
+  "displayName": "MoonSharp",
+  "description": "MoonSharp 2.0.0 Lua interpreter, vendored from the NuGet netstandard1.6 build so the space can run Lua through UPM.",
+  "unity": "2022.3",
+  "license": "MIT",
+  "author": {
+    "name": "MoonSharp"
+  }
+}

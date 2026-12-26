@@ -151,6 +151,7 @@ if (window.daiMinerAPI) {
       const mainAppDiv = document.getElementById('main-app');
       if (onboardingDiv) onboardingDiv.classList.add('hidden');
       if (mainAppDiv) mainAppDiv.classList.remove('hidden');
+      switchTab('web');
     });
   }
 
@@ -419,6 +420,7 @@ async function checkAndStartOnboarding() {
       // (RPC can still be configured later in Settings)
       if (mainAppDiv) mainAppDiv.classList.remove('hidden');
       if (onboardingDiv) onboardingDiv.classList.add('hidden');
+      switchTab('web');
 
       // Make sure the miner is running
       if (window.daiMinerAPI?.miner?.start) {
@@ -800,6 +802,7 @@ window.completeOnboarding = async function() {
   } catch (e) {
     document.getElementById('onboarding').classList.add('hidden');
     document.getElementById('main-app').classList.remove('hidden');
+    switchTab('web');
     try {
       await window.daiMinerAPI.miner.start();
     } catch (_) {}
@@ -1680,6 +1683,7 @@ setTimeout(async () => {
       // User should be in the main app
       if (onboardingDiv) onboardingDiv.classList.add('hidden');
       if (mainAppDiv) mainAppDiv.classList.remove('hidden');
+      switchTab('web');
 
       // Try to ensure miner is running
       if (window.daiMinerAPI?.miner?.start) {
@@ -2337,7 +2341,7 @@ function offerProgramPublish() {
       about,
       'Executable file',
       fileName ? `File: ${fileName}` : '',
-      'Publishing costs 1 DAI. The file is stored on this computer and can be fetched by its hash.',
+      'Publishing costs 0.01 DAI. The file is stored on this computer and can be fetched by its hash.',
     ].filter(Boolean).join('\n');
   }
 }
@@ -2432,6 +2436,7 @@ async function addLocalDataset() {
         title,
         description: descEl?.value.trim() || '',
         sensitivity: sensEl?.value || 'local',
+        requesterAddress: window._localWallet || '',
       }),
     });
     const data = await r.json().catch(() => ({}));
@@ -2542,7 +2547,6 @@ const TAB_PANELS = {
   settings: 'settings-panel',
   logs: 'settings-panel',
   p2p: 'p2p-panel',
-  explorer: 'explorer-panel',
   web: 'web-panel',
   devices: 'devices-panel',
 };
@@ -2578,7 +2582,7 @@ function switchTab(name) {
   Object.entries(PRIMARY_TABS).forEach(([key, btnId]) => {
     document.getElementById(btnId)?.classList.toggle('active', key === panelKey);
   });
-  const moreTabs = panelKey === 'send' || panelKey === 'explorer' || panelKey === 'settings' || name === 'logs';
+  const moreTabs = panelKey === 'send' || panelKey === 'settings' || name === 'logs';
   document.getElementById('tab-more-btn')?.classList.toggle('active', moreTabs);
   document.querySelectorAll('#tab-more-menu [data-tab]').forEach((btn) => {
     const inSettings = name === 'settings' || name === 'logs';
@@ -2593,7 +2597,6 @@ function switchTab(name) {
     switchStudioTab(name === 'skills' ? 'skills' : (window._studioOpen || 'programs'));
   }
   if (name === 'p2p')      { p2pInit(); }
-  if (name === 'explorer') { explorerInit(); }
   if (name === 'web')      { initWebExplorer(); document.getElementById('web-url')?.focus(); }
   if (name === 'devices')  { refreshClusterPanel(false); }
 }
@@ -2703,6 +2706,16 @@ function tellExplorer(addr) {
   } catch { /* the frame ignores a message it does not understand */ }
 }
 
+function openDaiUrl(url) {
+  const match = /(?:#join\/|join\/)(dai[0-9a-f]{40})/i.exec(String(url || ''));
+  const hash = match ? '#join/dai' + match[1].slice(3).toLowerCase() : '';
+  switchTab('web');
+  const frame = document.getElementById('web-frame');
+  if (frame) frame.src = localExplorer(hash);
+}
+
+if (window.daiMinerAPI?.onDaiUrl) window.daiMinerAPI.onDaiUrl(openDaiUrl);
+
 function initWebExplorer() {
   const frame = document.getElementById('web-frame');
   if (frame && !frame.dataset.meWired) {
@@ -2737,16 +2750,16 @@ function goExplorer(url, via) {
   });
 }
 
-window.webGo = function() {
-  const input = document.getElementById('web-url');
-  const typed = input?.value || '';
-  const url = normalizeWebInput(typed);
-  if (!url) return;
-  const addr = daiAddressOf(typed);
-  if (input) input.value = addr || url;
-  const frame = document.getElementById('web-frame');
-  if (frame) frame.src = url;
-};
+// window.webGo = function() {
+//   const input = document.getElementById('web-url');
+//   const typed = input?.value || '';
+//   const url = normalizeWebInput(typed);
+//   if (!url) return;
+//   const addr = daiAddressOf(typed);
+//   if (input) input.value = addr || url;
+//   const frame = document.getElementById('web-frame');
+//   if (frame) frame.src = url;
+// };
 
 window.webHome = function() {
   const input = document.getElementById('web-url');
@@ -7599,271 +7612,6 @@ async function p2pApplyReferral() {
   } catch (e) {
     if (result) { result.style.color='#ef4444'; result.textContent=e.message; }
   }
-}
-
-
-function _explorerJobSnippet(jobOrResult) {
-  const profile = jobOrResult.profile || {};
-  if (profile.computeOutput) return String(profile.computeOutput).slice(0, 140);
-  if (profile.nlResponse) return String(profile.nlResponse).slice(0, 140);
-  if (profile.skillOutput) {
-    const s = profile.skillOutput;
-    if (s.analysis?.summary) return String(s.analysis.summary).slice(0, 140);
-    if (s.username) return `@${s.username} · ${(s.followerCount || 0)} followers`;
-    return 'Skill data returned';
-  }
-  if (jobOrResult.reasoning) return String(jobOrResult.reasoning).slice(0, 140);
-  return '';
-}
-
-function _explorerRenderJobCard(job, { blockMode = false } = {}) {
-  const jobId = job.jobId || job.requestId || '—';
-  const jobType = (job.jobType || job.verdict || 'job').toString().toLowerCase();
-  const verdict = job.verdict || (job.mined ? 'mined' : 'pending');
-  const prompt = job.promptPreview || job.skillId || job.address || '';
-  const snippet = _explorerJobSnippet(job);
-  const when = job.submittedAt || job.deliveredAt;
-  const timeStr = when ? new Date(when).toLocaleString() : '';
-  const blockH = job.resultBlockHeight || job.blockHeight;
-  const badgeColor = jobType.includes('compute') ? '#60a5fa' : jobType.includes('skill') ? '#a78bfa' : '#22c55e';
-  const statusColor = verdict === 'pending' || !job.mined ? '#facc15' : '#22c55e';
-  const esc = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-  return `<div style="background:#0a0a0a;border:1px solid #1a1a1a;border-radius:5px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
-      <span style="font-size:9px;padding:2px 6px;border-radius:3px;background:#111;color:${badgeColor};font-family:monospace;text-transform:uppercase;">${esc(jobType)}</span>
-      <span style="font-size:9px;color:${statusColor};font-family:monospace;">${esc(verdict)}</span>
-    </div>
-    <div style="font-size:9px;color:#60a5fa;font-family:monospace;word-break:break-all;">${esc(jobId)}</div>
-    ${prompt ? `<div style="font-size:10px;color:#aaa;line-height:1.35;">${esc(prompt)}</div>` : ''}
-    ${snippet ? `<div style="font-size:9px;color:#666;line-height:1.35;font-style:italic;">${esc(snippet)}${snippet.length >= 140 ? '…' : ''}</div>` : ''}
-    <div style="display:flex;justify-content:space-between;font-size:9px;color:#555;font-family:monospace;">
-      <span>${timeStr || '—'}</span>
-      <span>${blockH != null ? '#' + blockH : (job.minerWallet ? job.minerWallet.slice(0,10)+'…' : '')}</span>
-    </div>
-  </div>`;
-}
-
-function _explorerRenderJobsSection(jobs, title = 'COMPLETED JOBS') {
-  if (!jobs?.length) return '';
-  const cards = jobs.map(j => _explorerRenderJobCard(j)).join('');
-  return `<div style="font-size:10px;color:#555;font-family:monospace;letter-spacing:0.1em;padding-bottom:2px;">${title} (${jobs.length})</div>
-    <div style="display:flex;flex-direction:column;gap:5px;">${cards}</div>`;
-}
-
-function _explorerNormalizeScanResult(r, blockHeight) {
-  const profile = r.profile || {};
-  return {
-    jobId: r.requestId,
-    requestId: r.requestId,
-    jobType: profile.skillId ? 'skill' : (profile.computeOutput != null ? 'compute' : (r.verdict || 'job')),
-    verdict: r.verdict || 'mined',
-    profile,
-    reasoning: r.reasoning,
-    minerWallet: r.minerWallet,
-    skillId: profile.skillId,
-    promptPreview: profile.promptPreview || profile.prompt || null,
-    resultBlockHeight: blockHeight,
-    mined: true,
-  };
-}
-
-function _explorerNormalizeJobSubmitted(t, blockHeight) {
-  return {
-    jobId: t.jobId,
-    jobType: t.jobType || 'job',
-    skillId: t.skillId,
-    address: t.address,
-    promptPreview: t.promptPreview,
-    model: t.model,
-    dataset: t.dataset,
-    requesterAddress: t.requesterAddress,
-    submittedAt: t.timestamp,
-    blockHeight,
-    verdict: 'submitted',
-    mined: false,
-  };
-}
-
-function _explorerBlockJobsHtml(data) {
-  const height = data.height;
-  const completed = (data.jobResults || []).map(r => _explorerNormalizeScanResult(r, height));
-  const completedIds = new Set(completed.map(j => j.jobId).filter(Boolean));
-  const submissions = (data.stateTransitions || [])
-    .filter(t => t?.type === 'job-submitted')
-    .map(t => _explorerNormalizeJobSubmitted(t, height))
-    .filter(t => !completedIds.has(t.jobId));
-  const parts = [];
-  if (completed.length) parts.push(_explorerRenderJobsSection(completed, 'COMPLETED JOBS IN BLOCK'));
-  if (submissions.length) parts.push(_explorerRenderJobsSection(submissions, 'JOB SUBMISSIONS'));
-  return parts.join('');
-}
-
-// ── Blockchain Explorer ─────────────────────────────────────────────────────────
-
-let _explorerPage = 0;
-
-function _explorerPort() { return window._minerApiPort || 3456; }
-
-async function _explorerFetch(path) {
-  const r = await fetch(`http://localhost:${_explorerPort()}${path}`);
-  return r.json();
-}
-
-function explorerShowTab(tab) {
-  const blocksView = document.getElementById('explorer-blocks-view');
-  const resultView = document.getElementById('explorer-result-view');
-  const bBtn = document.getElementById('explorer-tab-blocks');
-  const rBtn = document.getElementById('explorer-tab-result');
-  if (!blocksView || !resultView) return;
-  if (tab === 'blocks') {
-    blocksView.style.display = 'flex';
-    resultView.style.display = 'none';
-    if (bBtn) { bBtn.style.background='#166534'; bBtn.style.color='#22c55e'; bBtn.style.fontWeight='600'; }
-    if (rBtn) { rBtn.style.background='#111'; rBtn.style.color='#555'; rBtn.style.fontWeight='normal'; }
-  } else {
-    blocksView.style.display = 'none';
-    resultView.style.display = 'flex';
-    if (rBtn) { rBtn.style.background='#1e3a5f'; rBtn.style.color='#60a5fa'; rBtn.style.fontWeight='600'; }
-    if (bBtn) { bBtn.style.background='#111'; bBtn.style.color='#555'; bBtn.style.fontWeight='normal'; }
-  }
-}
-
-async function explorerInit() {
-  _explorerPage = 0;
-  await explorerLoadBlocks();
-  const input = document.getElementById('explorer-search-input');
-  if (input && !input.value && window._localWallet) {
-    input.placeholder = `Search or view your wallet: ${window._localWallet.slice(0, 12)}…`;
-  }
-}
-
-async function explorerLoadBlocks() {
-  const list = document.getElementById('explorer-blocks-view');
-  if (!list) return;
-  list.innerHTML = '<div style="color:#444;font-size:11px;text-align:center;padding:20px 0;font-family:monospace;">Loading…</div>';
-  try {
-    const data = await _explorerFetch(`/api/explorer/blocks?page=${_explorerPage}&limit=20`);
-    const blocks = data.blocks || [];
-    const DAI = 1e9;
-    list.innerHTML = '';
-    if (!blocks.length) { list.innerHTML = '<div style="color:#374151;font-size:11px;text-align:center;padding:20px 0;font-family:monospace;">No blocks yet</div>'; return; }
-    blocks.forEach(b => {
-      const card = document.createElement('div');
-      card.style.cssText = 'background:#0a0a0a;border:1px solid #1e1e1e;border-radius:5px;padding:8px 10px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;';
-      card.innerHTML = `
-        <div>
-          <div style="font-size:11px;color:#22c55e;font-family:monospace;">#${b.height}</div>
-          <div style="font-size:9px;color:#555;font-family:monospace;margin-top:1px;">${b.miner?.slice(0,14)||'—'}… · ${b.txCount} tx${b.jobCount ? ` · ${b.jobCount} job${b.jobCount === 1 ? '' : 's'}` : ''}</div>
-        </div>
-        <div style="text-align:right;">
-          <div style="font-size:10px;color:#aaa;font-family:monospace;">${b.reward > 0 ? '+' + (b.reward/DAI).toFixed(2) + ' DAI' : ''}</div>
-          <div style="font-size:9px;color:#374151;font-family:monospace;">${b.timestamp ? new Date(b.timestamp).toLocaleTimeString() : ''}</div>
-        </div>
-      `;
-      card.onclick = () => explorerViewBlock(b.height);
-      list.appendChild(card);
-    });
-    // Pagination
-    const navRow = document.createElement('div');
-    navRow.style.cssText = 'display:flex;justify-content:space-between;margin-top:6px;';
-    navRow.innerHTML = `
-      <button onclick="_explorerPage=Math.max(0,_explorerPage-1);explorerLoadBlocks()" style="font-size:10px;padding:4px 10px;border-radius:4px;border:1px solid #333;background:#111;color:#888;cursor:pointer;font-family:monospace;"${_explorerPage===0?' disabled':''}>← Newer</button>
-      <span style="font-size:10px;color:#555;font-family:monospace;">Page ${_explorerPage+1}</span>
-      <button onclick="_explorerPage++;explorerLoadBlocks()" style="font-size:10px;padding:4px 10px;border-radius:4px;border:1px solid #333;background:#111;color:#888;cursor:pointer;font-family:monospace;">Older →</button>
-    `;
-    list.appendChild(navRow);
-  } catch (e) { list.innerHTML = `<div style="color:#ef4444;font-size:11px;text-align:center;padding:20px 0;font-family:monospace;">${e.message}</div>`; }
-}
-
-async function explorerViewBlock(height) {
-  explorerShowTab('result');
-  const view = document.getElementById('explorer-result-view');
-  if (!view) return;
-  view.innerHTML = '<div style="color:#444;font-size:11px;text-align:center;padding:20px 0;font-family:monospace;">Loading block…</div>';
-  try {
-    const data = await _explorerFetch(`/api/explorer/block/${height}`);
-    const txs  = data.transactions || [];
-    const jobsHtml = _explorerBlockJobsHtml(data);
-    const DAI  = 1e9;
-    view.innerHTML = `
-      <div style="background:#0a0a0a;border:1px solid #1e1e1e;border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:5px;">
-        <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">HEIGHT</span><span style="font-size:11px;color:#22c55e;font-family:monospace;">#${data.height}</span></div>
-        <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">HASH</span><span style="font-size:9px;color:#aaa;font-family:monospace;word-break:break-all;max-width:200px;">${data.hash||'—'}</span></div>
-        <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">MINER</span><span style="font-size:10px;color:#aaa;font-family:monospace;cursor:pointer;" onclick="explorerSearchAddr('${data.minerWallet||''}')">${data.minerWallet||'—'}</span></div>
-        <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">TIME</span><span style="font-size:10px;color:#aaa;font-family:monospace;">${data.timestamp ? new Date(data.timestamp).toLocaleString() : '—'}</span></div>
-        <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">REWARD</span><span style="font-size:10px;color:#22c55e;font-family:monospace;">${data.coinbaseReward > 0 ? (data.coinbaseReward/DAI).toFixed(4)+' DAI' : '—'}</span></div>
-        <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">TXS</span><span style="font-size:10px;color:#aaa;font-family:monospace;">${txs.length}</span></div>
-      </div>
-      ${jobsHtml}
-      ${txs.length ? `<div style="font-size:10px;color:#555;font-family:monospace;padding-bottom:2px;letter-spacing:0.1em;">TRANSACTIONS</div>` + txs.map(tx => `
-        <div style="background:#0a0a0a;border:1px solid #1a1a1a;border-radius:5px;padding:8px 10px;">
-          <div style="font-size:9px;color:#60a5fa;font-family:monospace;word-break:break-all;margin-bottom:3px;">${tx.hash||tx.txHash||'—'}</div>
-          <div style="display:flex;justify-content:space-between;">
-            <span style="font-size:9px;color:#555;font-family:monospace;cursor:pointer;" onclick="explorerSearchAddr('${tx.from||''}')">${(tx.from||'').slice(0,12)}…</span>
-            <span style="font-size:9px;color:#22c55e;font-family:monospace;">${tx.amount > 0 ? (tx.amount/DAI).toFixed(4)+' DAI' : ''}</span>
-            <span style="font-size:9px;color:#555;font-family:monospace;cursor:pointer;" onclick="explorerSearchAddr('${tx.to||''}')">${(tx.to||'').slice(0,12)}…</span>
-          </div>
-        </div>`).join('') : ''}
-    `;
-  } catch (e) { view.innerHTML = `<div style="color:#ef4444;font-size:11px;text-align:center;padding:20px 0;font-family:monospace;">${e.message}</div>`; }
-}
-
-function explorerSearchAddr(addr) {
-  if (!addr) return;
-  const input = document.getElementById('explorer-search-input');
-  if (input) input.value = addr;
-  explorerSearch();
-}
-
-async function explorerSearch() {
-  const q = (document.getElementById('explorer-search-input')?.value || '').trim();
-  if (!q) return;
-  explorerShowTab('result');
-  const view = document.getElementById('explorer-result-view');
-  if (!view) return;
-  view.innerHTML = '<div style="color:#444;font-size:11px;text-align:center;padding:20px 0;font-family:monospace;">Searching…</div>';
-  try {
-    const data = await _explorerFetch(`/api/explorer/search?q=${encodeURIComponent(q)}`);
-    const DAI = 1e9;
-    if (data.type === 'block') {
-      explorerViewBlock(data.block.height);
-    } else if (data.type === 'tx') {
-      const { tx, block } = data;
-      view.innerHTML = `
-        <div style="background:#0a0a0a;border:1px solid #1e1e1e;border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:5px;">
-          <div style="font-size:10px;color:#555;font-family:monospace;letter-spacing:0.1em;margin-bottom:4px;">TRANSACTION</div>
-          <div style="font-size:9px;color:#60a5fa;font-family:monospace;word-break:break-all;">${tx.hash||tx.txHash||'—'}</div>
-          <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">BLOCK</span><span style="font-size:11px;color:#22c55e;font-family:monospace;cursor:pointer;" onclick="explorerViewBlock(${block.height})">#${block.height}</span></div>
-          <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">FROM</span><span style="font-size:10px;color:#aaa;font-family:monospace;cursor:pointer;" onclick="explorerSearchAddr('${tx.from||''}')">${tx.from||'—'}</span></div>
-          <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">TO</span><span style="font-size:10px;color:#aaa;font-family:monospace;cursor:pointer;" onclick="explorerSearchAddr('${tx.to||''}')">${tx.to||'—'}</span></div>
-          <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">AMOUNT</span><span style="font-size:11px;color:#22c55e;font-family:monospace;">${((tx.amount||0)/DAI).toFixed(4)} DAI</span></div>
-          <div style="display:flex;justify-content:space-between;"><span style="font-size:10px;color:#555;font-family:monospace;">TIME</span><span style="font-size:10px;color:#aaa;font-family:monospace;">${block.timestamp ? new Date(block.timestamp).toLocaleString() : '—'}</span></div>
-        </div>
-      `;
-    } else if (data.type === 'address') {
-      const txRows = (data.entries || []).map(e => {
-        const sign  = e.delta > 0 ? '+' : '';
-        const color = e.delta > 0 ? '#22c55e' : '#ef4444';
-        return `<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #111;">
-          <span style="font-size:9px;color:#555;font-family:monospace;">${e.label} · Block #${e.height||'?'}</span>
-          <span style="font-size:10px;color:${color};font-family:monospace;">${sign}${((e.delta||0)/DAI).toFixed(4)} DAI</span>
-        </div>`;
-      }).join('');
-      const completedJobs = (data.jobs || []).filter(j => j.mined || (j.verdict && j.verdict !== 'pending' && j.verdict !== 'submitted'));
-      const jobsHtml = _explorerRenderJobsSection(completedJobs);
-      view.innerHTML = `
-        <div style="background:#0a0a0a;border:1px solid #1e1e1e;border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:5px;">
-          <div style="font-size:10px;color:#555;font-family:monospace;letter-spacing:0.1em;margin-bottom:2px;">ADDRESS</div>
-          <div style="font-size:10px;color:#aaa;font-family:monospace;word-break:break-all;">${data.address}</div>
-          <div style="display:flex;justify-content:space-between;margin-top:4px;"><span style="font-size:10px;color:#555;font-family:monospace;">BALANCE</span><span style="font-size:14px;color:#22c55e;font-family:monospace;">${((data.balance||0)/DAI).toFixed(4)} DAI</span></div>
-        </div>
-        ${jobsHtml}
-        ${data.entries?.length ? `<div style="font-size:10px;color:#555;font-family:monospace;letter-spacing:0.1em;padding-bottom:2px;">RECENT TRANSACTIONS</div><div style="background:#0a0a0a;border:1px solid #1e1e1e;border-radius:6px;padding:8px 10px;">${txRows}</div>` : ''}
-      `;
-    } else {
-      view.innerHTML = `<div style="color:#555;font-size:11px;text-align:center;padding:20px 0;font-family:monospace;">No results for "${q}"</div>`;
-    }
-  } catch (e) { view.innerHTML = `<div style="color:#ef4444;font-size:11px;text-align:center;padding:20px 0;font-family:monospace;">${e.message}</div>`; }
 }
 
 // ── Remote signer pairing ─────────────────────────────────────────────────────

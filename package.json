@@ -91,6 +91,9 @@
   "build": {
     "appId": "kg.iamai.daiminer",
     "productName": "DAI-Miner",
+    "protocols": [
+      { "name": "DAI", "schemes": ["dai"] }
+    ],
     "directories": {
       "output": "dist/electron"
     },

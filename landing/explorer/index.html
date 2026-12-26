@@ -113,6 +113,24 @@
     @keyframes sp { to { transform: rotate(360deg); } }
     .badge { border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: 0.8rem; color: var(--muted); }
 
+    .exp-head {
+      display: flex; align-items: flex-end; justify-content: space-between; gap: 16px 24px;
+    }
+    .exp-head h1 { margin: 0; }
+    .exp-search { display: flex; gap: 8px; flex: 1; min-width: 240px; max-width: 640px; }
+    .exp-search input {
+      flex: 1; min-width: 0; font: inherit; font-size: 16px; padding: 10px 12px;
+      border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink);
+    }
+    .exp-search button {
+      font: inherit; font-size: 17px; padding: 10px 18px; border: 0; border-radius: 6px;
+      background: #16a34a; color: #fff; cursor: pointer;
+    }
+    @media (max-width: 767px) {
+      .exp-head { flex-direction: column; align-items: stretch; }
+      .exp-search { max-width: none; width: 100%; }
+    }
+    html.exp-tab-space .exp-search input { background: #14181b; color: #f4f1e8; border-color: #2a3238; }
     .exp-modebar {
       display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 20px;
       flex-wrap: wrap; margin-top: 18px; border-bottom: 1px solid var(--line);
@@ -159,12 +177,20 @@
     }
     .exp-tools input:focus { outline: 2px solid #16a34a; outline-offset: 1px; }
     .exp-view, .exp-home-btn {
-      font: inherit; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 18px;
+      font: inherit; cursor: pointer; font-size: 16px;
     }
-    .exp-view { background: #fff; color: var(--muted); border: 1px solid var(--line); }
+    .exp-view { background: #fff; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; }
     .exp-view.active { background: #16a34a; color: #fff; border-color: #16a34a; }
-    .exp-home-btn { background: #16a34a; color: #fff; border: 1px solid #15803d; text-decoration: none; }
-    .exp-home-btn:hover { background: #15803d; }
+    .exp-home-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 16px; border-radius: 999px; font-weight: 600; letter-spacing: 0.01em;
+      text-decoration: none; color: #f7fff8;
+      background: linear-gradient(180deg, #3dae62 0%, #157a38 100%);
+      border: 1px solid #0c5a28;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.35), 0 1px 2px rgba(16,32,24,0.25);
+    }
+    .exp-home-btn:hover { background: linear-gradient(180deg, #49c172 0%, #128a3c 100%); }
+    .exp-home-btn:active { transform: translateY(1px); box-shadow: inset 0 2px 4px rgba(0,0,0,0.28); }
     .exp-block-title { margin: 22px 0 8px; font-size: 22px; color: var(--muted); }
     .exp-table-wrap { margin-top: 18px; overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
     .exp-table { width: 100%; border-collapse: collapse; font-size: 18px; }
@@ -196,13 +222,35 @@
       display: flex; flex-direction: column; gap: 6px;
       margin: 0 -4px; padding: 22px 8px 4px;
       background: linear-gradient(transparent, rgba(8, 14, 12, 0.55) 36px);
+      border-radius: 18px;
     }
-    #exp-world { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+    #exp-world, #exp-unity { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border: 0; }
     .exp-balance {
-      position: absolute; top: 14px; right: 16px; z-index: 4; opacity: 0.5;
+      position: absolute; top: 14px; right: 88px; z-index: 4; opacity: 0.85;
       color: #102018; font-size: 20px; font-weight: 600; pointer-events: none;
     }
+    .exp-ui-toggle { position: absolute; top: 12px; right: 12px; z-index: 6; }
+    .exp-space.exp-ui-hidden .exp-space-ui { display: none; }
+    .exp-check {
+      width: 28px; height: 28px; border-radius: 50%; border: 0; padding: 0; cursor: pointer;
+      background: #1d9bf0; color: #fff; font-size: 16px; line-height: 28px;
+    }
+    .exp-verify { margin-top: 22px; max-width: 40rem; }
+    .exp-verify h2 { margin: 0 0 8px; font-size: 40px; }
+    .exp-verify p { margin: 0 0 14px; }
+    .exp-profiles { display: flex; flex-direction: column; gap: 8px; }
+    .exp-profiles a { color: #16a34a; word-break: break-all; }
     .exp-access, .exp-pad, .exp-inv { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .exp-hint-pop {
+      position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 7;
+      width: min(640px, calc(100vw - 40px));
+      padding: 12px; border-radius: 16px;
+      background: rgba(8, 14, 12, 0.92);
+      border: 1px solid rgba(244, 241, 232, 0.16);
+      box-shadow: 0 16px 40px rgba(0,0,0,0.4);
+      backdrop-filter: blur(10px);
+    }
+    .exp-hint-pop[hidden] { display: none !important; }
     .exp-access label, .exp-inv { color: #f4faf6; font-size: 14px; text-shadow: 0 1px 2px rgba(0,0,0,0.45); }
     .exp-pad button, .exp-access button { font: inherit; font-size: 14px; border-radius: 8px; padding: 7px 9px; cursor: pointer; background: rgba(12,16,14,0.78); color: #e7efe9; border: 1px solid #245c34; }
     .exp-pad button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
@@ -245,12 +293,13 @@
     }
     .exp-space h2 { margin: 0; font-size: clamp(26px, 7vw, 40px); line-height: 1; white-space: nowrap; color: #102018; text-shadow: 0 1px 0 rgba(255,255,255,0.35); }
     .exp-space-note { margin: 0; max-width: 40rem; color: #102018; font-size: 14px; line-height: 1.35; text-shadow: 0 1px 0 rgba(255,255,255,0.4); }
-    .exp-space-log:empty { display: none; }
-    .exp-space-log { max-height: 3.2rem; overflow: auto; white-space: pre-wrap; font-size: 14px; background: rgba(0,0,0,0.45); color: #f4faf6; padding: 6px 8px; border-radius: 8px; }
+    .exp-space-log:empty:not([data-who]) { display: none; }
+    .exp-space-log { max-height: 4.4rem; overflow: auto; white-space: pre-wrap; font-size: 14px; background: rgba(0,0,0,0.45); color: #f4faf6; padding: 6px 8px; border-radius: 8px; }
+    .exp-space-log[data-who]::before { content: attr(data-who); display: block; font-weight: 600; color: #f4f1e8; }
     .exp-space-row { display: flex; gap: 8px; flex-wrap: wrap; }
     .exp-space-row input {
       flex: 1; min-width: 180px; font: inherit; font-size: 18px; padding: 10px 12px; border-radius: 8px;
-      border: 1px solid #245c34; background: #0c100e; color: #e7efe9;
+      border: 1px solid #245c34; background: linear-gradient(transparent, rgba(8, 14, 12, 0.55) 36px); color: #e7efe9;
     }
     .exp-speak, .exp-priv {
       font: inherit; font-size: 18px; border-radius: 8px; padding: 10px 16px; cursor: pointer;
@@ -295,7 +344,7 @@
 
     body.exp-immersive > nav,
     body.exp-immersive .mobile-drawer,
-    body.exp-immersive header { display: none !important; }
+    /* body.exp-immersive header { display: none !important; } */
     body.exp-immersive main { padding-top: 1rem; }
     body.exp-immersive .exp-modebar { position: sticky; top: 0; z-index: 40; background: var(--bg); }
 
@@ -350,33 +399,49 @@
     }
     html.exp-tab-space, html.exp-tab-space body { background: #0A0C0D; color: #e7e5e0; }
     html.exp-tab-space main { background: #0A0C0D; max-width: none; }
-    html.exp-tab-space .exp-modebar { border-bottom-color: #1c2226; }
+    html.exp-tab-space .exp-modebar,
+    html.exp-tab-space body.exp-immersive .exp-modebar {
+      background: transparent; border-bottom-color: transparent;
+    }
     html.exp-tab-space .exp-mode { color: #9aa3a8; }
     html.exp-tab-space .exp-mode.active { color: #f4f1e8; border-bottom-color: #f4f1e8; }
     html.exp-tab-space header, html.exp-tab-space .exp-mode-sep { color: #6d767c; }
     #exp-constellation { position: relative; margin-top: 8px; height: calc(100vh - 150px); min-height: 420px; background: #0A0C0D; border-radius: 16px; overflow: hidden; }
     html.exp-embedded #exp-constellation { flex: 1 1 auto; height: auto; min-height: 0; margin-top: 8px; border-radius: 0; }
-    #exp-sky { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
-    .exp-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 8px; z-index: 2; }
+    #exp-sky { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: default; }
+    .exp-sky-addr {
+      position: absolute; top: 12px; left: 14px; z-index: 2; max-width: calc(100% - 140px);
+      color: #f4f1e8; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 14px; line-height: 1.35; word-break: break-all;
+    }
+    .exp-sky-visit { position: absolute; top: 12px; right: 14px; z-index: 2; }
+    /* .exp-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 8px; z-index: 2; }
     .exp-zoom button {
       font: inherit; font-size: 20px; width: 42px; height: 42px; border-radius: 10px; cursor: pointer;
       background: #14181b; color: #f4f1e8; border: 1px solid #2a3238;
-    }
+    } */
     .exp-modal {
       position: fixed; inset: 0; z-index: 80; background: rgba(10,12,13,0.72);
       display: flex; align-items: center; justify-content: center; padding: 18px;
     }
     .exp-modal[hidden] { display: none !important; }
     .exp-modal-card {
-      width: min(420px, 100%); background: #f5f6f2; color: #171717; border-radius: 16px; padding: 22px;
-      display: flex; flex-direction: column; gap: 12px; align-items: stretch;
+      background: linear-gradient(transparent, rgba(8, 14, 12, 0.55) 36px);
+      border-radius: 16px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: stretch;
+      width: 100%;
+      opacity: 0.5;
     }
-    .exp-modal-card h2 { margin: 0; font-size: 32px; }
+    .exp-modal-card h2 { margin: 0; font-size: 32px; color: #FFF; }
     .exp-modal-card img, .exp-modal-card canvas { align-self: center; background: #fff; border-radius: 8px; }
     .exp-modal-card .mono { font-size: 14px; word-break: break-all; }
     .exp-compute {
       display: flex; gap: 10px; align-items: center; max-width: 520px; pointer-events: auto;
-      background: rgba(8,14,12,0.72); color: #e7efe9; border-radius: 12px; padding: 8px;
+      background: rgb(0,0,0); color: #16a34a; border-radius: 12px; padding: 8px;
     }
     .exp-compute img { width: 88px; height: 88px; background: #fff; border-radius: 6px; flex: none; }
     .exp-compute p { margin: 0; font-size: 15px; }
@@ -415,10 +480,14 @@
   </div>
 
   <main class="pt-24 sm:pt-28 pb-20 max-w-6xl mx-auto px-4 sm:px-8">
-    <header class="mb-1">
+    <header class="exp-head mb-1">
       <h1 class="font-display text-[40px] sm:text-[56px] leading-none" data-i18n="exp.title">Chain Explorer</h1>
-      <p class="muted mt-3 text-[16px] sm:text-[18px]" data-i18n="exp.sub">Blocks, transactions, addresses and completed AI compute jobs on the DAI chain.</p>
+      <form class="exp-search" id="exp-search" role="search" action="#" onsubmit="return false;">
+        <input id="q" type="search" autocomplete="off" data-i18n-ph="exp.search.ph.space" placeholder="Search spaces by a dai address or a wallet" />
+        <button id="go" type="button" data-i18n="exp.search.btn">Search</button>
+      </form>
     </header>
+    <p class="muted mt-3 text-[16px] sm:text-[18px]" data-i18n="exp.sub">Blocks, transactions, addresses and completed AI compute jobs on the DAI chain.</p>
 
     <div class="exp-modebar">
       <div class="exp-modes" role="tablist">
@@ -433,15 +502,16 @@
 
     <section id="exp-constellation" role="tabpanel" aria-labelledby="mode-space">
       <canvas id="exp-sky"></canvas>
-      <div class="exp-zoom">
+      <div class="exp-sky-addr" id="exp-sky-addr"></div>
+      <button type="button" class="exp-home-btn exp-sky-visit" id="exp-sky-visit" data-i18n="exp.sky.visit">Visit</button>
+      <!-- <div class="exp-zoom">
         <button type="button" id="exp-zoom-in" aria-label="Zoom in">+</button>
         <button type="button" id="exp-zoom-out" aria-label="Zoom out">−</button>
-      </div>
+      </div> -->
     </section>
 
     <section id="exp-human" role="tabpanel" aria-labelledby="mode-apps" hidden>
       <div class="exp-tools" id="exp-list-tools">
-        <input id="exp-find" type="search" autocomplete="off" data-i18n-ph="exp.find.ph" placeholder="Search programs, apps, or a dai address" />
         <button type="button" class="exp-view active" id="view-cards" data-i18n="exp.view.cards">Cards</button>
         <button type="button" class="exp-view" id="view-table" data-i18n="exp.view.table">Table</button>
         <a class="exp-home-btn" id="exp-home" href="#home" data-i18n="exp.home">Home</a>
@@ -512,12 +582,17 @@
       </div>
       <div class="exp-space" id="exp-space" hidden>
         <canvas id="exp-world"></canvas>
-        <div class="exp-balance" id="exp-balance">— DAI</div>
+        <iframe id="exp-unity" hidden title="Space"></iframe>
+        <div class="exp-balance" id="exp-balance" hidden></div>
+        <button type="button" class="exp-home-btn exp-ui-toggle" id="exp-ui-toggle" data-i18n="exp.ui.hide">Hide</button>
         <div class="exp-space-ui">
           <div class="exp-hud-top">
             <div class="exp-space-heading">
               <h2 id="exp-space-title" data-i18n="exp.space.title">Your space</h2>
+              <button type="button" class="exp-check" id="exp-check" hidden aria-label="Verified">✓</button>
               <a class="exp-home-btn" id="exp-space-home" href="#home" data-i18n="exp.home">Home</a>
+              <button type="button" class="exp-home-btn" id="exp-get-verified" hidden data-i18n="exp.verify">Get verified</button>
+              <button type="button" class="exp-home-btn" id="exp-log" hidden data-i18n="exp.log">Log</button>
               <button type="button" class="exp-home-btn" id="exp-share" data-i18n="exp.space.share">Share</button>
               <button type="button" class="exp-home-btn" id="exp-shop" data-i18n="exp.shop">Shop</button>
               <button type="button" class="exp-home-btn" id="exp-space-fs" data-i18n="exp.fullscreen">Full Screen</button>
@@ -547,6 +622,9 @@
             <button type="button" class="exp-priv" id="exp-priv" data-i18n="exp.space.private">Private</button>
             <button type="button" class="exp-speak" id="exp-speak" data-i18n="exp.space.speak">Speak</button>
           </div>
+          <div style="position:relative;pointer-events:auto;align-self:flex-start;">
+            <button type="button" class="exp-home-btn" id="exp-hint" data-i18n="exp.hint">Hint</button>
+            <div class="exp-hint-pop" id="exp-hint-pop" hidden>
           <div class="exp-pad" id="exp-pad">
             <button type="button" data-hold="ArrowUp" aria-label="Up"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 14l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button type="button" data-hold="ArrowDown" aria-label="Down"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 10l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -565,9 +643,21 @@
             <button type="button" data-act="pack">Public pack</button>
             <button type="button" data-act="chest">Private chest</button>
           </div>
+            </div>
+          </div>
           </div>
         </div>
       </div>
+      <section class="exp-verify" id="exp-verify" hidden>
+        <h2 data-i18n="exp.verify.title">Get verified</h2>
+        <p data-i18n="exp.verify.body">Sign a message with a Solana or an EVM wallet. The dai_identity skill then runs on that wallet. A human score gives this space a blue check.</p>
+        <div class="exp-space-row">
+          <button type="button" class="exp-home-btn" id="exp-verify-evm" data-i18n="exp.verify.evm">Ethereum wallet</button>
+          <button type="button" class="exp-home-btn" id="exp-verify-sol" data-i18n="exp.verify.sol">Solana wallet</button>
+          <a class="exp-view" id="exp-verify-back" href="#home" data-i18n="exp.verify.back">Back</a>
+        </div>
+        <p id="exp-verify-status"></p>
+      </section>
     </section>
 
     <section id="exp-ai" role="tabpanel" aria-labelledby="mode-data" hidden>
@@ -578,15 +668,7 @@
         <div class="xcard p-4"><div class="muted text-[14px]" data-i18n="exp.stat.node">Node</div><div class="text-[17px] mono truncate" id="stat-node">—</div></div>
       </section>
 
-      <section class="mb-6">
-        <div class="flex flex-col sm:flex-row gap-2">
-          <input id="q" type="search" autocomplete="off"
-                 class="flex-1 mono text-[15px] px-4 py-3 rounded-[6px] border border-[#e4e6e0] bg-white outline-none focus:border-[#16a34a]"
-                 data-i18n-ph="exp.search.ph" placeholder="Search by address, tx hash, or block height…" />
-          <button id="go" class="px-6 py-3 rounded-[6px] bg-[#16a34a] text-white hover:bg-black transition text-[17px]" data-i18n="exp.search.btn">Search</button>
-        </div>
-        <p class="muted text-[14px] mt-2" data-i18n-html="exp.search.hint">Tip: paste a <span class="mono">dai…</span> address to see its balance, transfers and jobs.</p>
-      </section>
+      <p class="muted text-[14px] mt-2" id="exp-search-hint" data-i18n-html="exp.search.hint">Tip: paste a <span class="mono">dai…</span> address to see its balance, transfers and jobs.</p>
 
       <div class="tree" role="tree">
         <div class="tree-branch" role="none">
@@ -627,7 +709,7 @@
       <h2 id="exp-share-title" data-i18n="exp.share.title">This space</h2>
       <img id="exp-share-qr" alt="" width="220" height="220" />
       <p id="exp-share-addr" class="mono"></p>
-      <button type="button" class="exp-home-btn" id="exp-share-copy" data-i18n="exp.share.copy">Copy address</button>
+      <button type="button" class="exp-home-btn" id="exp-share-copy" data-i18n="exp.share.copy">Copy link</button>
       <button type="button" class="exp-view" id="exp-share-close" data-i18n="exp.share.close">Close</button>
     </div>
   </div>
@@ -644,6 +726,28 @@
       <p id="exp-shop-note" data-i18n="exp.shop.note">A shop on this space can take a stablecoin such as aiUSD. The price is on the DAI network. Nothing here spends coins until you send them from your wallet.</p>
       <div id="exp-shop-hold"></div>
       <button type="button" class="exp-view" id="exp-shop-close" data-i18n="exp.share.close">Close</button>
+    </div>
+  </div>
+  <div class="exp-modal" id="exp-download-modal" hidden>
+    <div class="exp-modal-card" role="dialog" aria-modal="true" aria-labelledby="exp-download-title">
+      <h2 id="exp-download-title" data-i18n="exp.download.title">Get DAI</h2>
+      <p data-i18n="exp.download.body">The balance is the wallet that connects to this space. This browser has no wallet connected, so there is no balance to show.</p>
+      <a class="exp-home-btn" id="exp-download-link" href="https://iamai.kg/#downloads" data-i18n="exp.download.get">Download</a>
+      <button type="button" class="exp-view" id="exp-download-close" data-i18n="exp.share.close">Close</button>
+    </div>
+  </div>
+  <div class="exp-modal" id="exp-profiles-modal" hidden>
+    <div class="exp-modal-card" role="dialog" aria-modal="true" aria-labelledby="exp-profiles-title">
+      <h2 id="exp-profiles-title" data-i18n="exp.profiles.title">Profiles</h2>
+      <div class="exp-profiles" id="exp-profiles"></div>
+      <button type="button" class="exp-view" id="exp-profiles-close" data-i18n="exp.share.close">Close</button>
+    </div>
+  </div>
+  <div class="exp-modal" id="exp-log-modal" hidden>
+    <div class="exp-modal-card" role="dialog" aria-modal="true" aria-labelledby="exp-log-title">
+      <h2 id="exp-log-title" data-i18n="exp.log">Log</h2>
+      <div class="exp-space-log" id="exp-log-body"></div>
+      <button type="button" class="exp-view" id="exp-log-close" data-i18n="exp.share.close">Close</button>
     </div>
   </div>
   <div class="exp-modal" id="exp-model-modal" hidden>

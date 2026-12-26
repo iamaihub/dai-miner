@@ -79,6 +79,12 @@ contextBridge.exposeInMainWorld('daiMinerAPI', {
     },
   },
 
+  onDaiUrl: (cb) => {
+    const handler = (_event, url) => cb(url);
+    ipcRenderer.on('dai-url', handler);
+    return () => ipcRenderer.removeListener('dai-url', handler);
+  },
+
   // Public-job chat encryption (v1 X25519, v2 X25519+ML-KEM-768; see CHAT-CRYPTO.md).
   // For sealing prompts / opening replies when talking to a remote node; the local
   // node already decrypts the owner's own history server-side.

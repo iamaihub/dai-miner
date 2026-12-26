@@ -26,11 +26,38 @@ test('the constellation is a graph of those forty symbols', () => {
   const pts = sky.points(ADDR);
   assert.equal(pts.length, 40);
   assert.equal(pts[0].value, 3);
+  assert.equal(pts[0].x, 0);
+  assert.equal(pts[0].y, 3);
   assert.notDeepEqual(sky.points(ADDR), sky.points('dai' + 'a'.repeat(40)));
 });
 
-test('a balance paints the edges, an empty address stays dim', () => {
+test('each slot is an x position and the symbol is the y position', () => {
   const sky = loadSky();
-  assert.equal(sky.edgeColor(ADDR, 0, 0), 'rgba(255,255,255,0.14)');
-  assert.notEqual(sky.edgeColor(ADDR, 2_000_000_000, 1), 'rgba(255,255,255,0.14)');
+  const pts = sky.points('dai9c6d42a6445ee775de7496c22bb591e3f7f3a46c');
+  assert.equal(pts[0].x, 0);
+  assert.equal(pts[0].y, 9);
+  assert.equal(pts[1].x, 1);
+  assert.equal(pts[1].y, 0xc);
+  assert.equal(pts[2].x, 2);
+  assert.equal(pts[2].y, 6);
+  assert.equal(pts[39].x, 39);
+  assert.ok(pts.every(p => p.y >= 0 && p.y <= 15));
+});
+
+test('every segment of one address is the same palette color', () => {
+  const sky = loadSky();
+  const color = sky.edgeColor(ADDR, 0, 0);
+  assert.equal(sky.palette.length, 10);
+  assert.ok(sky.palette.includes(color));
+  assert.equal(sky.edgeColor(ADDR, 2_000_000_000, 1), color);
+  assert.equal(sky.edgeColor(ADDR, 0, 7), color);
+  assert.equal(sky.edgeColor(ADDR, 0, 39), color);
+});
+
+test('a dai address shortens to the first three symbols and the last four', () => {
+  const sky = loadSky();
+  assert.equal(sky.shortAddress('dai9c6d42a6445ee775de7496c22bb591e3f7f3a46c'), 'dai9c6...a46c');
+  sky.rememberAlias(ADDR, 'bob.eth');
+  assert.equal(sky.labelText(ADDR), '✓ bob.eth');
+  assert.equal(sky.labelText('dai9c6d42a6445ee775de7496c22bb591e3f7f3a46c'), 'dai9c6...a46c');
 });

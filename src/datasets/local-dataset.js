@@ -730,8 +730,25 @@ export function handleLocalDataset(req, res, ctx) {
     (async () => {
       const raw = await readBody(req);
       const body = raw ? JSON.parse(raw) : {};
-      const dataset = await addDataset(root, { ...body, torrentBin: ctx.torrentBin || null });
-      sendJson(res, 200, { ok: true, dataset });
+      let paid = null;
+      if (typeof ctx.debitPublish === 'function') {
+        paid = ctx.debitPublish(body);
+        if (!paid?.ok) {
+          sendJson(res, paid?.status || 402, {
+            error: paid?.error || 'payment failed',
+            balance: paid?.balance,
+            required: paid?.required,
+          });
+          return;
+        }
+      }
+      try {
+        const dataset = await addDataset(root, { ...body, torrentBin: ctx.torrentBin || null });
+        sendJson(res, 200, { ok: true, dataset });
+      } catch (err) {
+        if (paid?.ok && typeof ctx.refundPublish === 'function') ctx.refundPublish(body);
+        throw err;
+      }
     })().catch(err => fail(res, err));
     return true;
   }

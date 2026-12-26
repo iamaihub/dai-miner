@@ -6,7 +6,6 @@ import { describe, it, expect } from 'vitest';
 import {
   calculateBlockRewards,
   workTokens,
-  paidDaiFeesUdai,
   PROPOSER_CUT,
   KEEPALIVE_UDAI,
   BLOCK_REWARD_UDAI,
@@ -89,17 +88,22 @@ describe('reward v2 — calculateBlockRewards', () => {
     expect(workTokens({ signalsUsed: ['a', 'b'] })).toBe(0);
   });
 
-  it('work cheaper than 1 DAI of paid fees mints nothing', () => {
-    const results = pay([mkResult({ wallet: 'w1', req: 'r1', tokens: 9 })], Math.floor(BLOCK_REWARD_UDAI / 2));
-    const subs = subsFrom(results);
-    expect(paidDaiFeesUdai(subs)).toBe(Math.floor(BLOCK_REWARD_UDAI / 2));
-    const cb = calculateBlockRewards(subs, HEIGHT, []);
-    expect(cb.totalNewSupply).toBe(0);
-    expect(cb.proposerReward).toBe(0);
-    expect(cb.workerRewards).toEqual([]);
-    expect(validateCoinbase(mkBlock({ height: HEIGHT, results, coinbase: cb })).valid).toBe(true);
-    const inflated = { ...cb, totalNewSupply: BLOCK_REWARD_UDAI, proposerReward: BLOCK_REWARD_UDAI };
-    expect(validateCoinbase(mkBlock({ height: HEIGHT, results, coinbase: inflated })).valid).toBe(false);
+  it('work mints 1 DAI regardless of paid fees', () => {
+    const cheap = [mkResult({ wallet: 'w1', req: 'r1', tokens: 9 })];
+    cheap[0].settledFee = Math.floor(BLOCK_REWARD_UDAI / 2);
+    const cheapCb = calculateBlockRewards(subsFrom(cheap), HEIGHT, []);
+    expect(cheapCb.totalNewSupply).toBe(BLOCK_REWARD_UDAI);
+    expect(sum(cheapCb)).toBe(BLOCK_REWARD_UDAI);
+    expect(validateCoinbase(mkBlock({ height: HEIGHT, results: cheap, coinbase: cheapCb })).valid).toBe(true);
+
+    const unpaid = [mkResult({ wallet: 'w2', req: 'r2', tokens: 4 })];
+    unpaid[0].settledFee = 0;
+    const unpaidCb = calculateBlockRewards(subsFrom(unpaid), HEIGHT, []);
+    expect(unpaidCb.totalNewSupply).toBe(BLOCK_REWARD_UDAI);
+    expect(validateCoinbase(mkBlock({ height: HEIGHT, results: unpaid, coinbase: unpaidCb })).valid).toBe(true);
+
+    const withheld = { totalNewSupply: 0, proposerReward: 0, workerRewards: [] };
+    expect(validateCoinbase(mkBlock({ height: HEIGHT, results: cheap, coinbase: withheld })).valid).toBe(false);
   });
 });
 

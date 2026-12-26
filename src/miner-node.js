@@ -83,7 +83,9 @@ import { ChainStore } from './storage/chain-store.js';
 import { AccountBook, accountsFromLedger, listAccounts } from './storage/account-book.js';
 import { joinSpace } from './space/presence.js';
 import { serveLanding } from './space/landing-static.js';
-import { qrDataUrl } from './space/share-code.js';
+import { qrDataUrl, qrTextAllowed } from './space/share-code.js';
+import { handleSpaceHttp } from './space/space-http.js';
+import { serveUnity } from './space/unity-build.js';
 import { WalletManager, Wallet } from './wallet/wallet.js';
 import { RewardClaimStore } from './storage/reward-claim-store.js';
 import { skillsManager } from './skills/manager.js';
@@ -1068,7 +1070,21 @@ export class DAIMinerNode {
     // the open miner network. Best-effort: a failed start just leaves this
     // device running solo.
     {
-      const clusterCfg = this.config.qvacCluster || {};
+      const clusterCfg = { ...(this.config.qvacCluster || {}) };
+      // A phone that opens this space lends on the dai address. An empty topic
+      // joins that same private-LAN topic. This stays in memory; config.json
+      // is left as the operator saved it.
+      const ownWallet = String(this.config.daiWallet || this.config.wallet || '');
+      if (/^dai[0-9a-f]{40}$/i.test(ownWallet)) {
+        // Phones that open this space lend on the dai address. A saved Devices
+        // topic stays in place; discovery also looks on the space address.
+        clusterCfg.spaceTopic = ownWallet;
+        if (!clusterCfg.topic) {
+          clusterCfg.topic = ownWallet;
+          clusterCfg.allowRemote = true;
+          clusterCfg.autoStart = true;
+        }
+      }
       try {
         const qvacModels = await getQvacModels();
         // Always apply the saved topic so a later model load discovers phones,
@@ -1797,6 +1813,7 @@ export class DAIMinerNode {
 
       const url = new URL(req.url, `http://${req.headers.host}`);
 
+      if (serveUnity(req, res, url.pathname)) return;
       if (serveLanding(req, res, url.pathname)) return;
 
       if (rejectNonLocalStateChange(req, res, url.pathname)) return;
@@ -4503,8 +4520,7 @@ export class DAIMinerNode {
       // GET /api/explorer/qr?text=dai… — the address as a code, for Share.
       if (req.method === 'GET' && url.pathname === '/api/explorer/qr') {
         const text = (url.searchParams.get('text') || '').trim();
-        const ok = /^dai[0-9a-f]{40}$/i.test(text) || /^dai-cluster:[\w.-]{8,128}$/.test(text);
-        if (!ok) { res.statusCode = 400; return res.end(JSON.stringify({ error: 'text must be a dai address or a cluster code' })); }
+        if (!qrTextAllowed(text)) { res.statusCode = 400; return res.end(JSON.stringify({ error: 'text must be a dai address, a join link, or a cluster code' })); }
         qrDataUrl(text).then((dataUrl) => {
           res.end(JSON.stringify({ dataUrl }));
         }).catch((e) => {
@@ -4513,6 +4529,13 @@ export class DAIMinerNode {
         });
         return;
       }
+
+      if (handleSpaceHttp(req, res, url, {
+        dataDir: this.chainStore?.dataDir,
+        isLocal: isTrulyLocalRequest(req),
+        runIdentity: (address, chain) => import('./compute/dai-adapter.js').then(mod =>
+          mod.computeVerdictWithExistingDai({ address, chains: [chain] }, this.config || {})),
+      })) return;
 
       // POST /api/space/presence — several devices can stand in one space.
       if (req.method === 'POST' && url.pathname === '/api/space/presence') {
@@ -4700,7 +4723,7 @@ export class DAIMinerNode {
         },
         spawn: ({ id }) => { this._spawnProgramFile(id); },
         fetchArtifact: (record) => { this._fetchProgramArtifact(record).catch(() => {}); },
-        // Same 1 DAI as a context-only skill: debit the publisher, credit this miner.
+        // Same 0.01 DAI as a context-only skill: debit the publisher, credit this miner.
         // Callers that omit debitPublish (unit tests) publish with no charge.
         debitPublish: (body) => {
           const requesterAddress = String(body?.requesterAddress || '');
@@ -4742,6 +4765,31 @@ export class DAIMinerNode {
           url,
           isLocal: isTrulyLocalRequest(req),
           torrentBin: this.config?.torrentBin || process.env.DAI_TORRENT_BIN || null,
+          debitPublish: (body) => {
+            const requesterAddress = String(body?.requesterAddress || '');
+            const fee = SKILL_PROPOSE_FEE_UDAI;
+            if (!requesterAddress) {
+              return { ok: false, status: 402, error: `requesterAddress required to pay the ${SKILL_PROPOSE_FEE_DAI} DAI publish fee` };
+            }
+            const balance = this.walletManager.getBalance(requesterAddress);
+            if (balance < fee) return { ok: false, status: 402, error: 'Insufficient balance', balance, required: fee };
+            if (!this.walletManager.debit(requesterAddress, fee)) {
+              return { ok: false, status: 402, error: 'Balance deduction failed' };
+            }
+            try { this.walletManager.credit(this.config.wallet, fee); }
+            catch (err) {
+              this.walletManager.credit(requesterAddress, fee);
+              return { ok: false, status: 402, error: err.message || 'Balance deduction failed' };
+            }
+            return { ok: true };
+          },
+          refundPublish: (body) => {
+            const requesterAddress = String(body?.requesterAddress || '');
+            const fee = SKILL_PROPOSE_FEE_UDAI;
+            if (!requesterAddress) return;
+            if (!this.walletManager.debit(this.config.wallet, fee)) return;
+            this.walletManager.credit(requesterAddress, fee);
+          },
         })) return;
       }
 

@@ -135,6 +135,7 @@ const _clusterRuntime = {
   discoverTimeoutMs: RPC_DISCOVER_MS,
   host: RPC_HOST,
   autoStart: false,
+  spaceTopic: '',
 };
 
 function configureCluster(cfg = {}) {
@@ -146,6 +147,7 @@ function configureCluster(cfg = {}) {
   if (Number.isFinite(cfg.minPeers)) _clusterRuntime.minPeers = Math.max(1, cfg.minPeers);
   if (Number.isFinite(cfg.discoverTimeoutMs)) _clusterRuntime.discoverTimeoutMs = Math.max(500, cfg.discoverTimeoutMs);
   if (typeof cfg.host === 'string' && cfg.host) _clusterRuntime.host = cfg.host;
+  if (typeof cfg.spaceTopic === 'string') _clusterRuntime.spaceTopic = cfg.spaceTopic.trim();
   return clusterView();
 }
 
@@ -155,6 +157,7 @@ function clusterView() {
     allowRemote: _clusterRuntime.allowRemote,
     workerOnly: _clusterRuntime.workerOnly,
     autoStart: _clusterRuntime.autoStart,
+    spaceTopic: _clusterRuntime.spaceTopic || null,
     workerRunning: !!_clusterServer,
     serverId: _clusterServer?.serverId || null,
     url: _clusterServer?.url || null,
@@ -545,14 +548,28 @@ function llmHardwareNumbers(row = {}) {
 // hangs past discoverTimeoutMs — an empty result just means "load solo",
 // clustering must never be a hard dependency for inference to work at all.
 async function discoverClusterPeers(cfg = {}) {
-  const topic = cfg.topic ?? _clusterRuntime.topic;
-  if (!ENABLED || !topic) return [];
+  const topics = [];
+  const primary = cfg.topic ?? _clusterRuntime.topic;
+  const spaceTopic = cfg.spaceTopic ?? _clusterRuntime.spaceTopic;
+  if (primary) topics.push(primary);
+  if (spaceTopic && !topics.includes(spaceTopic)) topics.push(spaceTopic);
+  if (!ENABLED || !topics.length) return [];
   const timeoutMs = cfg.discoverTimeoutMs ?? _clusterRuntime.discoverTimeoutMs;
   try {
     const sdk = await getSdk();
-    const found = await sdk.discoverRpcServers({ topic, timeoutMs });
+    const found = [];
+    const seen = new Set();
+    for (const topic of topics) {
+      const batch = await sdk.discoverRpcServers({ topic, timeoutMs });
+      for (const peer of batch || []) {
+        const key = peer && (peer.url || peer.serverId) || '';
+        if (key && seen.has(key)) continue;
+        if (key) seen.add(key);
+        found.push(peer);
+      }
+    }
     // Same order as the SDK example: RDMA offers first, then URL. No DAI cap.
-    return (found || []).slice().sort((a, b) =>
+    return found.sort((a, b) =>
       Number(b.rdmaAvailable) - Number(a.rdmaAvailable) || String(a.url).localeCompare(String(b.url)));
   } catch (err) {
     console.warn(`[qvac] Cluster peer discovery failed: ${err.message}`);

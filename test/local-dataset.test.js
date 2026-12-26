@@ -140,7 +140,7 @@ describe('file-picker datasets', () => {
       expect(email.json.column).toBe('email');
 
       const file = await call(local, 'GET', '/api/datasets/contacts-2026/file');
-      expect(file.status).toBe(404);
+      expect(file.status).toBe(200);
       const remoteFile = await call(remote, 'GET', '/api/datasets/contacts-2026/file');
       expect(remoteFile.status).toBe(404);
 

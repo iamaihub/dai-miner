@@ -105,8 +105,13 @@
     };
   }
 
+  /* Positive pitch looks up: the horizon moves down the canvas, so more sky shows. */
+  function horizonAt(h, pitch, y) {
+    return h * (0.42 + pitch * 0.45) - y * 80;
+  }
+
   function cast(ctx, w, h) {
-    var horizon = h * (0.42 - st.pitch * 0.45) - st.y * 80;
+    var horizon = horizonAt(h, st.pitch, st.y);
     if (st.pose === 'sit') horizon += h * 0.1;
     if (st.pose === 'lay') horizon += h * 0.22;
     ctx.fillStyle = '#d7ebe3';
@@ -372,6 +377,7 @@
       keys = { PitchUp: true };
       step(0.25);
       var lookedUp = st.pitch > 0;
+      var skyGrows = horizonAt(1000, 0.5, 0) > horizonAt(1000, 0, 0);
       keys = {};
       st.sprites = [];
       api.setOthers([{ x: 4, z: 4, name: 'a' }, { x: 6, z: 3, name: 'b' }]);
@@ -384,6 +390,7 @@
         ahead: ahead.tz > 0.5 && Math.abs(ahead.tx) < 0.05,
         rightOnRight: toTheRight.tx > 0 && toTheRight.tz > 0,
         lookedUp: lookedUp,
+        skyGrows: skyGrows,
         players: players,
       };
     },

@@ -165,7 +165,8 @@
     }
     .tab-more-menu button:hover,
     .tab-more-menu button.active { color: #86efac; background: rgba(34,197,94,0.06); }
-    .web-toolbar {
+    
+    /* .web-toolbar {
       display: flex; gap: 6px; align-items: center; padding: 8px 10px;
       border-bottom: 1px solid #1c1c1c; flex-shrink: 0;
     }
@@ -182,7 +183,8 @@
       flex: 1; min-width: 0; background: #111; border: 1px solid #252525; border-radius: 6px;
       color: #e5e7eb; font-size: 12px; font-family: monospace; padding: 7px 10px; outline: none;
     }
-    .web-toolbar input:focus { border-color: #22c55e; }
+    .web-toolbar input:focus { border-color: #22c55e; } */
+
     #web-slot { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; background: #fff; }
     #web-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #fff; }
     .devices-content {
@@ -1637,23 +1639,21 @@
     <!-- ─── CENTER: Tabs ─── -->
     <div class="content-area">
       <div class="tab-nav">
-        <button class="tab-btn" id="tab-web-btn" onclick="switchTab('web')" data-i18n="tab.web">EXPLORER</button>
+        <button class="tab-btn active" id="tab-web-btn" onclick="switchTab('web')" data-i18n="tab.web">EXPLORER</button>
         <button class="tab-btn" id="tab-chat-btn" onclick="switchTab('chat')" data-i18n="tab.chat">AI</button>
+        <button class="tab-btn" id="tab-home-btn" onclick="switchTab('home')" data-i18n="tab.home">WALLET</button>
         <button class="tab-btn" id="tab-studio-btn" onclick="switchTab('studio')" data-i18n="tab.studio">STUDIO</button>
-        <button class="tab-btn active" id="tab-home-btn" onclick="switchTab('home')" data-i18n="tab.home">WALLET</button>
-        <button class="tab-btn" id="tab-devices-btn" onclick="switchTab('devices')" data-i18n="tab.devices">DEVICES</button>
         <div class="tab-more">
           <button class="tab-btn" id="tab-more-btn" onclick="toggleTabMore(event)" aria-label="More">⋮</button>
           <div class="tab-more-menu" id="tab-more-menu">
-            <button type="button" data-tab="settings" onclick="switchTab('settings')" data-i18n="sidebar.settings">⚙ Settings</button>
-            <button type="button" data-tab="send" onclick="switchTab('send')" data-i18n="tab.send">SEND</button>
-            <button type="button" data-tab="explorer" onclick="switchTab('explorer')" data-i18n="tab.chain">CHAIN</button>
+            <button class="tab-btn" id="tab-devices-btn" onclick="switchTab('devices')" data-i18n="tab.devices">DEVICES</button>
+            <button type="button" data-tab="settings" onclick="switchTab('settings')" data-i18n="sidebar.settings">SETTINGS</button>
           </div>
         </div>
       </div>
 
       <!-- HOME -->
-      <div class="panel active" id="home-panel">
+      <div class="panel" id="home-panel">
         <div class="home-content">
           <div class="home-balance-card">
             <div class="home-balance-label" data-i18n="home.balance">AVAILABLE BALANCE</div>
@@ -1693,7 +1693,7 @@
           </div>
           <div class="home-section-label" style="display:flex;justify-content:space-between;align-items:center;">
             <span data-i18n="home.recent_activity">RECENT ACTIVITY</span>
-            <button onclick="switchTab('explorer')" style="font-size:9px;padding:2px 8px;border-radius:4px;border:1px solid #333;background:#111;color:#22c55e;cursor:pointer;font-family:monospace;">View more →</button>
+            <button onclick="switchTab('web')" style="font-size:9px;padding:2px 8px;border-radius:4px;border:1px solid #333;background:#111;color:#22c55e;cursor:pointer;font-family:monospace;">View more →</button>
           </div>
           <div id="home-txs">
             <div style="font-family:monospace;font-size:10px;color:#374151;padding:8px 0;" data-i18n="home.no_tx">No transactions yet — rewards appear here as blocks are mined.</div>
@@ -1791,10 +1791,10 @@
               <div style="font-size:13px;color:#e5e7eb;">Publish a program</div>
               <span class="studio-hint">
                 <button type="button" class="studio-hint-btn" aria-label="How to publish a program">?</button>
-                <span class="studio-hint-pop">Pick an executable on this computer, such as a starter for a geth binary. Publishing stores the name, the id, and the file, and costs 1 DAI. The file runs on this computer.</span>
+                <span class="studio-hint-pop">Pick an executable on this computer, such as a starter for a geth binary. Publishing stores the name, the id, and the file, and costs 0.01 DAI. The file runs on this computer.</span>
               </span>
             </div>
-            <div style="font-size:12px;color:#71717a;line-height:1.45;">A program is an executable file on this computer. One example is a starter for a geth binary. Publishing stores the name, the id, and the file. It costs 1 DAI, the same as publishing a skill. Unity is built into the node as the space.</div>
+            <div style="font-size:12px;color:#71717a;line-height:1.45;">A program is an executable file on this computer. One example is a starter for a geth binary. Publishing stores the name, the id, and the file. It costs 0.01 DAI, the same as publishing a skill. Unity is built into the node as the space.</div>
             <div>
               <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-bottom:4px;">NAME</div>
               <input id="program-publish-title" type="text" placeholder="Geth starter" oninput="onProgramTitleInput()" style="width:100%;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:6px;padding:8px 10px;color:#e5e7eb;font-size:12px;box-sizing:border-box;">
@@ -1817,7 +1817,7 @@
               </div>
               <div id="program-file-status" style="font-size:10px;color:#71717a;margin-top:4px;line-height:1.4;">The node hashes this file when you publish. The file stays on this computer.</div>
             </div>
-            <div style="font-size:11px;color:#d97706;background:#1a1206;border:1px solid #3a2a0a;border-radius:4px;padding:8px 10px;">Publishing costs 1 DAI from this wallet.</div>
+            <div style="font-size:11px;color:#d97706;background:#1a1206;border:1px solid #3a2a0a;border-radius:4px;padding:8px 10px;">Publishing costs 0.01 DAI from this wallet.</div>
             <button type="button" onclick="offerProgramPublish()" style="width:100%;padding:10px;background:#1a1206;color:#fbbf24;border:1px solid #92400e;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;">Review</button>
             <div id="program-form-status" style="font-size:11px;min-height:16px;"></div>
             <div id="program-publish-card" style="display:none;background:#1a1206;border:1px solid #92400e;border-radius:6px;padding:10px;">
@@ -1826,7 +1826,7 @@
               <div id="program-publish-status" style="font-size:11px;color:#9ca3af;min-height:16px;margin:6px 0;"></div>
               <div style="display:flex;gap:6px;">
                 <button id="program-publish-cancel" type="button" onclick="hideProgramPublish()" style="flex:1;padding:8px;background:#1a1a1a;color:#9ca3af;border:1px solid #2a2a2a;border-radius:4px;cursor:pointer;font-size:12px;">Cancel</button>
-                <button id="program-publish-confirm" type="button" onclick="confirmProgramPublish()" style="flex:1;padding:8px;background:#92400e;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px;">Publish for 1 DAI</button>
+                <button id="program-publish-confirm" type="button" onclick="confirmProgramPublish()" style="flex:1;padding:8px;background:#92400e;color:#fff;border:none;border-radius:4px;cursor:pointer;font-size:12px;">Publish for 0.01 DAI</button>
               </div>
             </div>
             <div style="font-size:10px;color:#666;letter-spacing:0.1em;margin-top:8px;">ON THIS COMPUTER</div>
@@ -1841,7 +1841,7 @@
               <div class="panel-eyebrow" data-i18n="skills.title" style="margin-bottom:0;">SKILLS</div>
               <span class="studio-hint">
                 <button type="button" class="studio-hint-btn" aria-label="How to use skills">?</button>
-                <span class="studio-hint-pop">A skill is a small program the model can run. Turn it on to run it on this node. Submit sets the id, the language, the triggers, and the endpoints. JavaScript runs in the sandbox. The other languages run as an exec job, and the compiled ones need a session channel. Submitting costs 1 DAI.</span>
+                <span class="studio-hint-pop">A skill is a small program the model can run. Turn it on to run it on this node. Submit sets the id, the language, the triggers, and the endpoints. JavaScript runs in the sandbox. The other languages run as an exec job, and the compiled ones need a session channel. Submitting costs 0.01 DAI.</span>
               </span>
             </div>
             <div style="display:flex;gap:0.5rem;">
@@ -1894,7 +1894,7 @@
 
           <!-- Submit view -->
           <div id="skills-submit-view" style="display:none;flex-direction:column;gap:0.75rem;">
-            <div style="font-size:11px;color:#d97706;background:#1a1206;border:1px solid #3a2a0a;border-radius:4px;padding:8px 10px;" data-i18n="skills.cost_warn">Proposing a public skill costs 1 DAI deducted from your wallet.</div>
+            <div style="font-size:11px;color:#d97706;background:#1a1206;border:1px solid #3a2a0a;border-radius:4px;padding:8px 10px;" data-i18n="skills.cost_warn">Proposing a public skill costs 0.01 DAI deducted from your wallet.</div>
             <div style="font-size:10px;color:#444;letter-spacing:0.1em;" data-i18n="skills.id_lbl">SKILL ID</div>
             <input id="skill-id-input" type="text" placeholder="e.g. arena_social_activity"
                    style="background:#111;border:1px solid #252525;border-radius:4px;color:#e5e7eb;font-size:12px;padding:8px 10px;outline:none;width:100%;box-sizing:border-box;" />
@@ -1955,7 +1955,7 @@
                   <span class="studio-hint-pop">Choose a file on this computer. The title and the one-line description tell the model what it is before it reads the bytes. Local stays here. Leased answers a query and does not hand out the file. Public can be read by another node. Turn the file on before a job can use it.</span>
                 </span>
               </div>
-              <div style="font-size:10px;color:#444;margin-bottom:8px;">The original bytes stay on this node. There is no Hugging Face conversion.</div>
+              <div style="font-size:10px;color:#444;margin-bottom:8px;">The original bytes stay on this node. There is no Hugging Face conversion. Adding a file costs 0.01 DAI.</div>
               <input id="local-dataset-title" type="text" placeholder="Title"
                      style="width:100%;box-sizing:border-box;background:#0a0a0a;border:1px solid #1a1a1a;border-radius:4px;padding:5px 8px;color:#ccc;font-size:11px;outline:none;margin-bottom:6px;">
               <input id="local-dataset-description" type="text" placeholder="One-line description"
@@ -2194,31 +2194,9 @@
         </div>
       </div>
 
-      <!-- BLOCKCHAIN EXPLORER -->
-      <div class="panel" id="explorer-panel" style="flex-direction:column;height:100%;overflow:hidden;">
-        <!-- Search bar -->
-        <div style="padding:10px 12px 6px;border-bottom:1px solid #111;">
-          <div style="display:flex;gap:6px;">
-            <input id="explorer-search-input" type="text" placeholder="Search by address, tx hash, or block height…"
-                   style="flex:1;background:#111;border:1px solid #252525;border-radius:6px;color:#e5e7eb;font-size:12px;font-family:monospace;padding:8px 10px;outline:none;"
-                   onkeydown="if(event.key==='Enter')explorerSearch()" />
-            <button onclick="explorerSearch()" style="padding:8px 14px;border:none;background:#22c55e;color:#000;border-radius:6px;font-weight:600;font-size:12px;font-family:monospace;cursor:pointer;">Search</button>
-          </div>
-        </div>
-        <!-- Tabs: recent blocks / search results -->
-        <div style="display:flex;margin:6px 12px 0;border-radius:6px;overflow:hidden;border:1px solid #1e1e1e;flex-shrink:0;">
-          <button id="explorer-tab-blocks" onclick="explorerShowTab('blocks')"
-                  style="flex:1;padding:5px;font-size:10px;font-family:monospace;border:none;background:#166534;color:#22c55e;font-weight:600;cursor:pointer;">BLOCKS</button>
-          <button id="explorer-tab-result" onclick="explorerShowTab('result')"
-                  style="flex:1;padding:5px;font-size:10px;font-family:monospace;border:none;background:#111;color:#555;cursor:pointer;">RESULT</button>
-        </div>
-        <div id="explorer-blocks-view" style="flex:1;overflow-y:auto;padding:8px 12px 12px;display:flex;flex-direction:column;gap:5px;"></div>
-        <div id="explorer-result-view" style="flex:1;overflow-y:auto;padding:8px 12px 12px;display:none;flex-direction:column;gap:8px;"></div>
-      </div>
-
       <!-- WEB EXPLORER -->
-      <div class="panel" id="web-panel">
-        <div class="web-toolbar">
+      <div class="panel active" id="web-panel">
+        <!-- <div class="web-toolbar">
           <button type="button" class="web-home" onclick="webHome()" title="Your space">Home</button>
           <button type="button" onclick="webBack()" title="Back">←</button>
           <button type="button" onclick="webForward()" title="Forward">→</button>
@@ -2228,7 +2206,7 @@
                  data-i18n-placeholder="web.placeholder"
                  onkeydown="if(event.key==='Enter')webGo()" />
           <button type="button" onclick="webGo()" data-i18n="web.go">Go</button>
-        </div>
+        </div> -->
         <div id="web-slot">
           <iframe id="web-frame" name="dai-explorer" title="Explorer" allow="fullscreen; clipboard-write"></iframe>
         </div>

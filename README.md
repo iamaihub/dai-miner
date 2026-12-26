@@ -136,7 +136,7 @@ The **space** is the owner's world on the computer that runs the node. Home in t
 
 A **shared file** opens as a page. HTML is a page, Markdown is Markdown, plain text is text, and a PDF is a PDF. Studio lists files under Files. `POST /api/datasets` is local and keeps the original bytes. When a job names a file by id, title, or filename, the node adds that file's text to the prompt (up to 6000 characters across the related files).
 
-A **program** is an executable file on the owner's computer. Publishing is local, costs 1 DAI, and needs `confirmed: true`. There is no kind to choose. One example is a starter for a geth binary. Chat on that node can use the local Ethereum RPC that starter exposes. The miner does not ship a geth node. A page you want to read is a shared file, not a program. Running the executable needs a program allowance and a session channel. Pixels are not in blocks. The chain settles DAI.
+A **program** is an executable file on the owner's computer. Publishing is local, costs 0.01 DAI, and needs `confirmed: true`. There is no kind to choose. One example is a starter for a geth binary. Chat on that node can use the local Ethereum RPC that starter exposes. The miner does not ship a geth node. A page you want to read is a shared file, not a program. Running the executable needs a program allowance and a session channel. Pixels are not in blocks. The chain settles DAI.
 
 ## What Syncs Between Nodes
 
@@ -377,13 +377,13 @@ SDKs: `estimate()` in the JS, Python, Rust, Kotlin and Swift SDKs wraps this end
 
 Skills are on-demand agent modules that extend what miners can compute. Builtin skills include `dai_identity`, `read_farcaster`, `read_zora`, `read_paragraph`, `code_audit`, and `web_search`.
 
-**Economics:** publishing a public skill costs **1 DAI**. A skill with code still runs `code_audit` before it is gossiped. A knowledge-only skill publishes immediately. There is no graduation stake. Every node stores a synced skill. This node runs it only when the enable switch is on. Builtin skills that ship with the node stay sandboxed JavaScript.
+**Economics:** publishing a public skill costs **0.01 DAI**. A skill with code still runs `code_audit` before it is gossiped. A knowledge-only skill publishes immediately. There is no graduation stake. Every node stores a synced skill. This node runs it only when the enable switch is on. Builtin skills that ship with the node stay sandboxed JavaScript.
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/skills` | Skills stored on this node. Each row has `enabled`. `economics.proposeFeeDai` is 1. |
+| `GET /api/skills` | Skills stored on this node. Each row has `enabled`. `economics.proposeFeeDai` is 0.01. |
 | `GET /api/skills/prefs` | The enable set for this node |
-| `POST /api/skills/propose` | Propose a skill `{manifest, code, private}` — **1 DAI** for a public proposal |
+| `POST /api/skills/propose` | Propose a skill `{manifest, code, private}` — **0.01 DAI** for a public proposal |
 | `POST /api/skills/:id/enable` and `/disable` | The run gate on this node |
 | `POST /api/skills/:id/stake` and `/unstake` | Removed. Both return **410**. |
 

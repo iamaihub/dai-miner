@@ -1,0 +1,14 @@
+{
+  "dependencies": {
+    "com.moonsharp.interpreter": "file:com.moonsharp.interpreter",
+    "com.unity.addressables": "2.2.2",
+    "com.unity.cloud.gltfast": "6.8.0",
+    "com.unity.modules.androidjni": "1.0.0",
+    "com.unity.modules.assetbundle": "1.0.0",
+    "com.unity.modules.imageconversion": "1.0.0",
+    "com.unity.modules.imgui": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.unitywebrequest": "1.0.0",
+    "com.unity.modules.unitywebrequesttexture": "1.0.0"
+  }
+}
