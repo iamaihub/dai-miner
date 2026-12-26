@@ -23,6 +23,19 @@ export function feedbackSignBytes({ jobId, minerAddress, requesterAddress, stars
   return JSON.stringify({ jobId, minerAddress, requesterAddress, stars, penalty });
 }
 
+/**
+ * Who a rating is about.
+ * A delivered job result names its worker. A job that exists but has no
+ * result yet stays pending. A chat reply never becomes a job, so the rating
+ * is about this node and must not enter the chain.
+ */
+export function resolveFeedbackMiner({ worker, hasJobRecord, localMiner }) {
+  if (worker) return { minerAddress: String(worker), chatOnly: false, pending: false };
+  if (hasJobRecord) return { minerAddress: null, chatOnly: false, pending: true };
+  if (localMiner) return { minerAddress: String(localMiner), chatOnly: true, pending: false };
+  return { minerAddress: null, chatOnly: false, pending: false };
+}
+
 export function scaleProposerReward(proposerReward, scoreHundredths = REPUTATION_START) {
   const score = Math.floor(Number(scoreHundredths));
   const s = Number.isFinite(score) ? Math.max(0, Math.min(REPUTATION_START, score)) : REPUTATION_START;

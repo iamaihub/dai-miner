@@ -13,6 +13,7 @@ import { calculateBlockRewards, PROPOSER_CUT, BLOCK_REWARD_UDAI } from '../src/r
 import {
   feedbackSignBytes,
   penaltyForStars,
+  resolveFeedbackMiner,
   packJobFeedback,
   replayReputation,
   scaleProposerReward,
@@ -22,6 +23,32 @@ import {
 } from '../src/consensus/reputation.js';
 
 const WORKER = 'dai-worker-1';
+
+describe('resolveFeedbackMiner', () => {
+  it('keeps a delivered job on its worker', () => {
+    expect(resolveFeedbackMiner({
+      worker: 'dai-worker', hasJobRecord: true, localMiner: 'dai-local',
+    })).toEqual({ minerAddress: 'dai-worker', chatOnly: false, pending: false });
+  });
+
+  it('waits when the job exists and the result has no worker yet', () => {
+    expect(resolveFeedbackMiner({
+      worker: null, hasJobRecord: true, localMiner: 'dai-local',
+    })).toEqual({ minerAddress: null, chatOnly: false, pending: true });
+  });
+
+  it('rates a chat reply against this node and keeps it off the chain', () => {
+    expect(resolveFeedbackMiner({
+      worker: '', hasJobRecord: false, localMiner: 'dai-local',
+    })).toEqual({ minerAddress: 'dai-local', chatOnly: true, pending: false });
+  });
+
+  it('has nobody to sign for when this node has no wallet', () => {
+    expect(resolveFeedbackMiner({
+      worker: null, hasJobRecord: false, localMiner: '',
+    })).toEqual({ minerAddress: null, chatOnly: false, pending: false });
+  });
+});
 
 function result(requestId, minerWallet, tokens = 1) {
   const sr = new ScanResult({

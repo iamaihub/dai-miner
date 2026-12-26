@@ -28,6 +28,7 @@ import {
   verifyFeedbackSignature,
   feedbackSignBytes,
   penaltyForStars,
+  resolveFeedbackMiner,
   REPUTATION_FLOOR,
 } from './consensus/reputation.js';
 import { selectHardwareRow, readHardwareReport } from './compute/hardware-row.js';
@@ -2088,11 +2089,14 @@ export class DAIMinerNode {
               res.statusCode = 400;
               return res.end(JSON.stringify({ error: 'jobId and stars (1-5) required' }));
             }
-            const minerAddress = this._workerForJob(jobId);
-            if (!minerAddress) {
+            const target = this._feedbackTarget(jobId);
+            if (!target.minerAddress) {
               res.statusCode = 404;
-              return res.end(JSON.stringify({ error: 'job result has no worker yet' }));
+              return res.end(JSON.stringify({
+                error: target.pending ? 'job result has no worker yet' : 'local wallet not found',
+              }));
             }
+            const minerAddress = target.minerAddress;
             let wallet = this.identityWallet;
             if (wallet) wallet = this.walletManager.ensureCanonicalAddress(wallet);
             const requesterAddress = wallet?.address
@@ -2108,6 +2112,7 @@ export class DAIMinerNode {
             const bytes = feedbackSignBytes({ jobId, minerAddress, requesterAddress, stars, penalty });
             return res.end(JSON.stringify({
               jobId, minerAddress, requesterAddress, stars, penalty,
+              ...(target.chatOnly ? { chatOnly: true } : {}),
               signature: wallet.sign(bytes),
               signingPublicKey: wallet.signingPublicKey,
             }));
@@ -2902,11 +2907,18 @@ export class DAIMinerNode {
             }
             const rating = stars >= 4 ? 'positive' : stars <= 2 ? 'negative' : 'neutral';
             const rec = this._getJobRecord(jobId);
-            const minerAddress = this._workerForJob(jobId);
-            if (!minerAddress) {
+            const target = this._feedbackTarget(jobId);
+            // A chat reply has no chain worker. Only this machine may record it,
+            // and it teaches the brain without a reputation transition.
+            if (!target.minerAddress || (target.chatOnly && !isTrulyLocalRequest(req))) {
               res.statusCode = 404;
-              return res.end(JSON.stringify({ error: 'job result has no worker yet' }));
+              return res.end(JSON.stringify({
+                error: target.pending || target.chatOnly
+                  ? 'job result has no worker yet'
+                  : 'local wallet not found',
+              }));
             }
+            const minerAddress = target.minerAddress;
             if (!requesterAddress) {
               res.statusCode = 400;
               return res.end(JSON.stringify({ error: 'requesterAddress required' }));
@@ -2954,12 +2966,15 @@ export class DAIMinerNode {
             }
             if (stepId != null && String(stepId).trim()) transition.stepId = String(stepId).trim();
             feedbackStore.apply(transition);
-            this.pendingBrainTransitions.push(transition);
-            this._persistPendingTransitions();
-            this.gossip.publish('job-feedback', transition).catch(() => {});
+            if (!target.chatOnly) {
+              this.pendingBrainTransitions.push(transition);
+              this._persistPendingTransitions();
+              this.gossip.publish('job-feedback', transition).catch(() => {});
+            }
             res.end(JSON.stringify({
               ok: true, jobId, rating, stars, penalty,
-              reputationAfter: transition.reputationAfter, minerAddress,
+              ...(target.chatOnly ? { chatOnly: true } : { reputationAfter: transition.reputationAfter }),
+              minerAddress,
               stepId: transition.stepId || null,
             }));
 
@@ -8801,6 +8816,14 @@ export class DAIMinerNode {
     for (const t of block.stateTransitions || []) {
       if (t?.type === 'job-feedback' && !feedbackStore.getByJob(t.jobId)) feedbackStore.apply(t);
     }
+  }
+
+  _feedbackTarget(jobId) {
+    return resolveFeedbackMiner({
+      worker: this._workerForJob(jobId),
+      hasJobRecord: !!this._getJobRecord(jobId),
+      localMiner: this.config?.wallet || this.config?.daiWallet || null,
+    });
   }
 
   _workerForJob(jobId) {
