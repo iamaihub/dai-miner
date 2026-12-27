@@ -1,0 +1,196 @@
+/* DAI Miner as a gaming terminal. Loaded after the app stylesheet.
+   Revert the commit that added this file to put the previous look back. */
+
+:root {
+  --term-bg: #03110a;
+  --term-bg-2: #07160e;
+  --term-ink: #c8ffd4;
+  --term-dim: #6fbf8a;
+  --term-phosphor: #39ff7a;
+  --term-amber: #ffbf3c;
+  --term-line: #1c5c38;
+  --term-font: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+}
+
+html, body {
+  background: var(--term-bg) !important;
+  color: var(--term-ink) !important;
+  font-family: var(--term-font) !important;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.18) 0px,
+    rgba(0, 0, 0, 0.18) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 61;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, 0.45) 100%);
+  box-shadow: inset 0 0 80px rgba(0, 20, 8, 0.55);
+}
+
+.app-layout,
+.content-area,
+.left-sidebar,
+.tab-nav,
+.panel,
+.devices-content,
+.chat-stage {
+  background: var(--term-bg) !important;
+  color: var(--term-ink);
+  font-family: var(--term-font);
+}
+
+.left-sidebar {
+  border-right: 1px solid var(--term-line) !important;
+  box-shadow: inset -12px 0 24px rgba(0, 0, 0, 0.35);
+}
+
+.sidebar-section-label,
+.sb-label,
+.panel-eyebrow,
+.tab-btn,
+.sb-mining-label {
+  font-family: var(--term-font) !important;
+  letter-spacing: 0.16em !important;
+  text-transform: uppercase;
+}
+
+.sidebar-section-label,
+.sb-val.grn,
+.sb-mining-label.active,
+.tab-btn,
+.tab-btn.active,
+.neon,
+.panel-eyebrow {
+  color: var(--term-phosphor) !important;
+}
+
+.sb-val,
+.panel-title,
+.chat-bubble,
+.chat-bubble strong {
+  color: var(--term-ink) !important;
+  font-family: var(--term-font) !important;
+}
+
+.sb-divider,
+.tab-nav,
+.left-sidebar {
+  border-color: var(--term-line) !important;
+}
+
+.tab-nav { border-bottom: 1px solid var(--term-line) !important; }
+.tab-btn {
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.tab-btn.active { border-bottom-color: var(--term-phosphor) !important; }
+.tab-btn:hover { color: #d8ffe4 !important; }
+
+.tab-more-menu,
+.glass,
+.chat-bubble,
+.chat-msg.assistant .chat-bubble,
+.chat-msg.user .chat-bubble,
+.dev-art,
+.status-badge,
+button,
+input,
+textarea,
+select {
+  border-radius: 0 !important;
+}
+
+.tab-more-menu {
+  background: var(--term-bg-2) !important;
+  border: 1px solid var(--term-line) !important;
+}
+
+.chat-msg.user .chat-bubble {
+  background: #0c2a18 !important;
+  color: var(--term-ink) !important;
+  border: 1px solid #1f7a42 !important;
+}
+.chat-msg.assistant .chat-bubble {
+  background: #06140c !important;
+  border: 1px solid var(--term-line) !important;
+  box-shadow: 0 0 0 1px rgba(57, 255, 122, 0.05);
+}
+
+.chat-bubble code,
+.chat-bubble pre {
+  background: #020806 !important;
+  color: var(--term-phosphor) !important;
+  border: 1px solid var(--term-line) !important;
+  border-radius: 0 !important;
+}
+
+input,
+textarea,
+select {
+  background: #020806 !important;
+  color: var(--term-ink) !important;
+  border: 1px solid var(--term-line) !important;
+  font-family: var(--term-font) !important;
+}
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--term-phosphor) !important;
+  outline: 1px solid rgba(57, 255, 122, 0.35);
+}
+
+button {
+  font-family: var(--term-font) !important;
+  letter-spacing: 0.06em;
+}
+
+.sb-toggle {
+  background: #062012 !important;
+  color: var(--term-phosphor) !important;
+  border-color: var(--term-line) !important;
+  border-radius: 0 !important;
+}
+
+.mining-dot { border-radius: 50% !important; }
+.mining-dot.active {
+  background: var(--term-phosphor) !important;
+  box-shadow: 0 0 8px var(--term-phosphor);
+}
+
+.warning-box {
+  background: #1a1204 !important;
+  border: 1px solid var(--term-amber) !important;
+  color: var(--term-amber) !important;
+  border-radius: 0 !important;
+}
+
+.status-badge.human { color: var(--term-phosphor) !important; border-color: var(--term-phosphor) !important; }
+.status-badge.ai { color: #ff6b6b !important; }
+.status-badge.uncertain { color: var(--term-amber) !important; }
+
+.font-display {
+  font-family: var(--term-font) !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.04em;
+}
+
+/* Keep the scanlines from eating clicks, including over the explorer frame. */
+#web-frame { background: #000 !important; }
