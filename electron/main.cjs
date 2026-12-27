@@ -709,7 +709,7 @@ ipcMain.handle('rpc:save-etherscan-key', async (_event, apiKey) => {
 });
 
 // =====================================================
-// External AI Providers (Claude / OpenAI / Grok / custom)
+// External AI Providers (Claude / OpenAI / Grok / Gemini / DeepSeek / Alisa / custom)
 // =====================================================
 
 ipcMain.handle('ai-providers:get', async () => {
@@ -720,7 +720,7 @@ ipcMain.handle('ai-providers:get', async () => {
   return config.aiProviders || {};
 });
 
-ipcMain.handle('ai-providers:save', async (_event, { id, apiKey, model, baseUrl, enabled }) => {
+ipcMain.handle('ai-providers:save', async (_event, { id, apiKey, model, baseUrl, enabled, folderId }) => {
   const fs = require('fs');
   const CONFIG_PATH = path.join(os.homedir(), '.dai-miner', 'config.json');
 
@@ -735,6 +735,7 @@ ipcMain.handle('ai-providers:save', async (_event, { id, apiKey, model, baseUrl,
     model: model || '',
     baseUrl: baseUrl || '',
     enabled: !!enabled,
+    folderId: folderId || '',
   };
 
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));

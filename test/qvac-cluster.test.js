@@ -12,7 +12,7 @@ import { createRequire } from 'module';
 import path from 'path';
 import { pathToFileURL } from 'url';
 const require = createRequire(import.meta.url);
-const { buildClusterModelConfig, configureCluster, clusterView, llmHardwareNumbers } = require('../src/checker/utils/qvac-models.js');
+const { buildClusterModelConfig, configureCluster, clusterView, llmHardwareNumbers, modelConfigForLoad } = require('../src/checker/utils/qvac-models.js');
 const sdkRoot = path.resolve(path.dirname(require.resolve('@qvac/sdk')), '../..');
 const schemaUrl = pathToFileURL(path.join(
   sdkRoot,
@@ -76,6 +76,26 @@ describe('llmHardwareNumbers', () => {
     })).toEqual({ device: 'cpu', gpu_layers: 0, ctx_size: 2048, parallel: 1 });
     expect(llmHardwareNumbers({ parallel: '0', gpu_layers: 99, ctx_size: 4096 }).parallel).toBe(1);
     expect(llmHardwareNumbers({}).ctx_size).toBe(2048);
+  });
+});
+
+describe('modelConfigForLoad', () => {
+  it('does not send verbosity to whisper, which rejects that key', async () => {
+    const whisperUrl = pathToFileURL(path.join(
+      sdkRoot,
+      'node_modules/@qvac/inference/dist/schemas/transcription-config.js',
+    )).href;
+    const { whisperConfigSchema } = await import(whisperUrl);
+    const cfg = modelConfigForLoad('whispercpp-transcription', { verbosity: 0 });
+    expect(cfg).toEqual({});
+    expect(whisperConfigSchema.partial().strict().safeParse(cfg).success).toBe(true);
+    expect(whisperConfigSchema.partial().strict().safeParse({ verbosity: 0 }).success).toBe(false);
+  });
+
+  it('keeps verbosity on the llama-family loads that accept it', () => {
+    expect(modelConfigForLoad('llamacpp-embedding', { device: 'cpu' })).toEqual({ device: 'cpu', verbosity: 0 });
+    expect(modelConfigForLoad('llm', {})).toEqual({ verbosity: 0 });
+    expect(modelConfigForLoad('sdcpp-generation', { verbosity: 2 }).verbosity).toBe(2);
   });
 });
 

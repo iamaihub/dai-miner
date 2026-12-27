@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="exp-human">
+<html lang="en" class="exp-tab-space">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -344,47 +344,6 @@
     .tree-pager .xtab { background: transparent; border: none; color: var(--ink); }
     .tree-pager .xtab:hover { color: var(--accent); }
 
-    .exp-wifi { display: flex; flex-direction: column; min-height: calc(100vh - 220px); }
-    html.exp-embedded .exp-wifi { min-height: 70vh; }
-    .exp-wifi-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .exp-wifi-top h2 { margin: 10px 0; font-size: 32px; line-height: 1; }
-    .exp-wifi-stage { position: relative; flex: 1 1 auto; min-height: 460px; }
-    .exp-wifi-map { position: absolute; inset: 0; background: #d5e2d8; border-radius: 16px; overflow: hidden; touch-action: none; }
-    #exp-wifi-tiles, #exp-wifi-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-    .exp-wifi-zoom { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; flex-direction: column; gap: 6px; }
-    .exp-wifi-zoom button, .exp-wifi-foot button {
-      font: inherit; background: #fff; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
-    }
-    .exp-wifi-zoom button { width: 36px; height: 36px; font-size: 20px; }
-    .exp-wifi-attr { position: absolute; left: 10px; bottom: 8px; z-index: 3; margin: 0; font-size: 12px; color: #334; background: rgba(255,255,255,0.8); padding: 2px 6px; border-radius: 6px; }
-    .exp-wifi-hint { position: absolute; top: 12px; left: 12px; z-index: 3; margin: 0; background: #fff; border-radius: 10px; padding: 8px 12px; }
-    .exp-wifi-list { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
-    .exp-wifi-row {
-      display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
-      background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; cursor: pointer; font: inherit; color: inherit;
-    }
-    .exp-wifi-row span { color: var(--muted); font-size: 14px; }
-    .exp-wifi-form { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
-    .exp-wifi-form label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
-    .exp-wifi-form input, .exp-wifi-form select, .exp-wifi-form textarea {
-      font: inherit; font-size: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: inherit;
-    }
-    .exp-wifi-detail {
-      position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 4; max-height: 48%; overflow: auto;
-      background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
-    }
-    .exp-wifi-detail h3 { margin: 0 0 8px; font-size: 22px; }
-    .exp-wifi-detail dl { display: grid; grid-template-columns: 120px 1fr; gap: 4px 10px; margin: 0 0 10px; }
-    .exp-wifi-detail dt { color: var(--muted); }
-    .exp-wifi-detail dd { margin: 0; word-break: break-word; }
-    .exp-wifi-foot {
-      position: sticky; bottom: 0; z-index: 6; display: flex; gap: 14px; align-items: center; justify-content: center;
-      padding: 12px 0 2px; background: var(--bg, #fff);
-    }
-    .exp-wifi-foot button { border: none; background: none; font-size: 20px; color: var(--muted); padding: 4px 2px; }
-    .exp-wifi-foot button.is-on { color: var(--ink, #171717); }
-    .exp-wifi-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-    #wifi-error { color: #b91c1c; margin: 0; }
 
     body.exp-immersive > nav,
     body.exp-immersive .mobile-drawer,
@@ -437,28 +396,91 @@
       display: block; box-sizing: border-box; padding-top: 12px !important; padding-bottom: 24px;
       -webkit-overflow-scrolling: touch;
     }
-    html.exp-embedded.exp-tab-space, html.exp-embedded.exp-tab-space body { background: #0A0C0D; }
+    html.exp-embedded.exp-tab-space, html.exp-embedded.exp-tab-space body { background: #000; }
     html.exp-embedded.exp-tab-space main {
-      overflow: hidden !important; display: flex; flex-direction: column; background: #0A0C0D; max-width: none;
+      overflow: hidden !important; display: flex; flex-direction: column; background: #000; max-width: none;
     }
-    html.exp-tab-space, html.exp-tab-space body { background: #0A0C0D; color: #e7e5e0; }
-    html.exp-tab-space main { background: #0A0C0D; max-width: none; }
+    html.exp-tab-space, html.exp-tab-space body { background: #000; color: #e7e5e0; height: 100%; overflow: hidden; }
+    html.exp-tab-space main { background: #000; max-width: none; margin: 0; height: 100%; overflow: hidden !important; padding: 0 !important; }
+    html.exp-tab-space body > nav,
+    html.exp-tab-space .mobile-drawer,
+    html.exp-tab-space body > footer,
+    html.exp-tab-space .exp-head,
+    html.exp-tab-space main > p.muted { display: none !important; }
+    /* Tabs stay on the sky, out of the layout, with no underline. A pointer
+       at the top center brings them back. A touch screen keeps them visible. */
     html.exp-tab-space .exp-modebar,
     html.exp-tab-space body.exp-immersive .exp-modebar {
-      background: transparent; border-bottom-color: transparent;
+      position: fixed; top: 0; left: 50%; right: auto; transform: translateX(-50%);
+      z-index: 45; width: max-content; max-width: calc(100% - 8rem);
+      margin: 0; padding: 8px 12px 14px; border: 0; background: transparent;
+      opacity: 0; transition: opacity .12s linear;
     }
-    html.exp-tab-space .exp-mode { color: #9aa3a8; }
-    html.exp-tab-space .exp-mode.active { color: #f4f1e8; border-bottom-color: #f4f1e8; }
+    html.exp-tab-space .exp-modebar:hover,
+    html.exp-tab-space .exp-modebar:focus-within { opacity: 1; }
+    @media (hover: none) {
+      html.exp-tab-space .exp-modebar { opacity: 0.9; }
+    }
+    @media (max-width: 700px) {
+      html.exp-tab-space .exp-modebar { top: auto; bottom: 12px; opacity: 0.9; }
+    }
+    html.exp-tab-space .exp-mode { color: #c5ccd0; }
+    html.exp-tab-space .exp-mode,
+    html.exp-tab-space .exp-mode.active { color: #f4f1e8; border-bottom-color: transparent; }
     html.exp-tab-space header, html.exp-tab-space .exp-mode-sep { color: #6d767c; }
-    #exp-constellation { position: relative; margin-top: 8px; height: calc(100vh - 150px); min-height: 420px; background: #0A0C0D; border-radius: 16px; overflow: hidden; }
+    #exp-constellation { position: relative; margin-top: 8px; height: calc(100vh - 150px); min-height: 420px; background: #000; border-radius: 16px; overflow: hidden; }
     html.exp-embedded #exp-constellation { flex: 1 1 auto; height: auto; min-height: 0; margin-top: 8px; border-radius: 0; }
-    #exp-sky { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: default; }
+    html.exp-tab-space #exp-constellation {
+      position: fixed; inset: 0; z-index: 40; width: auto; height: auto;
+      min-height: 0; margin: 0; border-radius: 0; background: #000;
+    }
+    /* Exit leaves the sky full-window and brings the explorer chrome back. */
+    html.exp-tab-space.exp-sky-window,
+    html.exp-tab-space.exp-sky-window body { height: auto; overflow: auto; }
+    html.exp-tab-space.exp-sky-window main {
+      height: auto; overflow: visible !important; max-width: 72rem;
+      margin-left: auto; margin-right: auto; padding: 6rem 1rem 5rem !important;
+    }
+    @media (min-width: 640px) {
+      html.exp-tab-space.exp-sky-window main { padding: 7rem 2rem 5rem !important; }
+    }
+    html.exp-embedded.exp-tab-space.exp-sky-window main {
+      display: flex; flex-direction: column; max-width: none; margin: 0;
+      height: 100% !important; overflow: hidden !important; padding: 12px 16px 16px !important;
+    }
+    html.exp-tab-space.exp-sky-window body > nav,
+    html.exp-tab-space.exp-sky-window body > footer,
+    html.exp-tab-space.exp-sky-window main > p.muted { display: block !important; }
+    html.exp-tab-space.exp-sky-window .exp-head { display: flex !important; }
+    html.exp-tab-space.exp-sky-window .mobile-drawer { display: none !important; }
+    html.exp-tab-space.exp-sky-window .mobile-drawer.open { display: flex !important; }
+    html.exp-embedded.exp-tab-space.exp-sky-window body > nav,
+    html.exp-embedded.exp-tab-space.exp-sky-window body > footer { display: none !important; }
+    html.exp-tab-space.exp-sky-window .exp-modebar,
+    html.exp-tab-space.exp-sky-window body.exp-immersive .exp-modebar {
+      position: static; left: auto; right: auto; top: auto; bottom: auto; transform: none;
+      z-index: auto; width: auto; max-width: none; opacity: 1;
+      margin-top: 18px; padding: 0; border-bottom: 1px solid transparent;
+    }
+    html.exp-tab-space.exp-sky-window #exp-constellation {
+      position: relative; inset: auto; z-index: auto; width: auto;
+      height: calc(100vh - 150px); min-height: 420px; margin-top: 8px; border-radius: 16px;
+    }
+    html.exp-embedded.exp-tab-space.exp-sky-window #exp-constellation {
+      flex: 1 1 auto; height: auto; min-height: 0; margin-top: 8px; border-radius: 0;
+    }
+    html.exp-tab-space.exp-sky-window #exp-sky-exit { display: none !important; }
+    #exp-sky { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
     .exp-sky-addr {
-      position: absolute; top: 12px; left: 14px; z-index: 2; max-width: calc(100% - 140px);
+      position: absolute; top: 12px; left: 14px; z-index: 2; max-width: calc(100% - 260px);
       color: #f4f1e8; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 14px; line-height: 1.35; word-break: break-all;
     }
-    .exp-sky-visit { position: absolute; top: 12px; right: 14px; z-index: 2; }
+    .exp-sky-actions {
+      position: absolute; top: 12px; right: 14px; z-index: 3;
+      display: flex; gap: 8px; align-items: center;
+    }
+    .exp-sky-actions .exp-sky-visit { position: static; }
     .exp-sky-nav {
       position: absolute; top: 50%; transform: translateY(-50%); left: 12px; z-index: 2;
       width: 44px; height: 44px; border-radius: 10px; cursor: pointer;
@@ -467,11 +489,11 @@
     }
     .exp-sky-nav-next { left: auto; right: 12px; }
     .exp-sky-nav:disabled { opacity: 0.35; cursor: default; }
-    /* .exp-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 8px; z-index: 2; }
+    .exp-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 8px; z-index: 2; }
     .exp-zoom button {
       font: inherit; font-size: 20px; width: 42px; height: 42px; border-radius: 10px; cursor: pointer;
       background: #14181b; color: #f4f1e8; border: 1px solid #2a3238;
-    } */
+    }
     .exp-modal {
       position: fixed; inset: 0; z-index: 80; background: rgba(10,12,13,0.72);
       display: flex; align-items: safe center; justify-content: safe center; padding: 18px;
@@ -516,7 +538,6 @@
         <a href="./" class="text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.explorer">Explorer</a>
         <a href="../wallet/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.wallet">Wallet</a>
         <a href="../framework.html" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.framework">Framework</a>
-        <a href="/sici/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.sici">SICI</a>
         <a href="../blog/" class="hover:text-[#16a34a] transition whitespace-nowrap" data-i18n="nav.blog">Blog</a>
         <div data-i18n-switch></div>
       </div>
@@ -528,7 +549,6 @@
     <a href="./" data-i18n="nav.explorer">Explorer</a>
     <a href="../wallet/" data-i18n="nav.wallet">Wallet</a>
     <a href="../framework.html" data-i18n="nav.framework">Framework</a>
-    <a href="/sici/" data-i18n="nav.sici">SICI</a>
     <a href="../blog/" data-i18n="nav.blog">Blog</a>
     <div data-i18n-switch style="padding:14px 0"></div>
   </div>
@@ -559,11 +579,14 @@
       <div class="exp-sky-addr" id="exp-sky-addr"></div>
       <button type="button" class="exp-sky-nav" id="exp-sky-prev" aria-label="Previous address" disabled>&lt;</button>
       <button type="button" class="exp-sky-nav exp-sky-nav-next" id="exp-sky-next" aria-label="Next address" disabled>&gt;</button>
-      <button type="button" class="exp-home-btn exp-sky-visit" id="exp-sky-visit" data-i18n="exp.sky.visit">Visit</button>
-      <!-- <div class="exp-zoom">
+      <div class="exp-sky-actions">
+        <button type="button" class="exp-home-btn" id="exp-sky-exit" data-i18n="exp.fullscreen.exit">Exit</button>
+        <button type="button" class="exp-home-btn exp-sky-visit" id="exp-sky-visit" data-i18n="exp.sky.visit">Visit</button>
+      </div>
+      <div class="exp-zoom">
         <button type="button" id="exp-zoom-in" aria-label="Zoom in">+</button>
         <button type="button" id="exp-zoom-out" aria-label="Zoom out">−</button>
-      </div> -->
+      </div>
     </section>
 
     <section id="exp-human" role="tabpanel" aria-labelledby="mode-apps" hidden>
@@ -585,15 +608,6 @@
         <p data-i18n="exp.app.poh.desc">Digital identities from a crypto wallet address.</p>
         <span class="exp-open" data-i18n="exp.app.open">Open</span>
       </a>
-      <a class="exp-app" href="https://iamai.kg/sici" target="_blank" rel="noopener noreferrer">
-        <div class="exp-app-top">
-          <span class="exp-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 19V11M10 19V6M16 19V13M21 19V4"/></svg></span>
-          <span class="exp-host">iamai.kg/sici</span>
-        </div>
-        <h2 data-i18n="exp.app.sici.title">SICI</h2>
-        <p data-i18n="exp.app.sici.desc">Superintelligence Compute Index: instant fractional exposure to all companies behind AGI and Robots</p>
-        <span class="exp-open" data-i18n="exp.app.open">Open</span>
-      </a>
       <a class="exp-app" href="https://iamai.kg/thermopolium" target="_blank" rel="noopener noreferrer">
         <div class="exp-app-top">
           <span class="exp-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3c.8 3.4-2.2 4.6-2.2 7.6a4.2 4.2 0 1 0 8.4 0c0-1.8-.9-2.8-.9-4.6 1.8 1.7 3.5 3.6 3.5 7.2A8.8 8.8 0 1 1 7.2 13C7.2 9.2 10 7.2 12 3z"/></svg></span>
@@ -601,15 +615,6 @@
         </div>
         <h2 data-i18n="exp.app.therm.title">Thermopolium</h2>
         <p data-i18n="exp.app.therm.desc">A therm is 100,000 BTU of heat: 105,480,400 joules, or 29.3 kWh. This token is that unit. Holding it is a claim on the energy. Spending it buys inference on Solana.</p>
-        <span class="exp-open" data-i18n="exp.app.open">Open</span>
-      </a>
-      <a class="exp-app" href="#wifi">
-        <div class="exp-app-top">
-          <span class="exp-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 12.5a9 9 0 0 1 14 0"/><path d="M8 15.2a5 5 0 0 1 8 0"/><path d="M12 18.2h.01"/></svg></span>
-          <span class="exp-host">on this device</span>
-        </div>
-        <h2>Community Wifi</h2>
-        <p>Hotspots people share: where the signal reaches, and how to join it.</p>
         <span class="exp-open" data-i18n="exp.app.open">Open</span>
       </a>
         </div>
@@ -714,55 +719,6 @@
           </div>
         </div>
       </div>
-      <section class="exp-wifi" id="exp-wifi" hidden>
-        <div class="exp-wifi-top">
-          <h2>Community Wifi</h2>
-          <a class="exp-home-btn" href="#programs" data-i18n="exp.space.back">Programs</a>
-        </div>
-        <div class="exp-wifi-stage">
-          <div class="exp-wifi-list" id="exp-wifi-list" hidden></div>
-          <div class="exp-wifi-map" id="exp-wifi-map">
-            <div id="exp-wifi-tiles"></div>
-            <canvas id="exp-wifi-canvas"></canvas>
-            <div class="exp-wifi-zoom">
-              <button type="button" id="exp-wifi-zin" aria-label="Zoom in">+</button>
-              <button type="button" id="exp-wifi-zout" aria-label="Zoom out">−</button>
-            </div>
-            <p class="exp-wifi-hint" id="exp-wifi-pickhint" hidden>Click the map where this hotspot can be joined.</p>
-            <p class="exp-wifi-attr">© OpenStreetMap</p>
-          </div>
-          <form class="exp-wifi-form" id="exp-wifi-form" hidden>
-            <label>Name<input id="wifi-name" name="name" required maxlength="80" autocomplete="off"></label>
-            <label>SSID<input id="wifi-ssid" name="ssid" required maxlength="64" autocomplete="off"></label>
-            <label>Password<input id="wifi-password" name="password" maxlength="128" autocomplete="off"></label>
-            <label>Security
-              <select id="wifi-security" name="security">
-                <option value="open">Open</option>
-                <option value="WPA2" selected>WPA2</option>
-                <option value="WPA3">WPA3</option>
-              </select>
-            </label>
-            <label>Latitude<input id="wifi-lat" name="lat" inputmode="decimal" required></label>
-            <label>Longitude<input id="wifi-lng" name="lng" inputmode="decimal" required></label>
-            <label>Range (meters)<input id="wifi-range" name="range" type="number" min="5" max="5000" value="50" required></label>
-            <label>Notes<textarea id="wifi-notes" name="notes" rows="3" maxlength="500"></textarea></label>
-            <label>Contact<input id="wifi-contact" name="contact" maxlength="120" autocomplete="off"></label>
-            <p id="wifi-error" hidden></p>
-            <div class="exp-wifi-actions">
-              <button type="button" class="exp-home-btn" id="wifi-pick">Pick on the map</button>
-              <button type="submit" class="exp-home-btn">Save hotspot</button>
-            </div>
-          </form>
-          <div class="exp-wifi-detail" id="exp-wifi-detail" hidden></div>
-        </div>
-        <div class="exp-wifi-foot" id="exp-wifi-foot">
-          <button type="button" data-wifi="list">List</button>
-          <span aria-hidden="true">|</span>
-          <button type="button" data-wifi="map" class="is-on">Map</button>
-          <span aria-hidden="true">|</span>
-          <button type="button" data-wifi="add">Add</button>
-        </div>
-      </section>
       <section class="exp-verify" id="exp-verify" hidden>
         <h2 data-i18n="exp.verify.title">Get verified</h2>
         <p data-i18n="exp.verify.body">Sign a message with a Solana or an EVM wallet. The dai_identity skill then runs on that wallet. A human score gives this space a blue check.</p>
@@ -876,7 +832,6 @@
 
   <script src="constellation.js" defer></script>
   <script src="space.js" defer></script>
-  <script src="wifi.js" defer></script>
   <script src="explorer.js" defer></script>
 </body>
 </html>

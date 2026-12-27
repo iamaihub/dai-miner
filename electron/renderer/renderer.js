@@ -1825,6 +1825,18 @@ const AI_PROVIDER_DEFS = [
   { id: 'anthropic', label: 'Claude (Anthropic)', defaultModel: 'claude-sonnet-4-6' },
   { id: 'openai',    label: 'OpenAI',             defaultModel: 'gpt-4o-mini' },
   { id: 'xai',       label: 'Grok (xAI)',          defaultModel: 'grok-2-latest' },
+  { id: 'gemini',    label: 'Gemini',              defaultModel: 'gemini-2.5-flash' },
+  { id: 'deepseek',  label: 'DeepSeek',            defaultModel: 'deepseek-chat' },
+  {
+    id: 'alisa',
+    label: 'Alisa (Yandex)',
+    defaultModel: 'aliceai-llm',
+    folder: true,
+    links: [
+      { href: 'https://seyka.ru/api-keys', text: 'API keys' },
+      { href: 'https://alice.yandex.ru/plugins', text: 'Alice plugins' },
+    ],
+  },
 ];
 
 async function initAiProvidersUI() {
@@ -1848,8 +1860,11 @@ async function initAiProvidersUI() {
       </div>
       <input id="ai-${def.id}-model" placeholder="Model (default: ${def.defaultModel})" value="${cfg.model || ''}"
              style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:11px;box-sizing:border-box;">
+      ${def.folder ? `<input id="ai-${def.id}-folder" placeholder="Yandex Cloud folder id" value="${cfg.folderId || ''}"
+             style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:11px;box-sizing:border-box;">` : ''}
       <input id="ai-${def.id}-key" type="password" placeholder="${cfg.apiKey ? '•••••••••••••••••••••••• (key saved)' : 'API key'}"
              style="width:100%;padding:5px;background:#111;color:#ddd;border:1px solid #2a2a2a;border-radius:4px;font-family:monospace;font-size:11px;box-sizing:border-box;">
+      ${def.links ? `<div style="font-size:10px;display:flex;gap:10px;">${def.links.map((link) => `<a href="${link.href}" target="_blank" rel="noopener noreferrer" style="color:#4ade80;">${link.text}</a>`).join('')}</div>` : ''}
       <div style="display:flex;gap:4px;">
         <button id="ai-${def.id}-save" style="flex:1;padding:5px;background:#166534;color:white;border:none;border-radius:4px;cursor:pointer;font-size:11px;">Save</button>
         <button id="ai-${def.id}-remove" style="padding:5px 8px;background:#1a1a1a;color:#888;border:none;border-radius:4px;cursor:pointer;font-size:11px;">Remove</button>
@@ -1864,14 +1879,17 @@ async function initAiProvidersUI() {
       const model   = document.getElementById(`ai-${def.id}-model`).value.trim();
       const keyInput = document.getElementById(`ai-${def.id}-key`);
       const apiKey  = keyInput.value.trim() || cfg.apiKey || '';
+      const folderEl = def.folder ? document.getElementById(`ai-${def.id}-folder`) : null;
+      const folderId = folderEl ? folderEl.value.trim() : (cfg.folderId || '');
 
       status.textContent = 'Saving...';
       status.style.color = '#888';
       try {
-        await window.daiMinerAPI.aiProviders.save({ id: def.id, apiKey, model, enabled });
+        await window.daiMinerAPI.aiProviders.save({ id: def.id, apiKey, model, enabled, folderId });
         status.textContent = 'Saved';
         status.style.color = '#22c55e';
         cfg.apiKey = apiKey;
+        cfg.folderId = folderId;
         if (keyInput.value.trim()) {
           keyInput.value = '';
           keyInput.placeholder = '•••••••••••••••••••••••• (key saved)';
@@ -2802,47 +2820,105 @@ function setChatMicListening(on) {
   btn.setAttribute('aria-pressed', on ? 'true' : 'false');
 }
 
+let chatMicSession = null;
+
+function chatWavBlob(chunks, sampleRate) {
+  let length = 0;
+  for (const chunk of chunks) length += chunk.length;
+  const bytes = new ArrayBuffer(44 + length * 2);
+  const view = new DataView(bytes);
+  const writeStr = (offset, str) => { for (let n = 0; n < str.length; n++) view.setUint8(offset + n, str.charCodeAt(n)); };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, length * 2, true);
+  let offset = 44;
+  for (const samples of chunks) {
+    for (const sample of samples) {
+      const x = Math.max(-1, Math.min(1, sample));
+      view.setInt16(offset, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+      offset += 2;
+    }
+  }
+  return new Blob([bytes], { type: 'audio/wav' });
+}
+
 function stopChatMicRecorder() {
   if (chatMicTimer) { clearTimeout(chatMicTimer); chatMicTimer = null; }
   if (chatMicRecorder && chatMicRecorder.state !== 'inactive') {
     try { chatMicRecorder.stop(); } catch { /* already stopped */ }
   }
+  if (chatMicSession) {
+    const session = chatMicSession;
+    chatMicSession = null;
+    session.finish();
+  }
 }
 
 async function startChatMicRecorder() {
-  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-    throw new Error('Microphone unavailable');
-  }
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone unavailable');
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) throw new Error('Microphone unavailable');
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-    ? 'audio/webm;codecs=opus'
-    : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '');
-  const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+  const ctx = new AC();
+  const source = ctx.createMediaStreamSource(stream);
+  const processor = ctx.createScriptProcessor(4096, 1, 1);
+  const mute = ctx.createGain();
+  mute.gain.value = 0;
   const chunks = [];
-  chatMicRecorder = rec;
-  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-  rec.onstop = async () => {
-    stream.getTracks().forEach((t) => t.stop());
-    chatMicRecorder = null;
-    setChatMicListening(false);
-    const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-    if (!blob.size) return;
-    if (blob.size > 900000) { alert('That recording is too long to transcribe. Try a shorter phrase.'); return; }
-    try {
-      const dataUrl = await blobToDataUrl(blob);
-      const text = await transcribeLocal({ name: 'voice.webm', mime: blob.type || 'audio/webm', dataUrl });
-      if (text) insertChatTranscript(text);
-    } catch (err) {
-      alert(err.message || 'Transcription failed');
+  const step = ctx.sampleRate / 16000;
+  let pos = 0;
+  let done = false;
+  processor.onaudioprocess = (e) => {
+    if (done) return;
+    const input = e.inputBuffer.getChannelData(0);
+    const out = [];
+    let at = pos;
+    while (at < input.length) {
+      out.push(input[Math.floor(at)]);
+      at += step;
     }
+    pos = at - input.length;
+    if (out.length) chunks.push(out);
+  };
+  source.connect(processor);
+  processor.connect(mute);
+  mute.connect(ctx.destination);
+  chatMicSession = {
+    finish: async () => {
+      if (done) return;
+      done = true;
+      try { processor.disconnect(); source.disconnect(); mute.disconnect(); } catch { /* already stopped */ }
+      stream.getTracks().forEach((t) => t.stop());
+      try { ctx.close(); } catch { /* already closed */ }
+      setChatMicListening(false);
+      const blob = chatWavBlob(chunks, 16000);
+      if (!blob.size) return;
+      if (blob.size > 900000) { alert('That recording is too long to transcribe. Try a shorter phrase.'); return; }
+      try {
+        const dataUrl = await blobToDataUrl(blob);
+        const text = await transcribeLocal({ name: 'voice.wav', mime: 'audio/wav', dataUrl });
+        if (text) insertChatTranscript(text);
+      } catch (err) {
+        alert(err.message || 'Transcription failed');
+      }
+    },
   };
   setChatMicListening(true);
-  rec.start();
   chatMicTimer = setTimeout(stopChatMicRecorder, 20000);
 }
 
 function toggleChatMic() {
-  if (chatMicRecorder && chatMicRecorder.state === 'recording') { stopChatMicRecorder(); return; }
+  if (chatMicSession || (chatMicRecorder && chatMicRecorder.state === 'recording')) { stopChatMicRecorder(); return; }
   if (chatMicRec) {
     try { chatMicRec.onend = null; chatMicRec.onerror = null; chatMicRec.stop(); } catch { /* already stopped */ }
     chatMicRec = null;

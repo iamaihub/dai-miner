@@ -21,27 +21,19 @@ test('an address is forty symbol choices after dai', () => {
   assert.equal(sky.nibbles('not-an-address'), null);
 });
 
-test('the constellation is a graph of those forty symbols', () => {
+test('the constellation joins forty particles in address order', () => {
   const sky = loadSky();
+  const slots = sky.nibbles(ADDR);
   const pts = sky.points(ADDR);
   assert.equal(pts.length, 40);
   assert.equal(pts[0].value, 3);
-  assert.equal(pts[0].x, 0);
-  assert.equal(pts[0].y, 3);
-  assert.notDeepEqual(sky.points(ADDR), sky.points('dai' + 'a'.repeat(40)));
-});
-
-test('each slot is an x position and the symbol is the y position', () => {
-  const sky = loadSky();
-  const pts = sky.points('dai9c6d42a6445ee775de7496c22bb591e3f7f3a46c');
-  assert.equal(pts[0].x, 0);
-  assert.equal(pts[0].y, 9);
-  assert.equal(pts[1].x, 1);
-  assert.equal(pts[1].y, 0xc);
-  assert.equal(pts[2].x, 2);
-  assert.equal(pts[2].y, 6);
-  assert.equal(pts[39].x, 39);
-  assert.ok(pts.every(p => p.y >= 0 && p.y <= 15));
+  assert.ok(pts.every((p, i) => p.value === slots[i]));
+  assert.ok(pts.every(p => Number.isFinite(p.x) && Number.isFinite(p.y) && p.value >= 0 && p.value <= 15));
+  assert.deepEqual(sky.points(ADDR), pts);
+  assert.notDeepEqual(pts, sky.points('dai' + 'a'.repeat(40)));
+  const field = sky.particles(ADDR);
+  assert.ok(field.length > 40);
+  assert.ok(field.every(p => p.value >= 0 && p.value <= 15 && Number.isFinite(p.x)));
 });
 
 test('every segment of one address is the same palette color', () => {
@@ -70,6 +62,29 @@ test('previous and next step one address and stop at the ends', () => {
   assert.deepEqual(seen, [-1, 0, 1, 2, 2, 1, 0, 0]);
   assert.equal(sky.start.toString().includes('wheel'), false);
   assert.equal(sky.stop.toString().includes('wheel'), false);
+});
+
+test('zoom frames from one constellation to seven, and only those on screen are built', () => {
+  const sky = loadSky();
+  const frame = sky.frame();
+  assert.equal(frame.min, 1);
+  assert.equal(frame.max, 7);
+  assert.equal(frame.count, 7);
+  const addrs = Array.from({ length: 30 }, (_, i) => (
+    'dai' + (i + 1).toString(16).padStart(40, '0')
+  ));
+  sky.setRows(addrs.map(address => ({ address, balance: 1 })));
+  const wide = sky.warm(1000, 800);
+  assert.ok(wide.constellations >= 3 && wide.constellations <= 7, 'wide ' + wide.constellations);
+  assert.equal(wide.built, wide.constellations);
+  assert.ok(wide.built < 30);
+  assert.equal(sky.zoomBy(100), 1);
+  assert.equal(sky.frame().count, 1);
+  const close = sky.warm(1000, 800);
+  assert.equal(close.constellations, 1);
+  assert.equal(close.built, 1);
+  assert.equal(sky.zoomBy(0.001), 7);
+  assert.equal(sky.frame().count, 7);
 });
 
 test('a dai address shortens to the first three symbols and the last four', () => {

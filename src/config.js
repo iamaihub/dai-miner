@@ -189,7 +189,9 @@ export function getDefaultConfig() {
     etherscanApiKey: "",
 
     // === External AI providers (cloud fallback when local QVAC + peers are unavailable) ===
-    // Keyed by provider id: "anthropic" | "openai" | "xai" | "custom"
+    // Keyed by provider id: "anthropic" | "openai" | "xai" | "gemini" | "deepseek" | "alisa" | "custom"
+    // Alisa stores folderId (Yandex Cloud folder) next to apiKey. The chat call is
+    // Alice AI LLM at ai.api.cloud.yandex.net, with Api-Key auth.
     aiProviders: {},
 
     // === External MCP servers (standard MCP format) ===

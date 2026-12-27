@@ -137,6 +137,7 @@
     if (which === 'space' && window.DaiConstellation) {
       DaiConstellation.mount($('exp-sky'));
       DaiConstellation.start();
+      requestAnimationFrame(function () { DaiConstellation.redraw(); });
     } else if (window.DaiConstellation) {
       DaiConstellation.stop();
     }
@@ -181,6 +182,25 @@
       var ret = req.call(root);
       if (ret && typeof ret.catch === 'function') ret.catch(function () {});
     } catch (e) { /* immersive layout still hides the chrome */ }
+  }
+
+  function redrawSky() {
+    requestAnimationFrame(function () {
+      if (window.DaiConstellation) DaiConstellation.redraw();
+    });
+  }
+
+  function leaveSkyFullscreen() {
+    document.documentElement.classList.add('exp-sky-window');
+    if (fullscreenOn()) toggleFullscreen();
+    else askHostFullscreen(false);
+    redrawSky();
+  }
+
+  function enterSkyFullscreen() {
+    document.documentElement.classList.remove('exp-sky-window');
+    if (!fullscreenOn()) toggleFullscreen();
+    redrawSky();
   }
 
   function toggleFullscreen() {
@@ -685,7 +705,6 @@
     if ($('exp-file')) $('exp-file').hidden = true;
     if ($('exp-run')) $('exp-run').hidden = true;
     if ($('exp-verify')) $('exp-verify').hidden = true;
-    if ($('exp-wifi')) $('exp-wifi').hidden = true;
     if (window.DaiSpace) DaiSpace.stop();
   }
 
@@ -1536,13 +1555,6 @@
       if ($('exp-verify')) $('exp-verify').hidden = false;
       return true;
     }
-    if (h === 'wifi') {
-      showMode('apps');
-      hideStages();
-      if ($('exp-wifi')) $('exp-wifi').hidden = false;
-      if (window.DaiWifi && DaiWifi.open) DaiWifi.open();
-      return true;
-    }
     if (h === 'home') { showMode('apps'); openWorld(myAddress()); return true; }
     if (h.indexOf('join/') === 0) {
       showMode('apps');
@@ -1673,10 +1685,52 @@
     input.focus();
   }
 
+  var expMicSession = null;
+
+  function wavBlob(chunks, sampleRate) {
+    var length = 0;
+    for (var i = 0; i < chunks.length; i++) length += chunks[i].length;
+    var bytes = new ArrayBuffer(44 + length * 2);
+    var view = new DataView(bytes);
+    function writeStr(offset, str) {
+      for (var n = 0; n < str.length; n++) view.setUint8(offset + n, str.charCodeAt(n));
+    }
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + length * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, length * 2, true);
+    var offset = 44;
+    for (var c = 0; c < chunks.length; c++) {
+      var samples = chunks[c];
+      for (var s = 0; s < samples.length; s++) {
+        var x = samples[s];
+        if (x > 1) x = 1;
+        else if (x < -1) x = -1;
+        view.setInt16(offset, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+        offset += 2;
+      }
+    }
+    return new Blob([bytes], { type: 'audio/wav' });
+  }
+
   function stopExpMicRecorder() {
     if (expMicTimer) { clearTimeout(expMicTimer); expMicTimer = null; }
     if (expMicRecorder && expMicRecorder.state !== 'inactive') {
       try { expMicRecorder.stop(); } catch (e) { /* already stopped */ }
+    }
+    if (expMicSession) {
+      var session = expMicSession;
+      expMicSession = null;
+      session.finish();
     }
   }
 
@@ -1728,42 +1782,68 @@
     return transcribeSameOrigin(file);
   }
 
+  function deliverWav(blob) {
+    if (!blob || !blob.size) return;
+    if (blob.size > 900000) { appendSpaceLog('That recording is too long. Try a shorter phrase.'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      deliverVoice({ dataUrl: reader.result, mime: 'audio/wav', name: 'voice.wav' })
+        .then(function (text) { if (text) fillSay(text); })
+        .catch(function (e) { appendSpaceLog(e.message || 'Transcription failed'); });
+    };
+    reader.onerror = function () { appendSpaceLog('Could not read the recording'); };
+    reader.readAsDataURL(blob);
+  }
+
   function startExpMicRecorder() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return Promise.reject(new Error('Microphone unavailable'));
     }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return Promise.reject(new Error('Microphone unavailable'));
     return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
-      var mime = '';
-      if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) mime = 'audio/webm;codecs=opus';
-      else if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
-      var rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      var ctx = new AC();
+      var source = ctx.createMediaStreamSource(stream);
+      var processor = ctx.createScriptProcessor(4096, 1, 1);
+      var mute = ctx.createGain();
+      mute.gain.value = 0;
       var chunks = [];
-      expMicRecorder = rec;
-      rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
-      rec.onstop = function () {
-        stream.getTracks().forEach(function (t) { t.stop(); });
-        expMicRecorder = null;
-        setExpMic(false);
-        var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-        if (!blob.size) return;
-        if (blob.size > 900000) { appendSpaceLog('That recording is too long. Try a shorter phrase.'); return; }
-        var reader = new FileReader();
-        reader.onload = function () {
-          deliverVoice({ dataUrl: reader.result, mime: blob.type || 'audio/webm', name: 'voice.webm' })
-            .then(function (text) { if (text) fillSay(text); })
-            .catch(function (e) { appendSpaceLog(e.message || 'Transcription failed'); });
-        };
-        reader.onerror = function () { appendSpaceLog('Could not read the recording'); };
-        reader.readAsDataURL(blob);
+      var step = ctx.sampleRate / 16000;
+      var pos = 0;
+      var done = false;
+      processor.onaudioprocess = function (e) {
+        if (done) return;
+        var input = e.inputBuffer.getChannelData(0);
+        var out = [];
+        var at = pos;
+        while (at < input.length) {
+          out.push(input[Math.floor(at)]);
+          at += step;
+        }
+        pos = at - input.length;
+        if (out.length) chunks.push(out);
+      };
+      source.connect(processor);
+      processor.connect(mute);
+      mute.connect(ctx.destination);
+      expMicSession = {
+        finish: function () {
+          if (done) return;
+          done = true;
+          try { processor.disconnect(); source.disconnect(); mute.disconnect(); } catch (e) { /* already stopped */ }
+          stream.getTracks().forEach(function (t) { t.stop(); });
+          try { ctx.close(); } catch (e) { /* already closed */ }
+          setExpMic(false);
+          deliverWav(wavBlob(chunks, 16000));
+        },
       };
       setExpMic(true);
-      rec.start();
       expMicTimer = setTimeout(stopExpMicRecorder, 20000);
     });
   }
 
   function onExplorerMic() {
-    if (expMicRecorder && expMicRecorder.state === 'recording') { stopExpMicRecorder(); return; }
+    if (expMicSession || (expMicRecorder && expMicRecorder.state === 'recording')) { stopExpMicRecorder(); return; }
     if (expMicRec) {
       try { expMicRec.onend = null; expMicRec.onerror = null; expMicRec.stop(); } catch (e) { /* already stopped */ }
       expMicRec = null;
@@ -1864,9 +1944,10 @@
     $('mode-space').addEventListener('click', function () { showMode('space'); });
     $('mode-apps').addEventListener('click', function () { showMode('apps'); });
     $('mode-data').addEventListener('click', function () { showMode('data'); });
-    // if ($('exp-zoom-in')) $('exp-zoom-in').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(1.2); });
-    // if ($('exp-zoom-out')) $('exp-zoom-out').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(0.8); });
+    if ($('exp-zoom-in')) $('exp-zoom-in').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(1.25); });
+    if ($('exp-zoom-out')) $('exp-zoom-out').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.zoomBy(0.8); });
     if ($('exp-sky-visit')) $('exp-sky-visit').addEventListener('click', function () { if (window.DaiConstellation) DaiConstellation.visit(); });
+    if ($('exp-sky-exit')) $('exp-sky-exit').addEventListener('click', leaveSkyFullscreen);
     if (window.DaiConstellation && DaiConstellation.setListener) {
       DaiConstellation.setListener(function (state) {
         var count = state && state.count ? state.count : 0;
@@ -1964,7 +2045,13 @@
       var fromUrl = validSpaceAddress(new URLSearchParams(location.search).get('me'));
       if (fromUrl) localStorage.setItem(ME_KEY, fromUrl);
     } catch (e) {}
-    $('exp-fullscreen').addEventListener('click', toggleFullscreen);
+    $('exp-fullscreen').addEventListener('click', function () {
+      if (modeName === 'space' && document.documentElement.classList.contains('exp-sky-window')) {
+        enterSkyFullscreen();
+        return;
+      }
+      toggleFullscreen();
+    });
     document.addEventListener('fullscreenchange', onFullscreenChange);
     document.addEventListener('webkitfullscreenchange', onFullscreenChange);
 
@@ -1980,7 +2067,7 @@
     // Deep link: /explorer/?q=… or #dai1234… opens the chain view.
     // #home opens the space. #file/ opens a shared file. #run/ opens a program that runs here.
     var hash = location.hash.replace(/^#/, '');
-    var spaceLink = hash === 'home' || hash === 'verify' || hash === 'wifi' || hash.indexOf('join/') === 0 || hash.indexOf('space/') === 0 || hash.indexOf('file/') === 0 || hash.indexOf('run/') === 0 || hash === 'programs';
+    var spaceLink = hash === 'home' || hash === 'verify' || hash.indexOf('join/') === 0 || hash.indexOf('space/') === 0 || hash.indexOf('file/') === 0 || hash.indexOf('run/') === 0 || hash === 'programs';
     var qp = new URLSearchParams(location.search).get('q') || (spaceLink ? '' : hash);
     if (qp) {
       showMode('data');

@@ -530,6 +530,31 @@ function buildClusterModelConfig(peerUrls, deviceAliases) {
 // @qvac/sdk's llm modelConfig schema is z.number() for those three fields
 // and rejects the strings ("expected number, received string"), so the
 // model never loads and chat reports no output. device stays a string.
+// whisper, parakeet, tts, nmt, ocr, and the other non-llama load schemas are
+// .strict() and do not list verbosity. Putting verbosity: 0 on those loads
+// is rejected as Unrecognized key "verbosity" at modelConfig, which is what
+// the space voice log shows. Only the llama-family, diffusion, and VLA
+// schemas accept the key. LLM loads already set it inside llmConfig.
+const VERBOSITY_MODEL_TYPES = new Set([
+  'llm',
+  'llamacpp-completion',
+  'llamacpp-embedding',
+  'llamacpp-decision',
+  'llamacpp-rerank',
+  'sdcpp-generation',
+  'ggml-vla',
+]);
+
+function modelConfigForLoad(type, extra) {
+  const config = { ...(extra || {}) };
+  if (VERBOSITY_MODEL_TYPES.has(type)) {
+    if (config.verbosity == null) config.verbosity = 0;
+  } else {
+    delete config.verbosity;
+  }
+  return config;
+}
+
 function llmHardwareNumbers(row = {}) {
   const num = (value, fallback) => {
     const n = typeof value === 'number' ? value : Number.parseInt(value, 10);
@@ -821,7 +846,7 @@ async function getModelId(requested, loadOpts = {}) {
     const modelId = await sdk.loadModel({
       modelSrc: src,
       modelType: type,
-      modelConfig: type === 'llm' ? llmConfig : { verbosity: 0, ...extra },
+      modelConfig: type === 'llm' ? llmConfig : modelConfigForLoad(type, extra),
       onProgress: (pr) => {
         const pct = pr && pr.percentage;
         if (pct == null) return;
@@ -1298,6 +1323,42 @@ function taskFile(files, kind) {
   return (files || []).find(f => f && f.kind === kind && typeof f.path === 'string' && f.path) || null;
 }
 
+// The audio decoder accepts mp3, m4a, ogg, wav, flac, aac, and raw. A browser
+// MediaRecorder clip is webm/opus, which the decoder rejects after the model
+// has already loaded. Convert that with ffmpeg when it is installed. The
+// explorer mic records wav so this path is the fallback for an older client.
+function whisperAudioPath(filePath) {
+  const path = require('path');
+  const ext = path.extname(String(filePath || '')).toLowerCase();
+  if (ext !== '.webm' && ext !== '.weba' && ext !== '.opus') return Promise.resolve(filePath);
+  return new Promise((resolve, reject) => {
+    const { spawn } = require('child_process');
+    const fs = require('fs');
+    const os = require('os');
+    const out = path.join(os.tmpdir(), `dai-voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.wav`);
+    const bin = process.env.FFMPEG_PATH || 'ffmpeg';
+    let child;
+    try {
+      child = spawn(bin, ['-y', '-i', filePath, '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', out], {
+        stdio: ['ignore', 'ignore', 'pipe'],
+      });
+    } catch (err) {
+      reject(new Error('This recording is webm. The speech model reads wav, and ffmpeg is not available to convert it.'));
+      return;
+    }
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* already gone */ } }, 20000);
+    child.on('error', () => {
+      clearTimeout(timer);
+      reject(new Error('This recording is webm. The speech model reads wav, and ffmpeg is not available to convert it.'));
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0 && fs.existsSync(out) && fs.statSync(out).size > 44) resolve(out);
+      else reject(new Error('This recording is webm. The speech model reads wav, and ffmpeg could not convert it.'));
+    });
+  });
+}
+
 function readBytes(filePath) {
   return require('fs').readFileSync(filePath);
 }
@@ -1400,7 +1461,8 @@ async function dispatchTask(sdk, modelId, spec, model) {
   if (task === 'transcribe') {
     const audio = taskFile(spec.files, 'audio');
     if (!audio) throw new Error('/transcribe needs an audio attachment (wav, mp3, flac, ogg, or m4a, up to 1 MB)');
-    const heard = await sdk.transcribe({ modelId, audioChunk: audio.path });
+    const audioPath = await whisperAudioPath(audio.path);
+    const heard = await sdk.transcribe({ modelId, audioChunk: audioPath });
     const transcript = typeof heard === 'string' ? heard : (heard?.text || '');
     return { text: transcript || '(no speech detected)', model, tokensUsed: Math.max(32, Math.ceil(String(transcript).length / 4)) };
   }
@@ -1609,6 +1671,7 @@ module.exports = {
   residentCapFor,
   buildClusterModelConfig,
   llmHardwareNumbers,
+  modelConfigForLoad,
   configureCluster,
   clusterView,
   discoverClusterPeers,
