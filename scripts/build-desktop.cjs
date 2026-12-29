@@ -48,7 +48,7 @@ const host = `${process.platform}-${process.arch}`;
 console.log(`[build-desktop] ${target} for ${host}`);
 run(['scripts/fetch-bare-runtimes.cjs', host]);
 run(['scripts/patch-qvac-electron.cjs', '--strict']);
-run([path.join('node_modules', '@qvac', 'cli', 'dist', 'index.js'), 'bundle', 'sdk', '--no-install']);
+run([path.join('node_modules', '@qvac', 'cli', 'dist', 'index.js'), 'sdk', 'bundle', 'sdk', '--no-install']);
 run(['-e', "fs.rmSync('qvac/worker.bundle.js',{force:true})"]);
 run([
   path.join('node_modules', 'electron-builder', 'cli.js'),

@@ -33,7 +33,7 @@ function copyQvacWorker(context) {
   const workerSrc = path.join(ROOT, 'qvac', 'worker');
   for (const name of ['index.js', 'index.bundle']) {
     if (!fs.existsSync(path.join(workerSrc, name))) {
-      throw new Error(`[afterPack] qvac/worker/${name} is missing. Bundle with \`qvac bundle sdk\` on this machine before packaging.`);
+      throw new Error(`[afterPack] qvac/worker/${name} is missing. Bundle with \`qvac sdk bundle sdk\` on this machine before packaging.`);
     }
   }
   fs.cpSync(workerSrc, destDir, { recursive: true });
