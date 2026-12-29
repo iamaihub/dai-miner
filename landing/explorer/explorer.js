@@ -555,7 +555,6 @@
   var spaceHistory = [];
   var recognition = null;
   var viewAsVisitor = false;
-  var CREATE_RE = /\b(add|create|build|place|remove|spawn|put|delete)\b/i;
 
   function pinnedRows() {
     return Array.prototype.map.call(document.querySelectorAll('#exp-pinned .exp-app'), function (card) {
@@ -1184,7 +1183,10 @@
     api('/api/space/say?space=' + encodeURIComponent(spaceAddress)).then(function (d) {
       var rows = (d && d.messages) || [];
       body.textContent = rows.length
-        ? rows.map(function (row) { return (row.from || row.role || '') + ': ' + row.text; }).join('\n\n')
+        ? rows.map(function (row) {
+            var who = (row.role === 'space' || row.from === 'space') ? 'space' : (row.from || row.role || '');
+            return who + ': ' + row.text;
+          }).join('\n\n')
         : t('exp.log.empty', 'No messages yet.');
     }).catch(function (e) {
       body.textContent = e.message || 'log unavailable';
@@ -1198,7 +1200,7 @@
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         space: spaceAddress,
-        from: myAddress() || clientId(),
+        from: role === 'space' ? 'space' : (myAddress() || clientId()),
         text: String(text).slice(0, 500),
         role: role || 'player',
         private: spacePrivate,
@@ -1426,7 +1428,7 @@
     return out.join('');
   }
 
-  function showBytes(name, buf) {
+  function showBytes(name, buf, extra) {
     var body = $('exp-file-body');
     var bytes = new Uint8Array(buf);
     var kind = sniffName(name, bytes);
@@ -1451,19 +1453,31 @@
       audio.controls = true;
       audio.src = audioUrl;
       body.appendChild(audio);
+      var useSound = document.createElement('button');
+      useSound.type = 'button';
+      useSound.className = 'exp-home-btn';
+      useSound.textContent = t('exp.model.add', 'Add to this space');
+      useSound.addEventListener('click', function () {
+        placeCard(Object.assign({ kind: 'sound', file: name, title: (extra && extra.title) || name, url: audioUrl }, extra || {}));
+      });
+      body.appendChild(useSound);
       return;
     }
     if (kind === 'model') {
       var note = document.createElement('p');
       note.style.whiteSpace = 'pre-wrap';
-      note.textContent = modelDetail(name, bytes);
+      var detail = modelDetail(name, bytes);
+      var params = extra && extra.parameters;
+      if (params && Object.keys(params).length) detail += '\n' + JSON.stringify(params);
+      note.textContent = detail;
       body.appendChild(note);
       var add = document.createElement('button');
       add.type = 'button';
       add.className = 'exp-home-btn';
       add.textContent = t('exp.model.add', 'Add to this space');
       add.addEventListener('click', function () {
-        if (window.DaiSpace && DaiSpace.placeModel) appendSpaceLog(DaiSpace.placeModel(name));
+        var card = Object.assign({ kind: 'model', file: name, title: (extra && extra.title) || name }, extra || {});
+        placeCard(card);
       });
       body.appendChild(add);
       return;
@@ -1520,7 +1534,12 @@
       return r.arrayBuffer();
     }).then(function (buf) {
       $('exp-file-note').textContent = name || title;
-      showBytes(name || title, buf);
+      showBytes(name || title, buf, {
+        id: source === 'd' ? id : '',
+        title: title,
+        parameters: (dataset && dataset.parameters) || {},
+        description: (dataset && dataset.description) || '',
+      });
     }).catch(function () {
       $('exp-file-note').textContent = title + '. ' + t('exp.file.missing', 'This is a file, not a space. The bytes are not on this node yet.');
     });
@@ -1613,6 +1632,219 @@
     refreshInv();
   }
 
+  var pendingPlan = null;
+
+  function isSceneAsk(say) {
+    return /\b(make|turn|change|add|create|build|place|spawn|put|give)\b/i.test(say);
+  }
+
+  function isConfirm(say) {
+    return /^(yes|yeah|yep|ok|okay|add it|use it|place it|do it|add them|use them)\b/i.test(String(say || '').trim());
+  }
+
+  function isDismiss(say) {
+    return /^(no|nope|cancel|dismiss|stop|not now)\b/i.test(String(say || '').trim());
+  }
+
+  function planNeedsPreview(plan) {
+    if (!plan) return false;
+    if ((plan.models && plan.models.length) || (plan.sounds && plan.sounds.length) || (plan.textures && plan.textures.length)) return true;
+    return plan.intent === 'game';
+  }
+
+  function hideMedia() {
+    var box = $('exp-media');
+    if (!box) return;
+    box.hidden = true;
+    box.textContent = '';
+  }
+
+  function paramBits(params) {
+    if (!params) return '';
+    var bits = [];
+    if (params.scale) bits.push('scale ' + params.scale);
+    if (params.animation) bits.push('animation ' + params.animation);
+    if (params.loop) bits.push('loop');
+    if (params.volume != null) bits.push('volume ' + params.volume);
+    if (params.tint) bits.push(params.tint);
+    if (params.mechanics) bits.push(params.mechanics);
+    return bits.join(', ');
+  }
+
+  function playCard(card) {
+    if (!card || card.kind !== 'sound' || !card.url) return;
+    try {
+      var audio = new Audio(card.url);
+      if (card.parameters && card.parameters.volume != null) audio.volume = Number(card.parameters.volume);
+      audio.loop = !!(card.parameters && card.parameters.loop);
+      audio.play().catch(function () {});
+    } catch (e) { /* this browser blocked playback */ }
+  }
+
+  function loadTexture(card) {
+    if (!card || card.kind !== 'texture' || !card.url || typeof Image !== 'function') return;
+    var image = new Image();
+    image.onload = function () {
+      if (window.DaiSpace && DaiSpace.setFloor) DaiSpace.setFloor(image);
+      if (window.DaiSpace && DaiSpace.paintTexture) DaiSpace.paintTexture(card.file || card.title, image);
+    };
+    image.src = card.url;
+  }
+
+  function unityPayload(plan) {
+    function flat(card) {
+      var params = card.parameters || {};
+      var url = card.url || '';
+      if (url.charAt(0) === '/') url = location.origin + url;
+      return {
+        kind: card.kind || '',
+        url: url,
+        file: card.file || '',
+        loader: card.loader || '',
+        animation: params.animation || plan.animation || '',
+        scale: params.scale || 1,
+        loop: !!params.loop,
+        volume: params.volume == null ? 1 : params.volume,
+        tint: params.tint || '',
+        mechanics: params.mechanics || plan.mechanics || '',
+      };
+    }
+    return {
+      title: plan.title || '',
+      scene: plan.scene || '',
+      animation: plan.animation || '',
+      mechanics: plan.mechanics || '',
+      models: (plan.models || []).map(flat),
+      sounds: (plan.sounds || []).map(flat),
+      textures: (plan.textures || []).map(flat),
+    };
+  }
+
+  function pushUnity(plan) {
+    var frame = $('exp-unity');
+    if (!frame || frame.hidden || !frame.contentWindow || !plan) return;
+    try {
+      frame.contentWindow.postMessage({ type: 'dai-space-plan', plan: unityPayload(plan) }, location.origin);
+    } catch (e) { /* the player is not up yet */ }
+  }
+
+  function placeCard(card) {
+    if (!window.DaiSpace) return;
+    var line = DaiSpace.placeShared ? DaiSpace.placeShared(card) : (DaiSpace.placeModel ? DaiSpace.placeModel(card.title || card.file) : '');
+    if (line) {
+      appendSpaceLog(line);
+      recordSay(line, 'space');
+    }
+    if (card.kind === 'sound') playCard(card);
+    if (card.kind === 'texture') loadTexture(card);
+  }
+
+  function commitPlan(plan) {
+    pendingPlan = null;
+    hideMedia();
+    if (!window.DaiSpace || !plan) return;
+    var line = DaiSpace.applyPlan ? DaiSpace.applyPlan(plan) : '';
+    if (line) {
+      appendSpaceLog(line);
+      recordSay(line, 'space');
+    }
+    (plan.sounds || []).forEach(playCard);
+    (plan.textures || []).forEach(loadTexture);
+    pushUnity(plan);
+  }
+
+  function showMedia(plan) {
+    var box = $('exp-media');
+    if (!box) return;
+    box.textContent = '';
+    box.hidden = false;
+    var title = document.createElement('p');
+    title.textContent = (plan.title || 'Scene') + ' — preview. Add it, or say yes.';
+    box.appendChild(title);
+    (plan.lines || []).forEach(function (text) {
+      var line = document.createElement('p');
+      line.textContent = text;
+      box.appendChild(line);
+    });
+    function addPreview(card) {
+      var row = document.createElement('p');
+      row.textContent = (card.kind || 'file') + ' ' + (card.file || card.title || '') + (paramBits(card.parameters) ? ' · ' + paramBits(card.parameters) : '');
+      box.appendChild(row);
+      if (card.kind === 'sound' && card.url) {
+        var audio = document.createElement('audio');
+        audio.controls = true;
+        audio.src = card.url;
+        if (card.parameters && card.parameters.volume != null) audio.volume = Number(card.parameters.volume);
+        box.appendChild(audio);
+        audio.play().catch(function () {});
+      }
+      if (card.kind === 'texture' && card.url) {
+        var img = document.createElement('img');
+        img.alt = card.file || card.title || 'texture';
+        img.src = card.url;
+        box.appendChild(img);
+      }
+    }
+    (plan.models || []).forEach(addPreview);
+    (plan.sounds || []).forEach(addPreview);
+    (plan.textures || []).forEach(addPreview);
+    var actions = document.createElement('div');
+    actions.className = 'exp-space-row';
+    var add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'exp-home-btn';
+    add.textContent = t('exp.model.add', 'Add to this space');
+    add.addEventListener('click', function () { commitPlan(plan); });
+    var skip = document.createElement('button');
+    skip.type = 'button';
+    skip.className = 'exp-view';
+    skip.textContent = t('exp.share.close', 'Close');
+    skip.addEventListener('click', function () {
+      pendingPlan = null;
+      hideMedia();
+      var line = 'Left it out of the scene.';
+      appendSpaceLog(line);
+      recordSay(line, 'space');
+    });
+    actions.appendChild(add);
+    actions.appendChild(skip);
+    box.appendChild(actions);
+  }
+
+  function askScene(say) {
+    var btn = $('exp-speak');
+    if (btn) btn.textContent = t('exp.space.sending', 'Asking…');
+    return fetch(API + '/api/space/plan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ prompt: say }),
+    }).then(function (r) {
+      return r.json().then(function (data) {
+        if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+        return data && data.plan;
+      });
+    }).then(function (plan) {
+      if (btn) btn.textContent = t('exp.space.speak', 'Speak');
+      return plan;
+    }).catch(function () {
+      if (btn) btn.textContent = t('exp.space.speak', 'Speak');
+      return null;
+    });
+  }
+
+  function finishLocal(say) {
+    if (window.DaiSpace && DaiSpace.interpret) {
+      var made = DaiSpace.interpret(say);
+      if (made) {
+        appendSpaceLog(made);
+        recordSay(made, 'space');
+        setSpeak('exp.space.speak', 'Speak');
+        return;
+      }
+    }
+    sendSpaceChat(say);
+  }
+
   function sendSpace(text) {
     var say = String(text || '').trim();
     if (!say) return;
@@ -1620,13 +1852,39 @@
     appendSpaceLog(say);
     recordSay(say, 'player');
     $('exp-say').value = '';
-    if (CREATE_RE.test(say)) {
-      var made = DaiSpace.createFromSpeech(say);
-      appendSpaceLog(made);
-      recordSay(made, 'space');
+    if (pendingPlan && isConfirm(say)) {
+      commitPlan(pendingPlan);
       setSpeak('exp.space.speak', 'Speak');
       return;
     }
+    if (pendingPlan && isDismiss(say)) {
+      pendingPlan = null;
+      hideMedia();
+      var skipped = 'Left it out of the scene.';
+      appendSpaceLog(skipped);
+      recordSay(skipped, 'space');
+      setSpeak('exp.space.speak', 'Speak');
+      return;
+    }
+    if (window.DaiSpace && isSceneAsk(say) && gate().create) {
+      askScene(say).then(function (plan) {
+        if (planNeedsPreview(plan)) {
+          pendingPlan = plan;
+          showMedia(plan);
+          var line = (plan.lines && plan.lines[0]) || 'Preview is ready. Say yes to add it.';
+          appendSpaceLog(line);
+          recordSay(line, 'space');
+          setSpeak('exp.space.speak', 'Speak');
+          return;
+        }
+        finishLocal(say);
+      });
+      return;
+    }
+    finishLocal(say);
+  }
+
+  function sendSpaceChat(say) {
     if (!gate().talk) {
       var blocked = t('exp.access.noTalk', 'Visitors cannot talk here.');
       appendSpaceLog(blocked);
@@ -1634,13 +1892,16 @@
       setSpeak('exp.space.speak', 'Speak');
       return;
     }
-    var lead = 'You are the voice of this space. Do not check an identity and do not call a tool. Answer in one or two sentences.\n\n';
     var speakBtn = $('exp-speak');
     if (speakBtn) speakBtn.textContent = t('exp.space.sending', 'Asking…');
     fetch(API + '/chat/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ message: lead + say, history: spaceHistory, private: spacePrivate }),
+      body: JSON.stringify({
+        message: say,
+        history: [{ role: 'system', content: 'You speak as this room. Answer in one or two sentences.' }].concat(spaceHistory),
+        private: spacePrivate,
+      }),
     }).then(function (r) {
       return r.text().then(function (text) {
         try { return { ok: r.ok, data: JSON.parse(text) }; }

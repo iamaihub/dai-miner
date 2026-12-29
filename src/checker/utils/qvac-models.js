@@ -336,10 +336,50 @@ const LOAD_CONFIG = {
     inferenceSteps: 8,
   }),
 };
+// Small vision models and the mmproj the SDK ships beside them. The 27B and
+// 35B multimodal weights only have huge F16/BF16 projectors, so they are
+// absent here: an image turn switches to qwen3vl-2b instead of loading those.
+const VISION_PROJECTORS = {
+  'qwen3vl-2b': 'MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K',
+  'QWEN3VL_2B_MULTIMODAL_Q4_K': 'MMPROJ_QWEN3VL_2B_MULTIMODAL_Q4_K',
+  'smolvlm2-500m': 'MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0',
+  'SMOLVLM2_500M_MULTIMODAL_Q8_0': 'MMPROJ_SMOLVLM2_500M_MULTIMODAL_Q8_0',
+  'qwen3.5-2b-mm': 'MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0',
+  'QWEN3_5_2B_MULTIMODAL_Q4_K_M': 'MMPROJ_QWEN3_5_2B_MULTIMODAL_Q8_0',
+  'qwen3.5-4b-mm': 'MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0',
+  'QWEN3_5_4B_MULTIMODAL_Q4_K_M': 'MMPROJ_QWEN3_5_4B_MULTIMODAL_Q8_0',
+  'gemma4-2b-mm': 'MMPROJ_GEMMA4_2B_MULTIMODAL_Q8_0',
+  'GEMMA4_2B_MULTIMODAL_Q4_K_M': 'MMPROJ_GEMMA4_2B_MULTIMODAL_Q8_0',
+};
+const _missingProjectorWarned = new Set();
+
+function projectionFor(name, sdk) {
+  const key = VISION_PROJECTORS[name];
+  if (!key) return null;
+  const src = sdk && sdk[key];
+  if (!src) {
+    if (!_missingProjectorWarned.has(key)) {
+      _missingProjectorWarned.add(key);
+      console.warn(`[qvac] ${name} has no ${key} export; loading without a vision projector`);
+    }
+    return null;
+  }
+  return src;
+}
+
 function loadConfigFor(name, sdk, overlay) {
   const fn = LOAD_CONFIG[name];
   const base = fn ? (fn(sdk) || {}) : {};
-  return { ...base, ...(overlay || {}) };
+  const projectionModelSrc = projectionFor(name, sdk);
+  const withProj = projectionModelSrc ? { projectionModelSrc, ...base } : base;
+  return { ...withProj, ...(overlay || {}) };
+}
+
+// Each image costs hundreds of context tokens. The hardware row stays the
+// ceiling for a text model. A vision load floors at 8192 on first load only.
+function visionContextSize(rowCtx, hasProjector) {
+  const ctx = Number(rowCtx) || 0;
+  return hasProjector ? Math.max(ctx, 8192) : ctx;
 }
 
 // constant → type, derived from BUILTIN_MODELS so there's one place to add a
@@ -833,14 +873,16 @@ async function getModelId(requested, loadOpts = {}) {
     const row = llmHardwareNumbers(HARDWARE_ROW);
     // Cluster may name its own device list. ctx_size and parallel stay on
     // the hardware row, so one request cannot reload a larger context.
-    // Those three fields are numbers: the SDK schema rejects strings.
+    // A vision model is the exception: the first load floors ctx_size at
+    // 8192 when a projector is present. Those three fields are numbers:
+    // the SDK schema rejects strings.
     const llmConfig = {
       verbosity: 0,
       ...(clusterModelConfig || {}),
       ...extra,
       device: clusterModelConfig?.device || row.device,
       gpu_layers: row.gpu_layers,
-      ctx_size: row.ctx_size,
+      ctx_size: visionContextSize(row.ctx_size, !!extra.projectionModelSrc),
       parallel: row.parallel,
     };
     const modelId = await sdk.loadModel({
@@ -1655,6 +1697,8 @@ module.exports = {
   supportsNoThink,
   stripThinking,
   historyEntry,
+  loadConfigFor,
+  visionContextSize,
   complete,
   embed,
   decide,

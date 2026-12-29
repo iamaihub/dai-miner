@@ -29,6 +29,8 @@
     return {
       x: 2.5, z: 2.5, yaw: 0, pitch: 0, y: 0, vy: 0, floor: null,
       pose: 'stand',
+      wall: 'stone',
+      scene: '',
       gate: { move: true, take: true, create: true, owner: true },
       hands: { left: null, right: null },
       publicInv: loadBag('dai.space.inv.public'),
@@ -114,12 +116,12 @@
     var horizon = horizonAt(h, st.pitch, st.y);
     if (st.pose === 'sit') horizon += h * 0.1;
     if (st.pose === 'lay') horizon += h * 0.22;
-    ctx.fillStyle = '#d7ebe3';
+    ctx.fillStyle = skyColor();
     ctx.fillRect(0, 0, w, horizon);
     if (st.floor) {
       ctx.drawImage(st.floor, 0, horizon, w, h - horizon);
     } else {
-      ctx.fillStyle = '#7f9488';
+      ctx.fillStyle = floorColor();
       ctx.fillRect(0, horizon, w, h - horizon);
     }
     var cam = cameraPlane();
@@ -149,28 +151,19 @@
       depth[col] = perp;
       var line = Math.min(h, Math.floor(h / perp));
       var top = Math.floor(horizon - line / 2);
-      ctx.fillStyle = side === 0 ? '#3c9a5c' : '#2b7344';
+      ctx.fillStyle = wallInk(side);
       ctx.fillRect(col, top, 1, line);
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      var band = 18;
+      var yBand;
+      for (yBand = top + (col % band); yBand < top + line; yBand += band) ctx.fillRect(col, yBand, 1, 2);
     }
     var sprites = st.sprites.map(function (s) {
       var p = project(s.x, s.z, cam);
       return { s: s, tx: p.tx, tz: p.tz };
     }).filter(function (s) { return s.tz > 0.15; });
     sprites.sort(function (a, c) { return c.tz - a.tz; });
-    sprites.forEach(function (s) {
-      var sh = Math.abs(h / s.tz) * 0.62;
-      var sw = sh * 0.55;
-      var sx = Math.floor((w / 2) * (1 + s.tx / s.tz) - sw / 2);
-      var sy = Math.floor(horizon - sh / 2);
-      var colors = { human: '#e7d3b0', chest: '#8a5a2b', token: '#86efac', block: '#16a34a', player: '#dbe7ff', model: '#c4b5fd' };
-      var x0 = Math.max(0, sx), x1 = Math.min(w, sx + sw);
-      for (var x = x0; x < x1; x++) {
-        if (s.tz < depth[x]) {
-          ctx.fillStyle = colors[s.s.kind] || '#16a34a';
-          ctx.fillRect(x, sy, 1, sh);
-        }
-      }
-    });
+    sprites.forEach(function (s) { paintSprite(ctx, s, w, h, horizon, depth); });
     ctx.fillStyle = 'rgba(12,18,16,0.55)';
     ctx.fillRect(w / 2 - 8, h / 2 - 2, 16, 4);
     ctx.fillRect(w / 2 - 2, h / 2 - 8, 4, 16);
@@ -215,6 +208,18 @@
     return best;
   }
 
+  function nearestCarry(reach) {
+    var best = null;
+    var bestD = reach;
+    st.sprites.forEach(function (s) {
+      if (s.kind === 'player') return;
+      if (sketchOf(s).fixed) return;
+      var d = Math.hypot(s.x - st.x, s.z - st.z);
+      if (d < bestD) { best = s; bestD = d; }
+    });
+    return best;
+  }
+
   function typingTarget(el) {
     if (!el || !el.tagName) return false;
     var tag = el.tagName;
@@ -247,6 +252,518 @@
     if (st.pitch < -0.7) st.pitch = -0.7;
     dragX = e.clientX;
     dragY = e.clientY;
+  }
+
+  function skyColor() {
+    if (st.wall === 'night') return '#141c22';
+    if (st.wall === 'game') return '#c9d7ee';
+    return '#d5e6ea';
+  }
+
+  function floorColor() {
+    if (st.wall === 'night') return '#2c3832';
+    if (st.wall === 'game') return '#7d8f78';
+    return '#8ea396';
+  }
+
+  function wallInk(side) {
+    if (st.wall === 'night') return side === 0 ? '#24302c' : '#1a2420';
+    if (st.wall === 'game') return side === 0 ? '#6d645b' : '#534c45';
+    return side === 0 ? '#6a756e' : '#556058';
+  }
+
+  var PAINTS = ['#dc2626', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#db2777', '#ea580c'];
+  var COLOR_WORDS = {
+    red: '#dc2626', blue: '#2563eb', green: '#16a34a', yellow: '#eab308', orange: '#ea580c',
+    purple: '#7c3aed', pink: '#db2777', black: '#18181b', white: '#f8fafc', brown: '#92400e',
+    gold: '#fbbf24', silver: '#cbd5e1', gray: '#64748b', grey: '#64748b', dark: '#27272a',
+  };
+
+  function hash(name) {
+    var h = 2166136261;
+    var s = String(name || '');
+    var i;
+    for (i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    return h >>> 0;
+  }
+
+  function hueColor(name) {
+    return 'hsl(' + (hash(name) % 360) + ', 58%, 46%)';
+  }
+
+  function namedColor(phrase) {
+    var keys = Object.keys(COLOR_WORDS);
+    var i;
+    for (i = 0; i < keys.length; i++) {
+      if (new RegExp('\\b' + keys[i] + '\\b', 'i').test(phrase)) return COLOR_WORDS[keys[i]];
+    }
+    return '';
+  }
+
+  function paintOf(phrase) {
+    return namedColor(phrase) || PAINTS[hash(phrase) % PAINTS.length];
+  }
+
+  /* A picture is built from the words. Wheels, a roof, a crown, legs, or a glow
+   * come from what the phrase says. Anything else is still drawn from the phrase,
+   * so a new word is a new thing. */
+  function compose(phrase) {
+    var label = String(phrase || 'thing').toLowerCase().trim();
+    var color = paintOf(label);
+    if (/\b(water|pond|lake|river|pool|sea|ocean)\b/.test(label)) return waterSketch(namedColor(label) || '#0284c7');
+    if (/\b(lamp|torch|lantern|candle|sun|star|fire)\b/.test(label)) return lampSketch(color);
+    if (/\b(flower|flowers|mushroom)\b/.test(label)) return flowerSketch(label, color);
+    if (/\b(tree|trees|oak|pine|bush|cactus|plant)\b/.test(label)) return treeSketch(label);
+    if (/\b(house|houses|hut|cabin|building|castle|tower|barn|home|shop|church)\b/.test(label)) return buildingSketch(color);
+    if (/\b(boat|ship|canoe|yacht)\b/.test(label)) return boatSketch(color);
+    if (/\b(bike|bicycle|motorcycle|scooter)\b/.test(label)) return bikeSketch(color);
+    if (/\b(car|cars|truck|bus|van|taxi|jeep|sedan|vehicle|cart|wagon|tractor|train|wheel|wheels|automobile)\b/.test(label)) return vehicleSketch(label, color);
+    if (/\b(plane|airplane|jet|bird|dragon|butterfly|bat)\b/.test(label)) return flyerSketch(color);
+    if (/\b(person|human|humans|people|man|woman|child|kid|visitor|visitors|figure|figures|character|characters|npc|guard|wizard|robot)\b/.test(label)) return personSketch(color);
+    if (/\b(dog|cat|horse|cow|wolf|bear|deer|lion|tiger|dinosaur|animal|fish|fox|rabbit)\b/.test(label)) return animalSketch(color);
+    if (/\b(chair|stool|bench|sofa|couch|table|desk|bed)\b/.test(label)) return seatSketch(color);
+    if (/\b(chest|crate|box|token|coin|gem|cube|block|door)\b/.test(label)) return boxSketch(label, color);
+    return seededSketch(label, color);
+  }
+
+  function treeSketch(label) {
+    var leaf = namedColor(label) || '#2f9e4f';
+    return {
+      aspect: 0.9, tall: 0.86, fixed: true,
+      parts: [
+        { u: 0.42, v: 0.55, w: 0.16, h: 0.45, color: '#7c4a1e' },
+        { shape: 'ellipse', u: 0.06, v: 0.02, w: 0.88, h: 0.62, color: leaf },
+      ],
+    };
+  }
+
+  function flowerSketch(label, color) {
+    return {
+      aspect: 0.45, tall: 0.62,
+      parts: [
+        { u: 0.44, v: 0.4, w: 0.12, h: 0.6, color: '#15803d' },
+        { shape: 'ellipse', u: 0.18, v: 0.06, w: 0.64, h: 0.4, color: namedColor(label) || '#e11d48' },
+      ],
+    };
+  }
+
+  function buildingSketch(color) {
+    return {
+      aspect: 1.15, tall: 0.8, fixed: true,
+      parts: [
+        { u: 0.14, v: 0.4, w: 0.72, h: 0.6, color: '#e7e5e4' },
+        { shape: 'roof', u: 0.04, v: 0.08, w: 0.92, h: 0.38, color: color },
+        { u: 0.22, v: 0.5, w: 0.16, h: 0.16, color: '#7dd3fc' },
+        { u: 0.44, v: 0.64, w: 0.16, h: 0.36, color: '#44403c' },
+      ],
+    };
+  }
+
+  function vehicleSketch(label, color) {
+    var long = /\b(truck|bus|van|train)\b/.test(label);
+    return {
+      aspect: long ? 2.15 : 1.8, tall: 0.5, fixed: true, wheels: true,
+      parts: [
+        { u: 0.06, v: 0.38, w: long ? 0.88 : 0.78, h: 0.28, color: color },
+        { u: long ? 0.48 : 0.28, v: 0.16, w: long ? 0.28 : 0.32, h: 0.24, color: '#dbeafe' },
+        { shape: 'ellipse', u: 0.14, v: 0.52, w: 0.2, h: 0.36, color: '#18181b' },
+        { shape: 'ellipse', u: long ? 0.68 : 0.58, v: 0.52, w: 0.2, h: 0.36, color: '#18181b' },
+      ],
+    };
+  }
+
+  function bikeSketch(color) {
+    return {
+      aspect: 1.55, tall: 0.55, fixed: true, wheels: true,
+      parts: [
+        { u: 0.28, v: 0.4, w: 0.44, h: 0.08, color: color },
+        { u: 0.42, v: 0.18, w: 0.06, h: 0.34, color: color },
+        { shape: 'ellipse', u: 0.08, v: 0.48, w: 0.26, h: 0.42, color: '#18181b' },
+        { shape: 'ellipse', u: 0.66, v: 0.48, w: 0.26, h: 0.42, color: '#18181b' },
+      ],
+    };
+  }
+
+  function flyerSketch(color) {
+    return {
+      aspect: 1.5, tall: 0.55, fixed: true,
+      parts: [
+        { shape: 'ellipse', u: 0.28, v: 0.38, w: 0.44, h: 0.28, color: color },
+        { u: 0.02, v: 0.42, w: 0.96, h: 0.1, color: color },
+        { u: 0.7, v: 0.22, w: 0.12, h: 0.2, color: '#e2e8f0' },
+      ],
+    };
+  }
+
+  function personSketch(color) {
+    return {
+      aspect: 0.48, tall: 0.84,
+      parts: [
+        { shape: 'ellipse', u: 0.28, v: 0.02, w: 0.44, h: 0.22, color: '#e7d3b0' },
+        { u: 0.26, v: 0.24, w: 0.48, h: 0.36, color: color },
+        { u: 0.28, v: 0.6, w: 0.16, h: 0.38, color: '#1f2937' },
+        { u: 0.56, v: 0.6, w: 0.16, h: 0.38, color: '#1f2937' },
+      ],
+    };
+  }
+
+  function animalSketch(color) {
+    return {
+      aspect: 1.25, tall: 0.55,
+      parts: [
+        { shape: 'ellipse', u: 0.22, v: 0.28, w: 0.56, h: 0.32, color: color },
+        { shape: 'ellipse', u: 0.68, v: 0.16, w: 0.24, h: 0.24, color: color },
+        { u: 0.28, v: 0.56, w: 0.08, h: 0.36, color: '#44403c' },
+        { u: 0.44, v: 0.56, w: 0.08, h: 0.36, color: '#44403c' },
+        { u: 0.58, v: 0.56, w: 0.08, h: 0.36, color: '#44403c' },
+      ],
+    };
+  }
+
+  function boatSketch(color) {
+    return {
+      aspect: 1.6, tall: 0.45, fixed: true,
+      parts: [
+        { shape: 'roof', u: 0.06, v: 0.48, w: 0.88, h: 0.36, color: color },
+        { u: 0.4, v: 0.16, w: 0.08, h: 0.36, color: '#44403c' },
+      ],
+    };
+  }
+
+  function seatSketch(color) {
+    return {
+      aspect: 0.85, tall: 0.7,
+      parts: [
+        { u: 0.12, v: 0.36, w: 0.76, h: 0.14, color: color },
+        { u: 0.16, v: 0.12, w: 0.12, h: 0.28, color: color },
+        { u: 0.16, v: 0.5, w: 0.1, h: 0.4, color: '#44403c' },
+        { u: 0.72, v: 0.5, w: 0.1, h: 0.4, color: '#44403c' },
+      ],
+    };
+  }
+
+  function boxSketch(label, color) {
+    var coin = /\b(token|coin|gem)\b/.test(label);
+    if (coin) {
+      return {
+        aspect: 0.5, tall: 0.4,
+        parts: [{ shape: 'ellipse', u: 0.12, v: 0.16, w: 0.76, h: 0.68, color: namedColor(label) || '#facc15' }],
+      };
+    }
+    var wood = namedColor(label) || '#92400e';
+    return {
+      aspect: 0.9, tall: 0.6, fixed: /\b(chest|door)\b/.test(label),
+      parts: [
+        { u: 0.1, v: 0.28, w: 0.8, h: 0.64, color: wood },
+        { u: 0.1, v: 0.48, w: 0.8, h: 0.1, color: '#fbbf24' },
+      ],
+    };
+  }
+
+  function lampSketch(color) {
+    return {
+      aspect: 0.35, tall: 0.75,
+      parts: [
+        { u: 0.42, v: 0.32, w: 0.16, h: 0.68, color: '#44403c' },
+        { shape: 'ellipse', u: 0.12, v: 0.04, w: 0.76, h: 0.32, color: color || '#fde68a' },
+      ],
+    };
+  }
+
+  function waterSketch(color) {
+    return {
+      aspect: 1.6, tall: 0.28, fixed: true,
+      parts: [{ shape: 'ellipse', u: 0.02, v: 0.2, w: 0.96, h: 0.6, color: color || '#0284c7' }],
+    };
+  }
+
+  function seededSketch(label, color) {
+    var h = hash(label);
+    var alt = hueColor(label + ':');
+    return {
+      aspect: 0.75 + (h % 8) * 0.08,
+      tall: 0.6 + (h % 4) * 0.05,
+      label: label,
+      parts: [
+        { u: 0.16 + (h % 8) / 100, v: 0.28, w: 0.62, h: 0.3, color: color },
+        { u: 0.3, v: 0.56, w: 0.12, h: 0.38, color: alt },
+        { u: 0.56, v: 0.56, w: 0.12, h: 0.38, color: alt },
+        { shape: 'ellipse', u: 0.34, v: 0.06, w: 0.3, h: 0.24, color: color },
+      ],
+    };
+  }
+
+  function sketchOf(sprite) {
+    if (sprite && sprite.sketch) return sprite.sketch;
+    if (sprite && sprite.kind === 'player') return personSketch('#dbe7ff');
+    if (sprite && sprite.kind === 'model') return seededSketch(sprite.name || 'model', '#c4b5fd');
+    return compose((sprite && (sprite.name || sprite.kind)) || 'thing');
+  }
+
+  function columnSpan(part, u) {
+    if (u < part.u || u > part.u + part.w) return null;
+    if (part.shape === 'ellipse') {
+      var cx = part.u + part.w / 2;
+      var rx = part.w / 2 || 0.001;
+      var dx = (u - cx) / rx;
+      if (dx * dx > 1) return null;
+      var dy = Math.sqrt(1 - dx * dx);
+      var cy = part.v + part.h / 2;
+      var ry = part.h / 2;
+      return { a: cy - dy * ry, b: cy + dy * ry };
+    }
+    if (part.shape === 'roof') {
+      var t = (u - part.u) / (part.w || 1);
+      var rise = 1 - Math.abs(t - 0.5) * 2;
+      return { a: part.v + (1 - rise) * part.h, b: part.v + part.h };
+    }
+    return { a: part.v, b: part.v + part.h };
+  }
+
+  function paintSprite(ctx, spr, w, h, horizon, depth) {
+    var sketch = sketchOf(spr.s);
+    var sh = Math.abs(h / spr.tz) * (sketch.tall || 0.72);
+    var sw = sh * (sketch.aspect || 0.8);
+    var foot = sketch.fixed && sketch.tall < 0.35 ? 0.25 : 0.82;
+    var sx = (w / 2) * (1 + spr.tx / spr.tz) - sw / 2;
+    var sy = horizon - sh * foot;
+    var x0 = Math.max(0, Math.floor(sx));
+    var x1 = Math.min(w, Math.ceil(sx + sw));
+    var x;
+    for (x = x0; x < x1; x++) {
+      if (spr.tz >= depth[x]) continue;
+      var u = (x - sx) / sw;
+      var i;
+      for (i = 0; i < sketch.parts.length; i++) {
+        var span = columnSpan(sketch.parts[i], u);
+        if (!span) continue;
+        var top = Math.floor(sy + span.a * sh);
+        var bot = Math.floor(sy + span.b * sh);
+        ctx.fillStyle = sketch.parts[i].color;
+        ctx.fillRect(x, top, 1, Math.max(1, bot - top));
+      }
+    }
+    var picture = spr.s.media && spr.s.media.image;
+    var center = Math.floor(sx + sw / 2);
+    if (picture && picture.width && center >= 0 && center < w && spr.tz < depth[center]) {
+      ctx.drawImage(picture, sx, sy, sw, sh);
+    }
+    if (sketch.label) {
+      var mid = Math.floor(sx + sw / 2);
+      if (mid >= 0 && mid < w && spr.tz < depth[mid]) {
+        ctx.fillStyle = '#1c1917';
+        ctx.font = Math.max(11, Math.floor(sh * 0.18)) + 'px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(sketch.label, sx + sw / 2, Math.max(14, sy - 4));
+      }
+    }
+  }
+
+  function mediaSketch(card) {
+    var label = String((card && (card.title || card.file)) || 'file');
+    var params = (card && card.parameters) || {};
+    var color = params.tint || (card && card.kind === 'sound' ? '#0f766e' : '#c4b5fd');
+    var sketch;
+    if (card && card.kind === 'sound') {
+      sketch = {
+        aspect: 0.7, tall: 0.5, fixed: true, label: label,
+        parts: [
+          { u: 0.2, v: 0.25, w: 0.6, h: 0.5, color: color },
+          { shape: 'ellipse', u: 0.32, v: 0.34, w: 0.36, h: 0.28, color: '#1c1917' },
+        ],
+      };
+    } else if (card && card.kind === 'texture') {
+      sketch = {
+        aspect: 1.1, tall: 0.7, fixed: true, label: label,
+        parts: [{ u: 0.08, v: 0.12, w: 0.84, h: 0.76, color: color }],
+      };
+    } else {
+      sketch = seededSketch(label, color);
+      sketch.label = label;
+    }
+    var scale = Number(params.scale);
+    if (scale > 0) sketch.tall = Math.max(0.25, Math.min(2.2, sketch.tall * scale));
+    if (params.animation) sketch.animation = String(params.animation);
+    return sketch;
+  }
+
+  function placeShared(card) {
+    if (!st) return 'The space is not open.';
+    if (!st.gate.create) return denied();
+    if (!card) return '';
+    var sketch = mediaSketch(card);
+    var placed = st.sprites.filter(function (s) { return s.media; }).length;
+    var b = basis();
+    var side = ((placed % 5) - 2) * 0.8;
+    var x = st.x + b.fX * 1.8 + b.rX * side;
+    var z = st.z + b.fZ * 1.8 + b.rZ * side;
+    if (x < 1.2) x = 1.2;
+    if (x > 8.8) x = 8.8;
+    if (z < 1.2) z = 1.2;
+    if (z > 8.8) z = 8.8;
+    var name = card.title || card.file || card.kind || 'file';
+    st.sprites.push({
+      kind: card.kind === 'texture' ? 'texture' : (card.kind === 'sound' ? 'sound' : 'model'),
+      name: name,
+      sketch: sketch,
+      file: card.file || '',
+      media: card,
+      x: x,
+      z: z,
+    });
+    var extra = [];
+    if (card.parameters && card.parameters.scale) extra.push('scale ' + card.parameters.scale);
+    if (card.parameters && card.parameters.animation) extra.push(card.parameters.animation);
+    var line = (card.file || name) + ' is in front of you.';
+    if (extra.length) line += ' ' + extra.join(', ') + '.';
+    return line;
+  }
+
+  function howMany(text) {
+    var t = String(text || '').replace(/\b3\s*d\b/gi, ' ').replace(/\bthree[-\s]?d(?:imensional)?\b/gi, ' ');
+    var words = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+    var m = t.match(/\b(\d+)\b/);
+    if (m) return Math.max(1, Math.min(8, parseInt(m[1], 10)));
+    var w = t.toLowerCase().match(/\b(one|two|three|four|five|six)\b/);
+    if (w) return words[w[1]];
+    if (/\b(some|few|several|forest)\b/i.test(t)) return 4;
+    return 1;
+  }
+
+  function nounPhrases(text) {
+    var cleaned = String(text || '')
+      .replace(/\b(please|can you|could you|add|create|build|place|spawn|put|make|give|remove|delete|clear|empty|me|a|an|the|some|it|this|into|to|in|front|of|here|there|3d|three|dimensional|now|my|game|arena|space|room|scene|world|with)\b/gi, ' ')
+      .replace(/\b(\d+|one|two|three|four|five|six)\b/gi, ' ')
+      .replace(/[^a-z0-9 '-]/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!cleaned) return [];
+    return cleaned.split(/\s+and\s+|,\s*/).map(function (part) { return part.trim(); }).filter(Boolean);
+  }
+
+  function titleOf(text) {
+    var name = String(text || '')
+      .replace(/\b(please|can you|could you|make|turn|change|build|create|it|this|into|a|an|the|3d|three|dimensional|game|arena|space|room|scene|world|now|my)\b/gi, ' ')
+      .replace(/[^a-z0-9 ]/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!name) return '';
+    return name.replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); });
+  }
+
+  function denied() {
+    return 'Visitors cannot create here. You can look and use what is already here.';
+  }
+
+  function stem(name) {
+    var s = String(name || '').toLowerCase();
+    if (s.length > 3 && s.endsWith('s') && !s.endsWith('ss')) return s.slice(0, -1);
+    return s;
+  }
+
+  function sameThing(a, b) {
+    return stem(a) === stem(b);
+  }
+
+  function placePhrase(phrase, n) {
+    var sketch = compose(phrase);
+    var b = basis();
+    var i;
+    for (i = 0; i < n; i++) {
+      var side = (i - (n - 1) / 2) * 0.85;
+      var x = st.x + b.fX * (1.6 + (i % 2) * 0.45) + b.rX * side;
+      var z = st.z + b.fZ * (1.6 + (i % 2) * 0.45) + b.rZ * side;
+      if (x < 1.2) x = 1.2;
+      if (x > 8.8) x = 8.8;
+      if (z < 1.2) z = 1.2;
+      if (z > 8.8) z = 8.8;
+      st.sprites.push({ kind: 'thing', name: phrase, sketch: sketch, x: x, z: z });
+    }
+  }
+
+  function placedLine(phrase, n) {
+    if (n > 1) return n + ' ' + phrase + ' are in front of you.';
+    return (/^[aeiou]/.test(phrase) ? 'An ' : 'A ') + phrase + ' is in front of you.';
+  }
+
+  function makeGame(raw) {
+    st.wall = 'game';
+    var title = titleOf(raw);
+    st.scene = title;
+    var names = nounPhrases(raw);
+    var n = howMany(raw);
+    names.forEach(function (phrase) { placePhrase(phrase, n); });
+    var called = title ? (': ' + title) : '';
+    if (!names.length) return 'This room is a 3D game now' + called + '. Name a thing and it is added.';
+    return 'This room is a 3D game now' + called + '. ' + names.map(function (phrase) { return placedLine(phrase, n); }).join(' ');
+  }
+
+  function nearestNamed(name) {
+    var best = null;
+    var bestD = 99;
+    st.sprites.forEach(function (s) {
+      if (s.kind === 'player') return;
+      if (!sameThing(s.name, name) && !sameThing(s.kind, name)) return;
+      var d = Math.hypot(s.x - st.x, s.z - st.z);
+      if (d < bestD) { best = s; bestD = d; }
+    });
+    return best;
+  }
+
+  function doRemove(low, raw) {
+    var names = nounPhrases(raw);
+    if (/\b(clear|empty)\b/.test(low) && !names.length) {
+      var kept = st.sprites.filter(function (s) { return s.kind === 'player'; });
+      var n = st.sprites.length - kept.length;
+      st.sprites = kept;
+      st.wall = 'stone';
+      st.scene = '';
+      return n ? 'Cleared the room.' : 'The room is already clear.';
+    }
+    if (!names.length) return 'Say what to remove.';
+    var name = names[0];
+    var all = /\b(all|every|everything)\b/.test(low) || /s$/.test(name);
+    var gone = 0;
+    if (all) {
+      var before = st.sprites.length;
+      st.sprites = st.sprites.filter(function (s) {
+        return s.kind === 'player' || (!sameThing(s.name, name) && !sameThing(s.kind, name));
+      });
+      gone = before - st.sprites.length;
+    } else {
+      var item = nearestNamed(name);
+      if (item) {
+        st.sprites = st.sprites.filter(function (s) { return s !== item; });
+        gone = 1;
+      }
+    }
+    if (!gone) return 'There is no ' + name + ' here.';
+    return gone > 1 ? ('Removed the ' + name + '.') : ('Removed the ' + stem(name) + '.');
+  }
+
+  function interpret(text) {
+    var raw = String(text || '').trim();
+    if (!raw || !st) return null;
+    var low = raw.toLowerCase();
+    var sceneVerb = /\b(make|turn|change)\b/.test(low);
+    var placeVerb = /\b(add|create|build|place|spawn|put|give)\b/.test(low);
+    var removeVerb = /\b(remove|delete|clear|empty)\b/.test(low);
+    if (!sceneVerb && !placeVerb && !removeVerb) return null;
+    if (!st.gate.create) return denied();
+    if (removeVerb) return doRemove(low, raw);
+    if (/\b(forest|woods)\b/.test(low)) {
+      placePhrase('tree', 4);
+      return 'Trees are in front of you.';
+    }
+    var names = nounPhrases(raw);
+    var onlyLight = !names.length || names.every(function (p) { return /^(dark|darker|night|dim|bright|day|morning|lit)$/.test(p); });
+    if (sceneVerb && onlyLight && /\b(dark|night|dim)\b/.test(low)) { st.wall = 'night'; return 'The room is dark.'; }
+    if (sceneVerb && onlyLight && /\b(bright|day|morning)\b/.test(low)) { st.wall = 'stone'; return 'The room is lit.'; }
+    if (/\b(game|arena)\b/.test(low)) return makeGame(raw);
+    if (!names.length) return 'Name a thing and it is added.';
+    var n = howMany(raw);
+    names.forEach(function (phrase) { placePhrase(phrase, n); });
+    return names.map(function (phrase) { return placedLine(phrase, n); }).join(' ');
   }
 
   var api = {
@@ -287,7 +804,7 @@
     },
     take: function () {
       if (!st || !st.gate.take) return 'You cannot take things here.';
-      var item = nearest(['token', 'block', 'human'], 1.5);
+      var item = nearestCarry(1.5);
       if (!item) return 'Nothing in reach.';
       if (st.hands.right && st.hands.left) return 'Both hands are full.';
       if (!st.hands.right) st.hands.right = item.name;
@@ -316,21 +833,29 @@
       return which === 'private' ? 'Put it in the private chest.' : 'Put it in the public pack.';
     },
     nearChest: function () {
-      var chest = nearest(['chest'], 1.6);
-      return !!chest;
+      var chest = nearestNamed('chest');
+      if (!chest || !st) return false;
+      return Math.hypot(chest.x - st.x, chest.z - st.z) < 1.6;
     },
     createFromSpeech: function (text) {
-      if (!st || !st.gate.create) return 'Visitors cannot create here. You can look and use what is already here.';
-      var human = /\b(human|person|figure|visitor)\b/i.test(text);
-      var b = basis();
-      st.sprites.push({
-        kind: human ? 'human' : 'block',
-        name: human ? 'human' : 'block',
-        x: st.x + b.fX * 1.7,
-        z: st.z + b.fZ * 1.7,
-      });
-      return human ? 'A human is standing in front of you.' : 'Placed in front of you.';
+      return interpret(text) || 'Say what to put here: a tree, a house, a rock, or a game.';
     },
+    interpret: function (text) { return interpret(text); },
+    props: function () {
+      if (!st) return [];
+      return st.sprites.filter(function (s) { return s.kind !== 'player'; }).map(function (s) {
+        return s.kind + ':' + s.name;
+      });
+    },
+    sketchFor: function (name) {
+      if (!st) return null;
+      var hit = null;
+      st.sprites.forEach(function (s) {
+        if (!hit && (sameThing(s.name, name) || sameThing(s.kind, name))) hit = s;
+      });
+      return hit ? sketchOf(hit) : null;
+    },
+    sceneName: function () { return (st && st.scene) || ''; },
     place: function () {
       if (!st) return null;
       return { x: st.x, z: st.z, yaw: st.yaw, pitch: st.pitch };
@@ -345,9 +870,42 @@
     setFloor: function (image) { if (st) st.floor = image || null; },
     placeModel: function (name) {
       if (!st) return 'The space is not open.';
-      var b = basis();
-      st.sprites.push({ kind: 'model', name: name || 'model', x: st.x + b.fX * 1.7, z: st.z + b.fZ * 1.7 });
-      return 'Placed ' + (name || 'the model') + ' in front of you.';
+      return placeShared({ kind: 'model', title: name || 'model', file: name || 'model' });
+    },
+    placeShared: function (card) { return placeShared(card); },
+    paintTexture: function (name, image) {
+      if (!st || !image) return;
+      st.sprites.forEach(function (s) {
+        if (!s.media) return;
+        if (s.file === name || s.name === name) s.media.image = image;
+      });
+    },
+    applyPlan: function (plan) {
+      if (!st) return 'The space is not open.';
+      if (!st.gate.create) return denied();
+      if (!plan) return '';
+      if (plan.intent === 'game') {
+        st.wall = 'game';
+        if (plan.title) st.scene = plan.title;
+      }
+      var notes = [];
+      function put(list) {
+        (list || []).forEach(function (card) {
+          var line = placeShared(card);
+          if (line) notes.push(line);
+        });
+      }
+      put(plan.models);
+      put(plan.sounds);
+      put(plan.textures);
+      if (!notes.length && plan.intent === 'game' && plan.title) {
+        placePhrase(plan.title, 1);
+        notes.push(placedLine(plan.title, 1));
+      }
+      var head = (plan.title || 'This room') + ' uses Addressables, glTFast, MoonSharp, and UPM.';
+      if (plan.animation) head += ' Animation ' + plan.animation + '.';
+      if (plan.mechanics) head += ' ' + plan.mechanics + '.';
+      return head + (notes.length ? ' ' + notes.join(' ') : '');
     },
     summary: function () {
       if (!st) return '';

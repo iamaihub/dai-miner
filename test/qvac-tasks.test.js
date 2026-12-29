@@ -37,14 +37,17 @@ describe('resolveQvacTask', () => {
     expect(asked.injectTranscript).toBe(true);
   });
 
-  it('does not transcribe when an image is also attached', () => {
+  it('injects a transcript when an image is also attached', () => {
     const files = [
       { kind: 'audio', path: '/tmp/a.wav' },
       { kind: 'image', path: '/tmp/a.png' },
     ];
     const spec = resolveQvacTask({ prompt: '', files });
     expect(spec.task).toBe('chat');
-    expect(spec.injectTranscript).toBe(false);
+    expect(spec.injectTranscript).toBe(true);
+    const asked = resolveQvacTask({ prompt: 'What do you see, and what did they say?', files });
+    expect(asked.task).toBe('chat');
+    expect(asked.injectTranscript).toBe(true);
   });
 
   it('reads a plain request without a slash', () => {

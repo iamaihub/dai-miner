@@ -122,7 +122,8 @@ import { resolveQvacTask, taskCatalog } from './ai/qvac-tasks.js';
 import { planCatalogCascade } from './ai/mcp-planner.js';
 import {
   materializeAttachments, applyAttachmentsToMessages, MAX_ATTACHMENT_BYTES,
-  DEFAULT_VISION_MODEL, isVisionModelName,
+  DEFAULT_VISION_MODEL, isVisionModelName, attachmentBypassesRouter,
+  stripUnseenFileNotesFromMessages,
 } from './ai/chat-attachments.js';
 import { needsDatasetLookup, searchDatasets, disambiguateDataset } from './datasets/hf-dataset-search.js';
 import { needsHfModelLookup, searchModelsWithFallback, pickRelevantModels, formatModelSuggestions } from './datasets/hf-model-search.js';
@@ -3562,7 +3563,9 @@ export class DAIMinerNode {
               // as before.
               const lastUser = [...(messages || [])].reverse().find(m => m?.role === 'user');
               let routed = null;
-              if (lastUser?.content) {
+              // Same rule as /chat/ask: an image or a clip is not a tool call.
+              const skipMediaRoute = hasImages || attachmentBypassesRouter(attachFiles);
+              if (lastUser?.content && !skipMediaRoute) {
                 try { routed = await this._routeComputePrompt(String(lastUser.content), model); }
                 catch { routed = null; }
               }
@@ -3587,7 +3590,7 @@ export class DAIMinerNode {
                 // generated for 90 seconds and been cut off.
                 let streamed = 0;
                 const reply = await qvac.chat(messages, {
-                  model, timeLimit: 90_000,
+                  model, timeLimit: hasImages ? 180_000 : 90_000,
                   onToken: (t) => { streamed++; line({ model, message: { role: 'assistant', content: t }, done: false }); },
                 });
                 if (reply == null) {
@@ -3604,7 +3607,7 @@ export class DAIMinerNode {
               if (routed?.reply) {
                 return sendJson(200, { model, created_at: new Date().toISOString(), message: { role: 'assistant', content: routed.reply }, done: true, skillId: routed.skillId || null });
               }
-              const reply = await qvac.chat(messages, { model, timeLimit: 90_000 });
+              const reply = await qvac.chat(messages, { model, timeLimit: hasImages ? 180_000 : 90_000 });
               if (reply == null) return sendJson(503, { error: `Model "${model}" produced no output (QVAC unavailable)` });
               const shown = presentChatReply(typeof lastUser?.content === 'string' ? lastUser.content : '', reply);
               return sendJson(200, { model, created_at: new Date().toISOString(), message: { role: 'assistant', content: shown }, done: true });
@@ -4013,7 +4016,16 @@ export class DAIMinerNode {
                     task: taskHit.task,
                   }));
                 }
-                if (taskHit?.inject) message = taskHit.inject + message;
+                if (taskHit?.inject) {
+                  message = taskHit.inject + message;
+                  if (Array.isArray(askAttachments)) {
+                    askAttachments = askAttachments.map((m) => (
+                      m?.role === 'user' && typeof m.content === 'string'
+                        ? { ...m, content: taskHit.inject + m.content }
+                        : m
+                    ));
+                  }
+                }
               } catch (err) {
                 if (askedTranscribe) {
                   res.statusCode = 503;
@@ -4032,7 +4044,10 @@ export class DAIMinerNode {
 
             const requesterAddress = reqRequester || (!isPrivate ? (this.config.daiWallet || this.config.wallet) : null);
 
-            if (!skipHistoryMatch && this.chatHistorySearch?.enabled) {
+            // An image or a clip is the question. The text router, a chain-history
+            // hit, and a follow-up skill memory all answer without looking at it.
+            const attachmentDirect = askHasImages || askAudio;
+            if (!attachmentDirect && !skipHistoryMatch && this.chatHistorySearch?.enabled) {
               try {
                 await this.chatHistorySearch.init();
                 const repeat = await this.chatHistorySearch.matchRepetitive({ q: message, wallet: requesterAddress, minScore: 0.86 });
@@ -4056,7 +4071,7 @@ export class DAIMinerNode {
             const historyWithChain = _mergeHistoryWithChainTurns(history, chainContext?.chatTurns);
 
             // Follow-up questions ("give me the link") — answer from prior skill data in history
-            if (_isFollowUpQuestion(message)) {
+            if (!attachmentDirect && _isFollowUpQuestion(message)) {
               const mem = skillMemory
                 || chainContext?.latestSkillMemory
                 || [...history].reverse().find(h => h._skillMemory)?._skillMemory;
@@ -4079,7 +4094,7 @@ export class DAIMinerNode {
               } catch { /* ignore — fall through to local attempt */ }
             }
 
-            const route = await this._routeMessage(message);
+            const route = attachmentDirect ? { type: 'chat' } : await this._routeMessage(message);
 
             if (route.type === 'skill') {
               const skillEntry = skillsManager.getSkill(route.skillId);
@@ -4281,18 +4296,24 @@ export class DAIMinerNode {
             // Local LLM answer (non-streaming so any client can use it).
             // Routes through the MCP tool loop when MCP servers are connected;
             // otherwise _mcpChat falls straight through to a plain completion.
-            // Image attachments force a vision-capable model when needed.
+            // Image and audio turns skip that loop: a vision model is asked to
+            // look, and a transcript is already in the text. The first vision
+            // download is larger than the 40s text timeout.
             const selModel = this._resolveRequestModel(reqModel || this.config.model, { hasImages: askHasImages });
+            const prior = attachmentDirect ? stripUnseenFileNotesFromMessages(history) : history;
             const messages = askAttachments
-              ? [...history, ...askAttachments]
-              : [...history, { role: 'user', content: message }];
-            const reply = await this._mcpChat(messages, { model: selModel, timeoutMs: 40_000 });
+              ? [...prior, ...askAttachments]
+              : [...prior, { role: 'user', content: message }];
+            const timeoutMs = askHasImages ? 180_000 : (askAudio ? 90_000 : 40_000);
+            const reply = attachmentDirect
+              ? await this._llmChat(messages, { model: selModel, timeoutMs })
+              : await this._mcpChat(messages, { model: selModel, timeoutMs });
 
             // 2nd-pass web search: if LLM says it can't access internet, run web_search and retry
             const LLM_NO_WEB_RE = /(?:don['']t|do not|cannot|can['']t|no|lack|without).{0,40}(?:internet|web|real.?time|online|access|current|browse|search)/i;
             const NEEDS_SEARCH_RE = /(?:latest|current|recent|up-to-date).{0,30}(?:information|news|data|event)/i;
             const webSearchEntry = skillsManager.getSkill('web_search');
-            if ((LLM_NO_WEB_RE.test(reply) || NEEDS_SEARCH_RE.test(reply)) && webSearchEntry?.private === true) {
+            if (!attachmentDirect && (LLM_NO_WEB_RE.test(reply) || NEEDS_SEARCH_RE.test(reply)) && webSearchEntry?.private === true) {
               try {
                 const { output: searchOut } = await skillsManager.runSkill('web_search', { query: message, message }, this.config);
                 const dataStr = JSON.stringify(searchOut, null, 2).slice(0, 5000);
@@ -4586,6 +4607,12 @@ export class DAIMinerNode {
       if (handleSpaceHttp(req, res, url, {
         dataDir: this.chainStore?.dataDir,
         isLocal: isTrulyLocalRequest(req),
+        root: getBrainDataDir(),
+        peers: () => this._getComputePeers().catch(() => []),
+        complete: (prompt) => this._llmChat(
+          [{ role: 'user', content: prompt }],
+          { timeoutMs: 8000 },
+        ).catch(() => ''),
         runIdentity: (address, chain) => import('./compute/dai-adapter.js').then(mod =>
           mod.computeVerdictWithExistingDai({ address, chains: [chain] }, this.config || {})),
       })) return;
@@ -9794,8 +9821,9 @@ export class DAIMinerNode {
         // further down) — this.config.gasPrice alone ignores job.currency.
         const gasPrice = gasPriceFor(job.currency, this.config);
 
-        // Auto-route through task cascade / skills (unless dataset pinned, route:false, or image-only).
-        if (!dataset && job.route !== false && job.payload?.route !== false && !hasImages) {
+        // Auto-route through task cascade / skills (unless dataset pinned, route:false, or image/audio).
+        const boardMedia = hasImages || attachmentBypassesRouter(boardFiles);
+        if (!dataset && job.route !== false && job.payload?.route !== false && !boardMedia) {
           const routed = await this._routeComputePrompt(withProgramId(prompt, job.programId || job.payload?.programId), model, { maxBudget: job.maxBudget, gasPrice });
           if (routed) {
             const receipt = this._attachRoutedReceipt(job, routed, 0);
@@ -9863,6 +9891,7 @@ export class DAIMinerNode {
           const chainCtx = buildWalletJobContext(this.chain, job.requesterAddress, { limit: 20, localRecords, chatTurnLimit: 8, decryptKey: this._encKeyFor(job.requesterAddress) });
           history = _mergeHistoryWithChainTurns(history, chainCtx.chatTurns);
         }
+        if (boardMedia) history = stripUnseenFileNotesFromMessages(history);
         for (const turn of history) {
           if (turn?.role && turn?.content && ['user', 'assistant', 'system'].includes(turn.role)) {
             messages.push({ role: turn.role, content: String(turn.content).slice(0, 8000) });
@@ -9888,7 +9917,7 @@ export class DAIMinerNode {
         });
         const usage = await qvac.chat(messages, {
           model,
-          timeLimit: 90_000,
+          timeLimit: hasImages ? 180_000 : 90_000,
           systemPrompt: datasetUsed ? undefined : DIRECT_SYSTEM_PROMPT,
           withUsage: true,
           hardTokenCap: hardCap,
@@ -10266,7 +10295,8 @@ export class DAIMinerNode {
         // Auto-route through task cascade / skills (unless a dataset is pinned or route:false),
         // so "search the web: …" and multi-step cascades work via the jobs API too.
         // A QVAC task reply is already the answer — do not send /image through skills.
-        if (reply == null && !dataset && job.route !== false && job.payload?.route !== false && !hasImages) {
+        const jobMedia = hasImages || attachmentBypassesRouter(jobFiles);
+        if (reply == null && !dataset && job.route !== false && job.payload?.route !== false && !jobMedia) {
           routed = await this._routeComputePrompt(withProgramId(prompt, job.programId || job.payload?.programId), model, { maxBudget: job.maxBudget, gasPrice });
           if (routed) {
             reply = routed.reply; tokensUsed = routed.tokensUsed; routedSkillId = routed.skillId;
@@ -10310,6 +10340,7 @@ export class DAIMinerNode {
             const chainCtx = buildWalletJobContext(this.chain, job.requesterAddress, { limit: 20, localRecords, chatTurnLimit: 8, decryptKey: this._encKeyFor(job.requesterAddress) });
             history = _mergeHistoryWithChainTurns(history, chainCtx.chatTurns);
           }
+          if (jobMedia) history = stripUnseenFileNotesFromMessages(history);
           for (const turn of history) {
             if (turn?.role && turn?.content && ['user', 'assistant', 'system'].includes(turn.role)) {
               messages.push({ role: turn.role, content: String(turn.content).slice(0, 8000) });
@@ -10343,7 +10374,7 @@ export class DAIMinerNode {
           });
           const usage = await qvac.chat(messages, {
             model,
-            timeLimit: 90_000,
+            timeLimit: hasImages ? 180_000 : 90_000,
             systemPrompt: datasetUsed ? undefined : DIRECT_SYSTEM_PROMPT,
             withUsage: true,
             hardTokenCap: hardCap,

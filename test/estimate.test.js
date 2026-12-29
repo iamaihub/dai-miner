@@ -114,6 +114,15 @@ describe('attachments', () => {
     expect(e).toMatchObject({ status: 400, code: 'attachment_error' });
   });
 
+  it('skips routing for audio and leaves the text model in place', async () => {
+    const deps = makeDeps();
+    const wav = 'data:audio/wav;base64,' + Buffer.from('RIFFfake').toString('base64');
+    const r = await estimateJob({ prompt: 'what did they say?', attachments: [{ name: 'a.wav', dataUrl: wav }] }, deps);
+    expect(deps.route).not.toHaveBeenCalled();
+    expect(r.model).toBe('qwen3-1.7b');
+    expect(r.route.reason).toMatch(/audio/);
+  });
+
   it('routes on the prompt as it stands after attachment text is folded in', async () => {
     const deps = makeDeps();
     await estimateJob({ prompt: 'check this', attachments: [{ name: 'n.md', text: 'hello' }] }, deps);

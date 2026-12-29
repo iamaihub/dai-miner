@@ -8,7 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
-const { supportsNoThink, stripThinking } = require('../src/checker/utils/qvac-models.js');
+const { supportsNoThink, stripThinking, historyEntry } = require('../src/checker/utils/qvac-models.js');
 
 describe('/no_think targeting', () => {
   it('applies to the Qwen3 instruct line, where it is a control token', () => {
@@ -40,6 +40,20 @@ describe('chain-of-thought stripping', () => {
 
   it('handles a closed block followed by a dangling one', () => {
     expect(stripThinking('<think>a</think>Hi <think>b never closes')).toBe('Hi');
+  });
+
+  it('places an image path after the question as a media part', () => {
+    expect(historyEntry({
+      role: 'user',
+      content: 'What do you see on the image?',
+      attachments: [{ path: '/tmp/4.png' }],
+    })).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'What do you see on the image?' },
+        { type: 'media', path: '/tmp/4.png' },
+      ],
+    });
   });
 
   it('leaves ordinary text alone', () => {

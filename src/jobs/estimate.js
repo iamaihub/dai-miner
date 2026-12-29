@@ -22,7 +22,7 @@
 import { GAS, estimateTokens, estimateChatTokens, outputTokenCap, loadedSlotContextTokens } from './gas-estimator.js';
 import { isIdentitySkill } from './job-kind.js';
 import { DIRECT_SYSTEM_PROMPT, datasetJobSystemPrompt, knowledgeSkillSystemPrompt, skillJobSystemPrompt } from './prompts.js';
-import { measureAttachments, applyAttachmentsToMessages, MAX_ATTACHMENTS } from '../ai/chat-attachments.js';
+import { measureAttachments, applyAttachmentsToMessages, MAX_ATTACHMENTS, attachmentBypassesRouter } from '../ai/chat-attachments.js';
 import { buildAggregatorPrompt, AGGREGATOR_BLOCK_MAX_CHARS } from '../ai/task-cascade.js';
 import { MAX_SLICE_CHARS } from '../datasets/hf-dataset-manager.js';
 import { SKILL_TOKEN_COSTS } from '../skills/manager.js';
@@ -257,6 +257,8 @@ export async function estimateJob(rawInput, deps) {
     routeInfo.reason = 'route:false — routing skipped';
   } else if (hasImages) {
     routeInfo.reason = 'image attachments — routing skipped';
+  } else if (attachmentBypassesRouter(files)) {
+    routeInfo.reason = 'audio attachments — routing skipped';
   } else if (isIdentitySkill(req.skillId)) {
     mode = 'identity';
     routeInfo.reason = 'identity scan';

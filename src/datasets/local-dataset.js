@@ -18,6 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
 import { execFileSync } from 'child_process';
+import { readParameters } from '../space/scene-plan.js';
 
 export const QUERY_LIMIT_MAX = 50;
 export const TEXT_SLICE_CHARS = 6000;
@@ -578,6 +579,8 @@ export async function addDataset(root, input) {
       : torrentInfohash(input.torrentBin, dest);
     if (infohash) sidecar.infohash = infohash;
   }
+  const parameters = readParameters(input.parameters);
+  if (Object.keys(parameters).length) sidecar.parameters = parameters;
   fs.writeFileSync(path.join(dir, 'dataset.json'), JSON.stringify(sidecar, null, 2));
   return { ...sidecar, enabled: false };
 }
@@ -602,7 +605,12 @@ export function enabledDatasetIds(root) {
 export function servedDatasets(root) {
   return listDatasets(root)
     .filter(d => d.enabled && d.sensitivity !== 'local')
-    .map(d => ({ id: d.id, sensitivity: d.sensitivity }));
+    .map(d => ({
+      id: d.id,
+      sensitivity: d.sensitivity,
+      file: d.file || '',
+      title: d.title || d.id,
+    }));
 }
 
 const FILE_TYPES = {
@@ -619,6 +627,11 @@ const FILE_TYPES = {
   gif: 'image/gif',
   webp: 'image/webp',
   svg: 'image/svg+xml',
+  glb: 'model/gltf-binary',
+  gltf: 'model/gltf+json',
+  mp3: 'audio/mpeg',
+  ogg: 'audio/ogg',
+  wav: 'audio/wav',
 };
 
 export function fileContentType(name, bytes) {

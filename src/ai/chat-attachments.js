@@ -209,7 +209,7 @@ export function applyAttachmentsToMessages(messages, files) {
   const notes = [];
   if (!files?.length) return { messages, hasImages: false, hasAudio: false, notes };
 
-  const out = (messages || []).map(m => ({ ...m, content: m.content != null ? String(m.content) : '' }));
+  let out = (messages || []).map(m => ({ ...m, content: m.content != null ? String(m.content) : '' }));
   // Ensure there is a user message to attach to.
   let userIdx = -1;
   for (let i = out.length - 1; i >= 0; i--) {
@@ -234,6 +234,14 @@ export function applyAttachmentsToMessages(messages, files) {
       audioFiles.push({ kind: 'audio', path: f.path, name: f.name, mime: f.mime });
       notes.push(`audio:${f.name}(${f.bytes}B)`);
     }
+  }
+
+  // The desktop brief used to tell the model an image was a named file with
+  // "No description yet." That sentence is not the picture. Drop it whenever
+  // a real image or audio file is attached. A text preview stays: it continues
+  // with "Preview:" and is the file.
+  if (imagePaths.length || audioFiles.length) {
+    out = stripUnseenFileNotesFromMessages(out);
   }
 
   if (textBlocks.length) {
@@ -261,5 +269,35 @@ export function applyAttachmentsToMessages(messages, files) {
 export const DEFAULT_VISION_MODEL = 'qwen3vl-2b';
 
 export function isVisionModelName(name = '') {
-  return /vl|vision|multimodal|smolvlm|mmproj/i.test(String(name));
+  const s = String(name);
+  // Trailing -mm is the friendly id (qwen3.5-2b-mm, gemma4-2b-mm). The big
+  // qwen3-27b / qwen3-35b ids do not match, so an image still switches to
+  // qwen3vl-2b instead of loading a model whose projector is huge.
+  return /vl|vision|multimodal|smolvlm|mmproj/i.test(s) || /(?:^|[-_])mm$/i.test(s);
+}
+
+/**
+ * Image and audio must not be classified by the text router. Text files are
+ * inlined into the prompt, and that prompt still routes.
+ */
+export function attachmentBypassesRouter(files) {
+  return (files || []).some(f => f && (f.kind === 'image' || f.kind === 'audio'));
+}
+
+// Exact desktop stub for an image or audio chip with no user description.
+// A text brief uses the same two lines and then "Preview:", so that one stays.
+const UNSEEN_FILE_NOTE = /(?:^|\n{1,2})\[Attached file: [^\]]+\]\nWhat it is: No description yet\.(?=\n\n|\n\[Attached file:|\s*$)/g;
+
+export function stripUnseenFileNote(text) {
+  if (typeof text !== 'string' || !text.includes('No description yet.')) return text;
+  return text.replace(UNSEEN_FILE_NOTE, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function stripUnseenFileNotesFromMessages(messages) {
+  if (!Array.isArray(messages)) return messages;
+  return messages.map((m) => {
+    if (!m || m.role !== 'user' || typeof m.content !== 'string') return m;
+    const content = stripUnseenFileNote(m.content);
+    return content === m.content ? m : { ...m, content };
+  });
 }

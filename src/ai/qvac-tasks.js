@@ -270,9 +270,12 @@ export function resolveQvacTask({ task, prompt, payload, files } = {}) {
     const parsed = slash ? parseRerank(rest) : { query: base.query || rest, documents: base.documents || [] };
     return { ...base, query: parsed.query, documents: parsed.documents, text: parsed.query };
   }
-  if (chosen === 'chat' && audio.length && !images.length) {
-    const bare = DEFAULT_PROMPTS.has(rest.toLowerCase());
-    if (bare) return { ...base, task: 'transcribe', text: '' };
+  if (chosen === 'chat' && audio.length) {
+    // Audio alone with no question is a transcription. A question, or an
+    // image sitting next to the clip, still needs the transcript in the chat.
+    if (!images.length && DEFAULT_PROMPTS.has(rest.toLowerCase())) {
+      return { ...base, task: 'transcribe', text: '' };
+    }
     return { ...base, injectTranscript: true };
   }
   return base;

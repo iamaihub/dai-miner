@@ -435,7 +435,7 @@
     "blog.build.s1.k": "A sentence",
     "blog.build.s1.h": "Add a human, and a human is standing there",
     "blog.build.s1.pull": "Building is a sentence the space is allowed to obey.",
-    "blog.build.s1.p1": "Ask for a human, a person, or a figure, and a person stands in front of you. Another create sentence places a block. The line stays in the space. It is not sent off as an identity check.",
+    "blog.build.s1.p1": "Name a thing and it appears in front of you. A car, a tree, a house, or any other word. A shared model, sound, or picture is previewed first, with its parameters, then added. The line stays in the space.",
     "blog.build.s1.p2": "Other sentences are conversation with the space, when talk is allowed. The space answers as the voice of the room.",
     "blog.build.s2.k": "The owner's rule",
     "blog.build.s2.h": "A visitor can be welcome and still unable to change the room",

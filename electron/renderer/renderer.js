@@ -3086,6 +3086,11 @@ function _chatAskPayload(message, history, isPrivate, extra = {}) {
     ...extra,
   };
   if (!isPrivate && window._localWallet) payload.requesterAddress = window._localWallet;
+  // Every /chat/ask branch has to carry the files. Clearing stays in
+  // _endChatJob so a 412 retry still has them.
+  if (payload.attachments == null && window._pendingChatAttachments?.length) {
+    payload.attachments = window._pendingChatAttachments;
+  }
   return payload;
 }
 
@@ -4001,21 +4006,30 @@ function newChatFileId() {
   return `file-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function isChatMediaAttachment(f) {
+  const mime = String(f?.mime || '').split(';')[0].trim().toLowerCase();
+  if (mime.startsWith('image/') || mime.startsWith('audio/')) return true;
+  return /\.(png|jpe?g|webp|gif|bmp|wav|mp3|flac|ogg|m4a|aac|webm)$/i.test(String(f?.name || ''));
+}
+
 function chatFileBrief(files) {
   const PREVIEW = 1200;
   return (files || []).map((f) => {
     const desc = String(f.description || '').trim();
-    const what = desc ? `What it is: ${desc}` : 'What it is: No description yet.';
+    // An image or a clip is the file itself. Naming it, or saying there is
+    // no description, is what the text model was answering instead of looking.
+    if (f.kind === 'image' || f.kind === 'audio') return desc ? `What it is: ${desc}` : '';
     if (f.kind === 'text') {
       const body = String(f.content || '');
       const preview = body.slice(0, PREVIEW);
       const more = body.length > PREVIEW
         ? `\n… ${body.length - PREVIEW} more characters remain. Ask if you need more of this file.`
         : '';
+      const what = desc ? `What it is: ${desc}` : 'What it is: No description yet.';
       return `[Attached file: ${f.name}]\n${what}\nPreview:\n${preview}${more}`;
     }
-    return `[Attached file: ${f.name}]\n${what}`;
-  }).join('\n\n');
+    return '';
+  }).filter(Boolean).join('\n\n');
 }
 
 function archiveChatFiles(files) {
@@ -4534,9 +4548,11 @@ async function sendChatMessage() {
     sentFiles = archiveChatFiles(described);
     const images = described.filter((f) => f.kind === 'image');
     const audio = described.filter((f) => f.kind === 'audio');
+    const texts = described.filter((f) => f.kind === 'text' && f.content);
     const media = [
       ...images.map((f) => ({ name: f.name, mime: f.mime, dataUrl: f.dataUrl })),
       ...audio.map((f) => ({ name: f.name, mime: f.mime, dataUrl: f.dataUrl })),
+      ...texts.map((f) => ({ name: f.name, mime: f.mime || 'text/plain', content: f.content })),
     ];
     apiAttachments = media.length ? media : null;
     llmText = [text, chatFileBrief(described)].filter(Boolean).join('\n\n');
@@ -4553,6 +4569,7 @@ async function sendChatMessage() {
   window._pendingChatAttachments = apiAttachments;
 
   function _endChatJob() {
+    window._pendingChatAttachments = null;
     chatJobAbortControllers.delete(jobId);
     if (isPrivate) {
       chatAbortController = null;
@@ -4639,7 +4656,7 @@ async function sendChatMessage() {
     jobShowAssistant(_cascadeBlockText(cascadeItems, _cascadeRandomWord(), 0), false);
     const stopJobAnim = startCascadeAnimation(jobBubble, cascadeItems);
     try {
-      if (route?.type === 'skill' && route.skillId) {
+      if (route?.type === 'skill' && route.skillId && !(window._pendingChatAttachments?.length)) {
         const skillJobId = await _submitSkillJob(route.skillId, { ...(route.input || {}), question: text });
         stopJobAnim();
         const jobResult = await _waitForSkillRawOutput(skillJobId);
@@ -4712,7 +4729,10 @@ async function sendChatMessage() {
 
   // Route message to a skill via backend (keyword fast path + LLM fallback) — Private
   // mode only; Public mode returned earlier via its own job-submission branch above.
-  try {
+  // Image and audio turns go straight to /chat/ask. The route call classifies
+  // the sentence and the tasks branch used to answer without the file.
+  const mediaDirect = (window._pendingChatAttachments || []).some(isChatMediaAttachment);
+  if (!mediaDirect) try {
     const routeRes = await fetch(`http://localhost:${port}/chat/route`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: routeMessage, budget: getChatBudget() }),
@@ -4732,7 +4752,7 @@ async function sendChatMessage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate, { model })),
-            signal: AbortSignal.timeout(120000),
+            signal: AbortSignal.timeout(180000),
           });
           stopCascadeAnim();
           jobFinalize();
@@ -4748,7 +4768,7 @@ async function sendChatMessage() {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate, { model, datasetId: info.datasetId })),
-                  signal: AbortSignal.timeout(120000),
+                  signal: AbortSignal.timeout(180000),
                 });
                 const retryData = await retryRes.json();
                 const reply = retryData.message || 'Could not answer using the downloaded dataset.';
@@ -4805,7 +4825,7 @@ async function sendChatMessage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate)),
-            signal: AbortSignal.timeout(60000),
+            signal: AbortSignal.timeout(180000),
           });
           jobFinalize();
           if (cascadeRes.ok) {
@@ -4845,7 +4865,7 @@ async function sendChatMessage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate)),
-            signal: AbortSignal.timeout(120000),
+            signal: AbortSignal.timeout(180000),
           });
           jobFinalize();
           const seqData = await seqRes.json();
@@ -4874,7 +4894,7 @@ async function sendChatMessage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate, { model })),
-            signal: AbortSignal.timeout(60000),
+            signal: AbortSignal.timeout(180000),
           });
           jobFinalize();
           if (hfRes.ok) {
@@ -4912,7 +4932,7 @@ async function sendChatMessage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate)),
-            signal: AbortSignal.timeout(60000),
+            signal: AbortSignal.timeout(180000),
           });
           jobFinalize();
 
@@ -4929,7 +4949,7 @@ async function sendChatMessage() {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate, { datasetId: info.datasetId })),
-                  signal: AbortSignal.timeout(60000),
+                  signal: AbortSignal.timeout(180000),
                 });
                 const retryData = await retryRes.json();
                 jobFinalize();
@@ -4996,7 +5016,7 @@ async function sendChatMessage() {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(_chatAskPayload(llmText, historySnapshot, isPrivate, { model })),
-            signal: AbortSignal.timeout(120000),
+            signal: AbortSignal.timeout(180000),
           });
           jobFinalize();
 
@@ -5061,7 +5081,6 @@ async function sendChatMessage() {
     const askBody = _chatAskPayload(llmText, historySnapshot, true, { model });
     if (window._pendingChatAttachments?.length) {
       askBody.attachments = window._pendingChatAttachments;
-      window._pendingChatAttachments = null;
     }
     const res = await fetch(`http://localhost:${port}/chat/ask`, {
       method: 'POST',

@@ -27,6 +27,15 @@ export function unityRoot() {
   return ROOT;
 }
 
+function upmNames() {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'Packages/manifest.json'), 'utf8'));
+    return Object.keys(manifest.dependencies || {});
+  } catch {
+    return ['com.unity.addressables', 'com.unity.cloud.gltfast', 'com.moonsharp.interpreter'];
+  }
+}
+
 export function unityStatus() {
   const index = path.join(WEBGL, 'index.html');
   const ready = fs.existsSync(index);
@@ -34,7 +43,10 @@ export function unityStatus() {
     ready,
     url: ready ? '/explorer/unity/index.html' : '',
     project: ROOT,
+    scene: 'Assets/Scenes/Space.unity',
+    address: 'space-room',
     packages: ['com.unity.addressables', 'com.unity.cloud.gltfast', 'com.moonsharp.interpreter'],
+    upm: upmNames(),
     players: {
       android: path.join(ROOT, 'Builds/Android/DaiSpace.apk'),
       ios: path.join(ROOT, 'Builds/iOS'),
