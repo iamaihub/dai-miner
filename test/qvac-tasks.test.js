@@ -88,4 +88,37 @@ describe('resolveQvacTask', () => {
     expect(resolveQvacTask({ prompt: '/depth' }).task).toBe('stereo');
     expect(taskCatalog().some(t => t.id === 'stereo' && t.slash === '/stereo')).toBe(true);
   });
+
+  it('maps the 0.28 modules and keeps their payload fields', () => {
+    expect(resolveQvacTask({ prompt: '/pose' }).task).toBe('pose');
+    expect(resolveQvacTask({ prompt: '/segment' }).task).toBe('segment');
+    expect(resolveQvacTask({ prompt: '/vla' }).task).toBe('vla');
+    expect(resolveQvacTask({ prompt: '/world a forest path' }).task).toBe('world');
+    expect(normalizeTask('object-pose')).toBe('pose');
+    expect(normalizeTask('diffusion-policy')).toBe('vla');
+    const spec = resolveQvacTask({
+      task: 'vla',
+      prompt: '',
+      payload: {
+        images: [[0.1, 0.2]],
+        robotState: [1, 0],
+        tokens: [4],
+        mask: [1],
+        noise: [0.3],
+        centerCrop: false,
+        embodiment: 'franka_droid',
+      },
+    });
+    expect(spec.images).toEqual([[0.1, 0.2]]);
+    expect(spec.robotState).toEqual([1, 0]);
+    expect(spec.centerCrop).toBe(false);
+    expect(spec.embodiment).toBe('franka_droid');
+    const pose = resolveQvacTask({
+      task: 'pose',
+      payload: { points: [0, 0, 1], pixels: [0], category: 2, cleanMode: true },
+    });
+    expect(pose.points).toEqual([0, 0, 1]);
+    expect(pose.category).toBe(2);
+    expect(taskCatalog().map(t => t.id)).toEqual(expect.arrayContaining(['pose', 'segment', 'vla', 'world']));
+  });
 });

@@ -244,14 +244,14 @@
     var span = n <= 1 ? 0.78 : Math.sqrt(n) * 0.84;
     var worldW = GAP * span * Math.sqrt(aspect);
     var worldH = GAP * span / Math.sqrt(aspect);
-    const a = {
+    var a = {
       worldW: worldW,
       worldH: worldH,
       scale: pxW / worldW,
-      x0: camX - worldW,
-      y0: camY - worldH,
-      x1: camX + worldW,
-      y1: camY + worldH,
+      x0: camX - worldW / 2,
+      y0: camY - worldH / 2,
+      x1: camX + worldW / 2,
+      y1: camY + worldH / 2,
     };
     return a
   }
@@ -350,6 +350,30 @@
     return typeof navigator !== 'undefined' && /Electron/i.test(navigator.userAgent || '');
   }
 
+  /* World point (camX, camY) lands on the canvas center, in device pixels. */
+  function cameraTransform(cssW, cssH, dpr) {
+    var view = viewWorld(cssW, cssH);
+    var ratio = dpr > 0 ? dpr : 1;
+    var scale = view.scale * ratio;
+    return {
+      scale: scale,
+      e: (cssW * ratio) / 2 - camX * scale,
+      f: (cssH * ratio) / 2 - camY * scale,
+      w: cssW * ratio,
+      h: cssH * ratio,
+    };
+  }
+
+  function screenOf(worldX, worldY, cssW, cssH, dpr) {
+    var frame = cameraTransform(cssW || viewW, cssH || viewH, dpr || 1);
+    return {
+      x: frame.scale * worldX + frame.e,
+      y: frame.scale * worldY + frame.f,
+      cx: frame.w / 2,
+      cy: frame.h / 2,
+    };
+  }
+
   function draw() {
     if (!canvas || typeof canvas.getContext !== 'function') return;
     var rectBox = canvas.getBoundingClientRect();
@@ -368,11 +392,13 @@
     }
     var ctx = canvas.getContext('2d');
     var view = viewWorld(cssW, cssH);
-    var scale = view.scale * dpr;
+    var frame = cameraTransform(cssW, cssH, dpr);
+    var scale = frame.scale;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, w, h);
-    ctx.setTransform(scale, 0, 0, scale, (cssW / 2 - camX) * scale, (cssH / 2 - camY) * scale);
+    /* e and f are device pixels. cssW/2 * scale would park the camera in the top-left. */
+    ctx.setTransform(scale, 0, 0, scale, frame.e, frame.f);
 
     var cells = visibleStars(view);
     for (var c = 0; c < cells.length; c++) {
@@ -638,6 +664,8 @@
       if (typeof location !== 'undefined') location.hash = 'join/' + row.address;
       return row.address;
     },
+    camera: function () { return { x: camX, y: camY }; },
+    screenOf: screenOf,
     zoomBy: function (factor) {
       var f = Number(factor);
       if (!(f > 0)) return clampFit(fit);

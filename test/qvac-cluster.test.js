@@ -9,15 +9,25 @@
  */
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
+import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
 const require = createRequire(import.meta.url);
 const { buildClusterModelConfig, configureCluster, clusterView, llmHardwareNumbers, modelConfigForLoad } = require('../src/checker/utils/qvac-models.js');
-const sdkRoot = path.resolve(path.dirname(require.resolve('@qvac/sdk')), '../..');
-const schemaUrl = pathToFileURL(path.join(
-  sdkRoot,
-  'node_modules/@qvac/inference/dist/schemas/llamacpp-config.js',
-)).href;
+
+function inferenceFile(rel) {
+  const sdkDir = path.dirname(require.resolve('@qvac/sdk/package'));
+  const candidates = [
+    path.join(sdkDir, 'node_modules/@qvac/inference', rel),
+    path.join(sdkDir, '../../inference', rel),
+    path.join(path.dirname(sdkDir), 'inference', rel),
+  ];
+  const hit = candidates.find(p => fs.existsSync(p));
+  if (!hit) throw new Error(`@qvac/inference schema not found: ${rel}`);
+  return pathToFileURL(hit).href;
+}
+
+const schemaUrl = inferenceFile('dist/schemas/llamacpp-config.js');
 
 describe('buildClusterModelConfig', () => {
   it('builds an equal-weight layer-split config for N peers', () => {
@@ -27,17 +37,17 @@ describe('buildClusterModelConfig', () => {
     );
     expect(cfg).toEqual({
       device: 'gpu',
-      'rpc-servers': '10.0.0.2:50052,10.0.0.3:50052',
+      rpcServers: '10.0.0.2:50052,10.0.0.3:50052',
       devices: 'rpc0,rpc1',
-      'split-mode': 'layer',
-      'tensor-split': '1,1',
+      splitMode: 'layer',
+      tensorSplit: '1,1',
     });
   });
 
   it('scales tensor-split to the peer count', () => {
     const cfg = buildClusterModelConfig(['a', 'b', 'c'], ['x', 'y', 'z']);
-    expect(cfg['tensor-split']).toBe('1,1,1');
-    expect(cfg['rpc-servers']).toBe('a,b,c');
+    expect(cfg.tensorSplit).toBe('1,1,1');
+    expect(cfg.rpcServers).toBe('a,b,c');
   });
 
   it('returns null with no peers', () => {
@@ -56,35 +66,40 @@ describe('llmHardwareNumbers', () => {
     const { llmConfigBaseSchema } = await import(schemaUrl);
     const row = { device: 'gpu', gpu_layers: '99', ctx_size: '16384', parallel: '4' };
     const cfg = llmHardwareNumbers(row);
-    expect(cfg).toEqual({ device: 'gpu', gpu_layers: 99, ctx_size: 16384, parallel: 4 });
+    expect(cfg).toEqual({ device: 'gpu', gpuLayers: 99, ctxSize: 16384, parallel: 4 });
     expect(llmConfigBaseSchema.safeParse({ verbosity: 0, ...cfg }).success).toBe(true);
+    const legacy = llmConfigBaseSchema.safeParse({
+      verbosity: 0,
+      device: 'gpu',
+      gpu_layers: 99,
+      ctx_size: 16384,
+      parallel: 4,
+    });
+    expect(legacy.success).toBe(false);
     const strings = llmConfigBaseSchema.safeParse({
       verbosity: 0,
       device: 'gpu',
-      gpu_layers: '99',
-      ctx_size: '16384',
+      gpuLayers: '99',
+      ctxSize: '16384',
       parallel: '4',
     });
     expect(strings.success).toBe(false);
     const paths = strings.error.issues.map((issue) => issue.path.join('.'));
-    expect(paths).toEqual(expect.arrayContaining(['ctx_size', 'gpu_layers', 'parallel']));
+    expect(paths).toEqual(expect.arrayContaining(['ctxSize', 'gpuLayers', 'parallel']));
   });
 
   it('keeps a CPU row with zero gpu layers and refuses parallel below 1', () => {
     expect(llmHardwareNumbers({
       device: 'cpu', gpu_layers: '0', ctx_size: '2048', parallel: '1',
-    })).toEqual({ device: 'cpu', gpu_layers: 0, ctx_size: 2048, parallel: 1 });
+    })).toEqual({ device: 'cpu', gpuLayers: 0, ctxSize: 2048, parallel: 1 });
     expect(llmHardwareNumbers({ parallel: '0', gpu_layers: 99, ctx_size: 4096 }).parallel).toBe(1);
-    expect(llmHardwareNumbers({}).ctx_size).toBe(2048);
+    expect(llmHardwareNumbers({}).ctxSize).toBe(2048);
   });
 });
 
 describe('modelConfigForLoad', () => {
   it('does not send verbosity to whisper, which rejects that key', async () => {
-    const whisperUrl = pathToFileURL(path.join(
-      sdkRoot,
-      'node_modules/@qvac/inference/dist/schemas/transcription-config.js',
-    )).href;
+    const whisperUrl = inferenceFile('dist/schemas/transcription-config.js');
     const { whisperConfigSchema } = await import(whisperUrl);
     const cfg = modelConfigForLoad('whispercpp-transcription', { verbosity: 0 });
     expect(cfg).toEqual({});

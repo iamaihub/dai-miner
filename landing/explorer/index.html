@@ -217,7 +217,7 @@
       justify-content: space-between; gap: 8px; pointer-events: none;
       overflow-y: auto; overscroll-behavior: contain;
     }
-    .exp-space-ui button, .exp-space-ui a, .exp-space-ui input, .exp-space-ui label { pointer-events: auto; }
+    .exp-space-ui button, .exp-space-ui a, .exp-space-ui input, .exp-space-ui select, .exp-space-ui textarea, .exp-space-ui label, .exp-space-ui .exp-space-log { pointer-events: auto; }
     .exp-hud-top { max-width: calc(100% - 8.5rem); display: flex; flex-direction: column; gap: 6px; }
     .exp-hud-bottom {
       display: flex; flex-direction: column; gap: 6px;
@@ -254,8 +254,16 @@
     .exp-hint-pop[hidden] { display: none !important; }
     .exp-access label, .exp-inv { color: #f4faf6; font-size: 14px; text-shadow: 0 1px 2px rgba(0,0,0,0.45); }
     .exp-pad button, .exp-access button { font: inherit; font-size: 14px; border-radius: 8px; padding: 7px 9px; cursor: pointer; background: rgba(12,16,14,0.78); color: #e7efe9; border: 1px solid #245c34; }
-    .exp-pad button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+    .exp-pad button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 44px; min-height: 44px; }
     .exp-pad svg { display: block; }
+    .exp-pad kbd, .exp-pay { font: 600 11px/1 ui-monospace, monospace; color: #b7f7c8; }
+    .exp-pay { font-size: 14px; height: 44px; border-radius: 999px; padding: 0 10px; background: #102418; color: #e7efe9; border: 1px solid #245c34; cursor: pointer; }
+    .exp-unhosted { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 32px; text-align: center; color: #f4faf6; font-size: 22px; }
+    .exp-unhosted[hidden] { display: none !important; }
+    .exp-shop-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 10px 0; }
+    .exp-shop-row p { margin: 4px 0 0; color: #4b5563; }
+    .exp-shop-form { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    .exp-shop-form input, .exp-shop-form select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid #d6d3d1; }
     .exp-file { margin-top: 18px; min-height: 460px; }
     .exp-file iframe, .exp-file img { width: 100%; min-height: 70vh; border: 0; background: #fff; border-radius: 12px; }
     .exp-file pre { white-space: pre-wrap; background: #fff; color: #171717; border-radius: 12px; padding: 16px; }
@@ -295,7 +303,12 @@
     .exp-space h2 { margin: 0; font-size: clamp(26px, 7vw, 40px); line-height: 1; white-space: nowrap; color: #102018; text-shadow: 0 1px 0 rgba(255,255,255,0.35); }
     .exp-space-note { margin: 0; max-width: 40rem; color: #102018; font-size: 14px; line-height: 1.35; text-shadow: 0 1px 0 rgba(255,255,255,0.4); }
     .exp-space-log:empty:not([data-who]) { display: none; }
-    .exp-space-log { max-height: 4.4rem; overflow: auto; white-space: pre-wrap; font-size: 14px; background: rgba(0,0,0,0.45); color: #f4faf6; padding: 6px 8px; border-radius: 8px; }
+    .exp-space-log {
+      min-height: 0; max-height: 4.4rem; overflow-x: hidden; overflow-y: auto;
+      overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y;
+      white-space: pre-wrap; font-size: 14px; background: rgba(0,0,0,0.45); color: #f4faf6; padding: 6px 8px; border-radius: 8px;
+    }
+    #exp-log-body { max-height: min(60vh, 28rem); }
     .exp-media { pointer-events: auto; background: rgba(0,0,0,0.72); color: #f4faf6; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; max-height: 16rem; overflow: auto; font-size: 14px; }
     .exp-media[hidden] { display: none; }
     .exp-media audio, .exp-media img { max-width: 100%; max-height: 88px; background: #111; }
@@ -655,6 +668,7 @@
         <p id="exp-run-note"></p>
       </div>
       <div class="exp-space" id="exp-space" hidden>
+        <p id="exp-unhosted" class="exp-unhosted" hidden></p>
         <canvas id="exp-world"></canvas>
         <iframe id="exp-unity" hidden title="Space"></iframe>
         <div class="exp-balance" id="exp-balance" hidden></div>
@@ -694,6 +708,7 @@
           <div class="exp-inv" id="exp-inv"></div>
           <div class="exp-space-row">
             <input id="exp-say" type="text" data-i18n-ph="exp.space.ph" placeholder="Talk to this space" />
+            <select id="exp-pay" class="exp-pay" aria-label="Pay with"><option value="DAI">DAI</option></select>
             <button type="button" class="exp-priv" id="exp-priv" data-i18n="exp.space.private">Private</button>
             <button type="button" class="exp-speak exp-mic" id="exp-mic" aria-label="Voice input" title="Voice input">🎤</button>
             <button type="button" class="exp-speak" id="exp-speak" data-i18n="exp.space.speak">Speak</button>
@@ -702,22 +717,22 @@
             <button type="button" class="exp-home-btn" id="exp-hint" data-i18n="exp.hint">Hint</button>
             <div class="exp-hint-pop" id="exp-hint-pop" hidden>
           <div class="exp-pad" id="exp-pad">
-            <button type="button" data-hold="ArrowUp" aria-label="Up"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 14l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-hold="ArrowDown" aria-label="Down"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 10l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-hold="ArrowLeft" aria-label="Left"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-hold="ArrowRight" aria-label="Right"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <button type="button" data-hold="KeyQ">Look left</button>
-            <button type="button" data-hold="KeyE">Look right</button>
-            <button type="button" data-hold="PitchUp">Look up</button>
-            <button type="button" data-hold="PitchDown">Look down</button>
-            <button type="button" data-act="jump">Jump</button>
-            <button type="button" data-act="sit">Sit</button>
-            <button type="button" data-act="lay">Lay</button>
-            <button type="button" data-act="take">Take</button>
-            <button type="button" data-act="left">Left hand</button>
-            <button type="button" data-act="right">Right hand</button>
-            <button type="button" data-act="pack">Public pack</button>
-            <button type="button" data-act="chest">Private chest</button>
+            <button type="button" data-hold="ArrowUp" aria-label="Forward, W or Up"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 14l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><kbd>W</kbd></button>
+            <button type="button" data-hold="ArrowDown" aria-label="Back, S or Down"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 10l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><kbd>S</kbd></button>
+            <button type="button" data-hold="ArrowLeft" aria-label="Left, A or Left"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><kbd>A</kbd></button>
+            <button type="button" data-hold="ArrowRight" aria-label="Right, D or Right"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M10 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><kbd>D</kbd></button>
+            <button type="button" data-hold="KeyQ">Look left <kbd>Q</kbd></button>
+            <button type="button" data-hold="KeyE">Look right <kbd>E</kbd></button>
+            <button type="button" data-hold="PitchUp">Look up <kbd>R</kbd></button>
+            <button type="button" data-hold="PitchDown">Look down <kbd>F</kbd></button>
+            <button type="button" data-act="jump">Jump <kbd>Space</kbd></button>
+            <button type="button" data-act="sit">Sit <kbd>C</kbd></button>
+            <button type="button" data-act="lay">Lay <kbd>X</kbd></button>
+            <button type="button" data-act="take">Take <kbd>T</kbd></button>
+            <button type="button" data-act="left">Left hand <kbd>1</kbd></button>
+            <button type="button" data-act="right">Right hand <kbd>2</kbd></button>
+            <button type="button" data-act="pack">Public pack <kbd>I</kbd></button>
+            <button type="button" data-act="chest">Private chest <kbd>P</kbd></button>
           </div>
             </div>
           </div>
@@ -799,8 +814,24 @@
   <div class="exp-modal" id="exp-shop-modal" hidden>
     <div class="exp-modal-card" role="dialog" aria-modal="true" aria-labelledby="exp-shop-title">
       <h2 id="exp-shop-title" data-i18n="exp.shop">Shop</h2>
-      <p id="exp-shop-note" data-i18n="exp.shop.note">A shop on this space can take a stablecoin such as aiUSD. The price is on the DAI network. Nothing here spends coins until you send them from your wallet.</p>
+      <p id="exp-shop-note" data-i18n="exp.shop.note">DAI is always accepted. Add the other stablecoins this space takes, and the things a visitor pays for. The payment is a transfer from their wallet, with an on-chain hash.</p>
       <div id="exp-shop-hold"></div>
+      <label class="exp-shop-form" id="exp-shop-accept-row">Accepted besides DAI
+        <input id="exp-shop-accept" type="text" placeholder="aiUSD" />
+      </label>
+      <div class="exp-shop-form" id="exp-shop-form">
+        <input id="exp-shop-name" type="text" placeholder="Name" />
+        <input id="exp-shop-price" type="number" min="0" step="0.01" placeholder="Price" />
+        <input id="exp-shop-currency" type="text" placeholder="DAI" value="DAI" />
+        <input id="exp-shop-prompt" type="text" placeholder="What it does" />
+        <select id="exp-shop-mechanic">
+          <option value="">Use</option>
+          <option value="fly">Fly</option>
+        </select>
+        <input id="exp-shop-minutes" type="number" min="0" step="1" placeholder="Minutes" />
+        <button type="button" class="exp-home-btn" id="exp-shop-save">Save</button>
+      </div>
+      <div id="exp-shop-items"></div>
       <button type="button" class="exp-view" id="exp-shop-close" data-i18n="exp.share.close">Close</button>
     </div>
   </div>

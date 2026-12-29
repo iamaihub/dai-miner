@@ -1,6 +1,6 @@
 {
   "name": "dai-miner",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "description": "Run the DAI Miner Network. Earn DAI by contributing compute (great on Mac Mini, PCs, servers).",
   "author": {
     "name": "Bogdan Sizov",
@@ -63,7 +63,7 @@
   ],
   "license": "MIT",
   "devDependencies": {
-    "@qvac/cli": "0.21.0",
+    "@qvac/cli": "0.24.0",
     "@yao-pkg/pkg": "^5.8.1",
     "electron": "^44.9.3",
     "electron-builder": "^24.13.3",
@@ -86,13 +86,18 @@
     "qrcode": "^1.5.4"
   },
   "optionalDependencies": {
-    "@qvac/sdk": "0.25.1"
+    "@qvac/sdk": "^0.28.0"
   },
   "build": {
     "appId": "kg.iamai.daiminer",
     "productName": "DAI-Miner",
     "protocols": [
-      { "name": "DAI", "schemes": ["dai"] }
+      {
+        "name": "DAI",
+        "schemes": [
+          "dai"
+        ]
+      }
     ],
     "directories": {
       "output": "dist/electron"

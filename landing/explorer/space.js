@@ -24,6 +24,9 @@
   var dragX = null;
   var dragY = null;
   var listening = false;
+  var actionListener = null;
+  var spaceId = '';
+  var memory = {};
 
   function fresh() {
     return {
@@ -31,10 +34,19 @@
       pose: 'stand',
       wall: 'stone',
       scene: '',
+      sky: '',
+      clouds: false,
+      theme: '',
+      mechanics: '',
+      flyUntil: 0,
+      rentals: [],
+      shop: { accept: ['DAI'], items: [] },
+      unlocks: {},
+      access: { move: true, talk: true, create: false, take: true },
       gate: { move: true, take: true, create: true, owner: true },
       hands: { left: null, right: null },
-      publicInv: loadBag('dai.space.inv.public'),
-      privateInv: loadBag('dai.space.inv.private'),
+      publicInv: loadBag('public'),
+      privateInv: loadBag('private'),
       sprites: [
         { kind: 'chest', name: 'chest', x: 3.8, z: 2.95 },
         { kind: 'token', name: 'token', x: 5.7, z: 1.57 },
@@ -42,17 +54,22 @@
     };
   }
 
-  function loadBag(key) {
+  function bagKey(which) {
+    var id = String(spaceId || 'local').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return 'dai.space.inv.' + id + '.' + which;
+  }
+
+  function loadBag(which) {
     try {
-      var raw = JSON.parse(localStorage.getItem(key) || '[]');
+      var raw = JSON.parse(localStorage.getItem(bagKey(which)) || '[]');
       return Array.isArray(raw) ? raw : [];
     } catch (e) { return []; }
   }
 
   function saveBags() {
     try {
-      localStorage.setItem('dai.space.inv.public', JSON.stringify(st.publicInv));
-      localStorage.setItem('dai.space.inv.private', JSON.stringify(st.privateInv));
+      localStorage.setItem(bagKey('public'), JSON.stringify(st.publicInv));
+      localStorage.setItem(bagKey('private'), JSON.stringify(st.privateInv));
     } catch (e) { /* private mode can block storage */ }
   }
 
@@ -87,9 +104,11 @@
     if (keys.KeyE) st.yaw -= dt * 1.6;
     if (keys.PitchUp) st.pitch = Math.min(0.7, st.pitch + dt * 0.8);
     if (keys.PitchDown) st.pitch = Math.max(-0.7, st.pitch - dt * 0.8);
-    st.vy -= 9 * dt;
+    if (st.flyUntil > Date.now() && keys.SpaceHold) st.vy = 3.4;
+    st.vy -= (st.flyUntil > Date.now() ? 3 : 9) * dt;
     st.y += st.vy * dt;
     if (st.y < 0) { st.y = 0; st.vy = 0; }
+    if (st.y > 2.4) { st.y = 2.4; st.vy = 0; }
   }
 
   function cameraPlane() {
@@ -118,6 +137,7 @@
     if (st.pose === 'lay') horizon += h * 0.22;
     ctx.fillStyle = skyColor();
     ctx.fillRect(0, 0, w, horizon);
+    paintClouds(ctx, w, horizon);
     if (st.floor) {
       ctx.drawImage(st.floor, 0, horizon, w, h - horizon);
     } else {
@@ -158,7 +178,9 @@
       var yBand;
       for (yBand = top + (col % band); yBand < top + line; yBand += band) ctx.fillRect(col, yBand, 1, 2);
     }
-    var sprites = st.sprites.map(function (s) {
+    var sprites = st.sprites.filter(function (s) {
+      return !(s.audience === 'owner' && !st.gate.owner);
+    }).map(function (s) {
       var p = project(s.x, s.z, cam);
       return { s: s, tx: p.tx, tz: p.tz };
     }).filter(function (s) { return s.tz > 0.15; });
@@ -232,16 +254,43 @@
     return !frame || frame.hidden;
   }
 
+  /* Letters and digits, not Command or Ctrl. The same codes exist on macOS and Windows. */
+  function controlFor(e) {
+    if (!e || e.metaKey || e.ctrlKey || e.altKey) return null;
+    var hold = {
+      KeyW: 'ArrowUp', KeyA: 'ArrowLeft', KeyS: 'ArrowDown', KeyD: 'ArrowRight',
+      ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight',
+      KeyQ: 'KeyQ', KeyE: 'KeyE', KeyR: 'PitchUp', KeyF: 'PitchDown',
+    }[e.code];
+    if (hold) return { hold: hold };
+    var act = {
+      Space: 'jump', KeyC: 'sit', KeyX: 'lay', KeyT: 'take',
+      Digit1: 'left', Digit2: 'right', KeyI: 'pack', KeyP: 'chest',
+    }[e.code];
+    if (act) return { act: act };
+    return null;
+  }
+
   function onKey(e, down) {
     if (!st) return;
     // A focused field, or a hidden world, is not a game controller.
     if (typingTarget(e.target) || spaceHidden()) {
+      if (!down) { keys[e.code] = false; keys.SpaceHold = false; }
+      return;
+    }
+    var mapped = controlFor(e);
+    if (!mapped) {
       if (!down) keys[e.code] = false;
       return;
     }
-    keys[e.code] = down;
-    if (!down) return;
-    if (e.code === 'Space') { e.preventDefault(); api.jump(); }
+    if (mapped.hold) keys[mapped.hold] = down;
+    if (e.code === 'Space') keys.SpaceHold = down;
+    if (!down || !mapped.act) return;
+    if (e.preventDefault) e.preventDefault();
+    if (actionListener) { actionListener(mapped.act); return; }
+    if (mapped.act === 'jump') api.jump();
+    else if (mapped.act === 'sit' || mapped.act === 'lay') api.pose(mapped.act);
+    else if (mapped.act === 'take') api.take();
   }
 
   function onDrag(e) {
@@ -255,21 +304,46 @@
   }
 
   function skyColor() {
+    if (st.sky) return st.sky;
     if (st.wall === 'night') return '#141c22';
+    if (st.wall === 'minecraft') return '#3d8fd4';
     if (st.wall === 'game') return '#c9d7ee';
     return '#d5e6ea';
   }
 
   function floorColor() {
     if (st.wall === 'night') return '#2c3832';
+    if (st.wall === 'minecraft') return '#5f8f3a';
     if (st.wall === 'game') return '#7d8f78';
     return '#8ea396';
   }
 
   function wallInk(side) {
     if (st.wall === 'night') return side === 0 ? '#24302c' : '#1a2420';
+    if (st.wall === 'minecraft') return side === 0 ? '#6b8f3a' : '#6b4a2a';
     if (st.wall === 'game') return side === 0 ? '#6d645b' : '#534c45';
     return side === 0 ? '#6a756e' : '#556058';
+  }
+
+  function paintClouds(ctx, w, horizon) {
+    if (!st.clouds || horizon < 8) return;
+    ctx.fillStyle = 'rgba(255,255,255,0.94)';
+    var blobs = [[0.2, 0.28, 0.14], [0.48, 0.16, 0.18], [0.74, 0.32, 0.12]];
+    var i;
+    for (i = 0; i < blobs.length; i++) {
+      var cx = blobs[i][0] * w;
+      var cy = Math.max(12, blobs[i][1] * horizon);
+      var rw = blobs[i][2] * w;
+      var rh = Math.max(10, horizon * 0.09);
+      ctx.beginPath();
+      if (ctx.ellipse) ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
+      else ctx.arc(cx, cy, Math.min(rw, rh), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      if (ctx.ellipse) ctx.ellipse(cx + rw * 0.4, cy + rh * 0.15, rw * 0.62, rh * 0.8, 0, 0, Math.PI * 2);
+      else ctx.arc(cx + rw * 0.4, cy, Math.min(rw, rh) * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   var PAINTS = ['#dc2626', '#2563eb', '#16a34a', '#f59e0b', '#7c3aed', '#0891b2', '#db2777', '#ea580c'];
@@ -313,6 +387,8 @@
     if (/\b(water|pond|lake|river|pool|sea|ocean)\b/.test(label)) return waterSketch(namedColor(label) || '#0284c7');
     if (/\b(lamp|torch|lantern|candle|sun|star|fire)\b/.test(label)) return lampSketch(color);
     if (/\b(flower|flowers|mushroom)\b/.test(label)) return flowerSketch(label, color);
+    if (st && st.wall === 'minecraft' && /\bblock\b/.test(label)) return boxSketch(label, namedColor(label) || '#5f8f3a');
+    if (/\bgrass\b/.test(label)) return grassSketch();
     if (/\b(tree|trees|oak|pine|bush|cactus|plant)\b/.test(label)) return treeSketch(label);
     if (/\b(house|houses|hut|cabin|building|castle|tower|barn|home|shop|church)\b/.test(label)) return buildingSketch(color);
     if (/\b(boat|ship|canoe|yacht)\b/.test(label)) return boatSketch(color);
@@ -326,7 +402,44 @@
     return seededSketch(label, color);
   }
 
+  function blockTree() {
+    return {
+      aspect: 0.8, tall: 0.9, fixed: true,
+      parts: [
+        { u: 0.42, v: 0.48, w: 0.16, h: 0.52, color: '#6b4423' },
+        { u: 0.18, v: 0.08, w: 0.64, h: 0.22, color: '#3d8c40' },
+        { u: 0.1, v: 0.26, w: 0.8, h: 0.24, color: '#2f7a34' },
+      ],
+    };
+  }
+
+  function realisticTreeSketch() {
+    return {
+      aspect: 1.05, tall: 1.05, fixed: true, realistic: true,
+      parts: [
+        { u: 0.46, v: 0.46, w: 0.08, h: 0.54, color: '#6b3a1a' },
+        { u: 0.34, v: 0.4, w: 0.16, h: 0.05, color: '#6b3a1a' },
+        { u: 0.56, v: 0.36, w: 0.16, h: 0.05, color: '#5c4630' },
+        { shape: 'ellipse', u: 0.04, v: 0.18, w: 0.46, h: 0.36, color: '#1f7a3a' },
+        { shape: 'ellipse', u: 0.46, v: 0.02, w: 0.5, h: 0.4, color: '#2f9e4f' },
+        { shape: 'ellipse', u: 0.24, v: 0.08, w: 0.46, h: 0.32, color: '#4caf50' },
+      ],
+    };
+  }
+
+  function grassSketch() {
+    return {
+      aspect: 0.7, tall: 0.35, fixed: true,
+      parts: [
+        { u: 0.2, v: 0.5, w: 0.08, h: 0.45, color: '#4caf50' },
+        { u: 0.42, v: 0.32, w: 0.08, h: 0.62, color: '#3d8c40' },
+        { u: 0.64, v: 0.46, w: 0.08, h: 0.48, color: '#2f7a34' },
+      ],
+    };
+  }
+
   function treeSketch(label) {
+    if (st && st.wall === 'minecraft' && !/\brealistic\b/.test(label)) return blockTree();
     var leaf = namedColor(label) || '#2f9e4f';
     return {
       aspect: 0.9, tall: 0.86, fixed: true,
@@ -632,7 +745,7 @@
 
   function nounPhrases(text) {
     var cleaned = String(text || '')
-      .replace(/\b(please|can you|could you|add|create|build|place|spawn|put|make|give|remove|delete|clear|empty|me|a|an|the|some|it|this|into|to|in|front|of|here|there|3d|three|dimensional|now|my|game|arena|space|room|scene|world|with)\b/gi, ' ')
+      .replace(/\b(please|can you|could you|add|create|build|place|spawn|put|make|give|remove|delete|clear|empty|me|a|an|the|some|it|this|that|is|into|to|in|front|of|here|there|3d|three|dimensional|now|my|game|arena|space|room|scene|world|with|only|owner|visible|just|look|more|realistic|detailed|bigger|larger|huge|taller|smaller|tiny|shorter|little|blocky|pixelated|pixel)\b/gi, ' ')
       .replace(/\b(\d+|one|two|three|four|five|six)\b/gi, ' ')
       .replace(/[^a-z0-9 '-]/gi, ' ')
       .replace(/\s+/g, ' ')
@@ -665,8 +778,54 @@
     return stem(a) === stem(b);
   }
 
-  function placePhrase(phrase, n) {
-    var sketch = compose(phrase);
+  function normalizeModifiers(extra) {
+    var src = extra && typeof extra === 'object' ? extra : {};
+    var scale = Number(src.scale);
+    if (!isFinite(scale) || scale <= 0) scale = 1;
+    if (scale < 0.25) scale = 0.25;
+    if (scale > 3) scale = 3;
+    var style = src.style === 'realistic' || src.style === 'block' ? src.style : '';
+    var adjectives = [];
+    if (Array.isArray(src.adjectives)) {
+      src.adjectives.forEach(function (word) {
+        if (adjectives.length >= 8) return;
+        var clean = String(word || '').slice(0, 24);
+        if (clean) adjectives.push(clean);
+      });
+    }
+    return {
+      audience: src.audience === 'owner' ? 'owner' : 'all',
+      scale: scale,
+      style: style,
+      adjectives: adjectives,
+    };
+  }
+
+  function scaleSketch(sketch, scale) {
+    var next = JSON.parse(JSON.stringify(sketch || {}));
+    next.scale = (Number(next.scale) || 1) * scale;
+    next.tall = Math.max(0.2, Math.min(2.4, (Number(next.tall) || 0.72) * scale));
+    next.aspect = Math.max(0.2, Math.min(3, (Number(next.aspect) || 0.8) * scale));
+    return next;
+  }
+
+  function sketchForStyle(phrase, style) {
+    if (style === 'realistic' && /\btree|oak|pine|bush|plant\b/.test(phrase)) return realisticTreeSketch();
+    if (style === 'block' && /\btree|oak|pine|bush|plant\b/.test(phrase)) return blockTree();
+    if (style === 'realistic') {
+      var next = compose(phrase + ' realistic');
+      next.realistic = true;
+      return next;
+    }
+    if (style === 'block') return boxSketch(phrase, '#6b8f3a');
+    return null;
+  }
+
+  function placePhrase(phrase, n, audience, extra) {
+    var mod = normalizeModifiers(extra);
+    if (audience === 'owner') mod.audience = 'owner';
+    var sketch = sketchForStyle(phrase, mod.style) || compose(phrase);
+    if (mod.scale !== 1) sketch = scaleSketch(sketch, mod.scale);
     var b = basis();
     var i;
     for (i = 0; i < n; i++) {
@@ -677,8 +836,79 @@
       if (x > 8.8) x = 8.8;
       if (z < 1.2) z = 1.2;
       if (z > 8.8) z = 8.8;
-      st.sprites.push({ kind: 'thing', name: phrase, sketch: sketch, x: x, z: z });
+      st.sprites.push({
+        kind: 'thing', name: phrase, sketch: sketch, x: x, z: z,
+        audience: mod.audience,
+        modifiers: {
+          audience: mod.audience,
+          scale: mod.scale,
+          style: mod.style,
+          adjectives: mod.adjectives.slice(),
+        },
+        realistic: mod.style === 'realistic',
+      });
     }
+  }
+
+  function adjectiveMods(low) {
+    var scale = 1;
+    var style = '';
+    var adjectives = [];
+    if (/\bhuge\b/.test(low)) { scale = 1.8; adjectives.push('huge'); }
+    else if (/\btaller\b/.test(low)) { scale = 1.45; adjectives.push('taller'); }
+    else if (/\b(bigger|larger)\b/.test(low)) { scale = 1.6; adjectives.push('bigger'); }
+    if (/\btiny\b/.test(low)) { scale = 0.4; adjectives.push('tiny'); }
+    else if (/\bshorter\b/.test(low)) { scale = 0.7; adjectives.push('shorter'); }
+    else if (/\b(smaller|little)\b/.test(low)) { scale = 0.55; adjectives.push('smaller'); }
+    if (/\b(realistic|detailed)\b/.test(low)) { style = 'realistic'; adjectives.push('realistic'); }
+    else if (/\b(blocky|pixelated|pixel)\b/.test(low)) { style = 'block'; adjectives.push('blocky'); }
+    return { audience: 'all', scale: scale, style: style, adjectives: adjectives };
+  }
+
+  function audienceOf(low) {
+    if (/\bonly (me|the owner|owner)\b/.test(low) || /\bvisible only to me\b/.test(low) || /\bjust (for|to) me\b/.test(low)) return 'owner';
+    return 'all';
+  }
+
+  function scenicPhrase(phrase) {
+    var p = String(phrase || '').toLowerCase().trim();
+    if (/^(sky|skies|cloud|clouds|minecraft|blue|dark|night|black|bright|day)$/.test(p)) return true;
+    return /\b(sky|clouds?|minecraft)\b/.test(p);
+  }
+
+  function objectPhrases(raw) {
+    return nounPhrases(raw).filter(function (phrase) { return !scenicPhrase(phrase); });
+  }
+
+  function applySky(low) {
+    var changed = false;
+    if (/\bsky\b/.test(low) && /\b(dark|night|black)\b/.test(low)) {
+      st.wall = 'night';
+      st.sky = '#141c22';
+      changed = true;
+    } else if (/\bsky\b/.test(low) && /\bblue\b/.test(low)) {
+      st.sky = '#3d8fd4';
+      changed = true;
+    } else if (/\bsky\b/.test(low)) {
+      changed = true;
+    }
+    if (/\bclouds?\b/.test(low)) { st.clouds = true; changed = true; }
+    return changed;
+  }
+
+  function skyLine() {
+    var bits = [];
+    if (st.sky === '#3d8fd4') bits.push('The sky is blue.');
+    else if (st.sky === '#141c22') bits.push('The sky is dark.');
+    if (st.clouds) bits.push('Clouds are overhead.');
+    return bits.join(' ');
+  }
+
+  function subjectOf(text) {
+    var m = String(text || '').toLowerCase().match(/\b(tree|trees|oak|pine|bush|bushes|house|car|dragon|bird|birds|grass|person|block|flower)\b/);
+    if (m) return stem(m[1]);
+    var names = objectPhrases(text);
+    return names[0] || '';
   }
 
   function placedLine(phrase, n) {
@@ -686,16 +916,251 @@
     return (/^[aeiou]/.test(phrase) ? 'An ' : 'A ') + phrase + ' is in front of you.';
   }
 
-  function makeGame(raw) {
+  function makeGame(raw, audience) {
     st.wall = 'game';
-    var title = titleOf(raw);
+    st.mechanics = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+    var title = titleOf(raw.replace(/\bmake\s+(the\s+)?sky\b[^.]*/ig, ' ').replace(/\bwith\s+clouds?\b/ig, ' '));
     st.scene = title;
-    var names = nounPhrases(raw);
+    var names = objectPhrases(raw);
     var n = howMany(raw);
-    names.forEach(function (phrase) { placePhrase(phrase, n); });
+    names.forEach(function (phrase) { placePhrase(phrase, n, audience); });
     var called = title ? (': ' + title) : '';
-    if (!names.length) return 'This room is a 3D game now' + called + '. Name a thing and it is added.';
-    return 'This room is a 3D game now' + called + '. ' + names.map(function (phrase) { return placedLine(phrase, n); }).join(' ');
+    var sky = skyLine();
+    if (!names.length) return 'This room is a 3D game now' + called + '. ' + (sky || 'Name a thing and it is added.');
+    return 'This room is a 3D game now' + called + '. ' + names.map(function (phrase) { return placedLine(phrase, n); }).join(' ') + (sky ? ' ' + sky : '');
+  }
+
+  function makeMinecraft(raw, audience) {
+    st.wall = 'minecraft';
+    st.theme = 'minecraft';
+    st.scene = 'Minecraft';
+    st.mechanics = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+    if (!st.sky) st.sky = '#3d8fd4';
+    var names = objectPhrases(raw);
+    var n = howMany(raw);
+    if (!names.length) {
+      placePhrase('tree', 1, audience);
+      placePhrase('grass block', 1, audience);
+    } else {
+      names.forEach(function (phrase) { placePhrase(phrase, n, audience); });
+    }
+    return 'This room is Minecraft. ' + (skyLine() || 'The sky is blue.');
+  }
+
+  function restyleNamed(raw) {
+    var name = subjectOf(raw);
+    if (!name) return 'Say what should change.';
+    var item = nearestNamed(name);
+    if (!item) return 'There is no ' + name + ' here to change.';
+    if (/\btree|oak|pine|bush|plant\b/.test(name)) item.sketch = realisticTreeSketch();
+    else {
+      var next = compose(name + ' realistic');
+      next.realistic = true;
+      item.sketch = next;
+    }
+    item.realistic = true;
+    mergeModifiers(item, { audience: item.audience || 'all', scale: 1, style: 'realistic', adjectives: ['realistic'] });
+    return 'The ' + stem(name) + ' looks more realistic.';
+  }
+
+  function applyStyleTo(item, style) {
+    var name = item.name || item.kind || 'thing';
+    var next = sketchForStyle(name, style);
+    if (!next) return;
+    item.sketch = next;
+    item.realistic = style === 'realistic';
+  }
+
+  function applyScaleTo(item, scale) {
+    item.sketch = scaleSketch(sketchOf(item), scale);
+  }
+
+  function nearestContent() {
+    var best = null;
+    var bestD = 99;
+    st.sprites.forEach(function (s) {
+      if (s.kind === 'player' || s.kind === 'chest' || s.kind === 'token') return;
+      var d = Math.hypot(s.x - st.x, s.z - st.z);
+      if (d < bestD) { best = s; bestD = d; }
+    });
+    return best;
+  }
+
+  function mergeModifiers(item, mod) {
+    var prev = item.modifiers || { audience: item.audience || 'all', scale: 1, style: '', adjectives: [] };
+    var adjectives = (prev.adjectives || []).concat(mod.adjectives || []);
+    item.modifiers = {
+      audience: mod.audience === 'owner' ? 'owner' : (prev.audience || 'all'),
+      scale: mod.scale && mod.scale !== 1 ? (Number(prev.scale) || 1) * mod.scale : (Number(prev.scale) || 1),
+      style: mod.style || prev.style || '',
+      adjectives: adjectives.slice(0, 8),
+    };
+    if (item.modifiers.audience === 'owner') item.audience = 'owner';
+  }
+
+  function modifyByAdjectives(raw, adj) {
+    var name = subjectOf(raw);
+    var item = name ? nearestNamed(name) : nearestContent();
+    if (!item) return name ? ('There is no ' + name + ' here to change.') : 'Say what should change.';
+    if (adj.style) applyStyleTo(item, adj.style);
+    if (adj.scale !== 1) applyScaleTo(item, adj.scale);
+    mergeModifiers(item, adj);
+    var bits = [];
+    if (adj.style === 'realistic') bits.push('looks more realistic');
+    if (adj.style === 'block') bits.push('looks blocky');
+    if (adj.scale > 1) bits.push('is bigger');
+    if (adj.scale < 1) bits.push('is smaller');
+    return 'The ' + stem(item.name || name) + ' ' + (bits.join(' and ') || 'changed') + '.';
+  }
+
+  function syncFly() {
+    var now = Date.now();
+    var max = 0;
+    (st.rentals || []).forEach(function (rent) {
+      if (!rent || !(rent.until > now)) return;
+      if ((rent.grants || []).indexOf('fly') < 0) return;
+      if (rent.until > max) max = rent.until;
+    });
+    if (max > (st.flyUntil || 0)) st.flyUntil = max;
+  }
+
+  function attachRent(objectName, grants, minutes) {
+    if (!st.rentals) st.rentals = [];
+    var span = Math.max(1, Math.min(24 * 60, Number(minutes) || 10));
+    var until = Date.now() + span * 60 * 1000;
+    var list = (grants || []).map(function (grant) { return String(grant || '').toLowerCase(); })
+      .filter(function (grant) { return grant === 'fly' || grant === 'ride' || grant === 'use' || grant === 'sit'; });
+    if (!list.length) list = ['use'];
+    var rec = { object: String(objectName || 'object').slice(0, 60), grants: list, until: until, minutes: span };
+    st.rentals.push(rec);
+    var item = nearestNamed(rec.object);
+    if (item) item.rent = { grants: list.slice(), until: until, minutes: span };
+    syncFly();
+    return rec;
+  }
+
+  function activeRent(name, grant) {
+    var now = Date.now();
+    var hit = null;
+    (st.rentals || []).forEach(function (rent) {
+      if (!rent || !(rent.until > now)) return;
+      if (grant && (rent.grants || []).indexOf(grant) < 0) return;
+      if (name && !sameThing(rent.object, name) && String(rent.object).toLowerCase().indexOf(String(name).toLowerCase()) < 0) return;
+      hit = rent;
+    });
+    return hit;
+  }
+
+  function minutesOf(low) {
+    var m = String(low || '').match(/\b(\d+)\s*(?:min|mins|minute|minutes)\b/);
+    if (m) return Math.max(1, Math.min(24 * 60, parseInt(m[1], 10)));
+    return 10;
+  }
+
+  function grantRent(objectName, grants, minutes) {
+    var name = String(objectName || '').trim();
+    if (!name) return 'Say which object to rent.';
+    var rec = attachRent(name, grants, minutes);
+    if (rec.grants.indexOf('fly') >= 0) return 'The ' + stem(rec.object) + ' is rented. Hold Space to fly.';
+    return 'The ' + stem(rec.object) + ' is rented.';
+  }
+
+  function rentObject(raw) {
+    var known = String(raw || '').toLowerCase().match(/\b(tree|oak|pine|bush|house|car|dragon|bird|grass|person|block|flower|horse|castle|boat|dog|cat|bike|plane)\b/);
+    if (known) return known[1];
+    var cleaned = String(raw || '').toLowerCase()
+      .replace(/\b(please|can|you|rent|fly|ride|use|sit|for|minute|minutes|min|mins|to|the|a|an|let|me|on|of|and|this|that|with)\b/g, ' ')
+      .replace(/\b\d+\b/g, ' ')
+      .replace(/[^a-z0-9 '.-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    return (cleaned.split(' ')[0] || '');
+  }
+
+  function rentNamed(raw, low) {
+    if (!st.gate.create) return denied();
+    var name = rentObject(raw);
+    if (!name) return 'Say which object to rent.';
+    var grants = [];
+    if (/\bfly\b/.test(low)) grants.push('fly');
+    if (/\bride\b/.test(low)) grants.push('ride');
+    if (/\bsit\b/.test(low)) grants.push('sit');
+    if (!grants.length) grants.push('use');
+    return grantRent(name, grants, minutesOf(low));
+  }
+
+  function clipOpName(value) {
+    return String(value || '').replace(/[^a-z0-9 '.-]/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 48);
+  }
+
+  function applyOps(list) {
+    if (!st) return 'The space is not open.';
+    if (!st.gate.create) return denied();
+    if (!Array.isArray(list) || !list.length) return null;
+    var notes = [];
+    list.forEach(function (op) {
+      if (!op || typeof op !== 'object') return;
+      if (op.op === 'terrain') {
+        var sky = String(op.sky || '').toLowerCase();
+        if (sky === 'blue') st.sky = '#3d8fd4';
+        else if (sky === 'night' || sky === 'dark') { st.sky = '#141c22'; st.wall = 'night'; }
+        if (op.clouds) st.clouds = true;
+        var theme = String(op.theme || '').toLowerCase();
+        if (theme === 'minecraft') {
+          st.wall = 'minecraft';
+          st.theme = 'minecraft';
+          if (!st.sky) st.sky = '#3d8fd4';
+          if (!st.scene) st.scene = 'Minecraft';
+        } else if (theme === 'game') st.wall = 'game';
+        else if (theme === 'night') { st.wall = 'night'; if (!st.sky) st.sky = '#141c22'; }
+        else if (theme === 'stone') st.wall = 'stone';
+        var skyNote = skyLine();
+        if (skyNote) notes.push(skyNote);
+      } else if (op.op === 'layout') {
+        var title = clipOpName(op.scene);
+        if (!title) return;
+        st.scene = title.replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); });
+        if (!st.wall || st.wall === 'stone') st.wall = 'game';
+        notes.push(st.scene);
+      } else if (op.op === 'mechanics') {
+        var text = String(op.text || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+        if (!text) return;
+        st.mechanics = text;
+        notes.push(text);
+      } else if (op.op === 'add') {
+        var added = clipOpName(op.name).toLowerCase();
+        if (!added) return;
+        var count = Math.max(1, Math.min(8, Number(op.count) || 1));
+        var mod = normalizeModifiers(op.modifiers);
+        placePhrase(added, count, mod.audience, mod);
+        notes.push(placedLine(added, count));
+      } else if (op.op === 'modify') {
+        notes.push(modifyByAdjectives(op.name, normalizeModifiers(op.modifiers)));
+      } else if (op.op === 'remove') {
+        var gone = clipOpName(op.name);
+        if (gone) notes.push(doRemove(op.all ? ('all ' + gone) : gone, gone));
+      } else if (op.op === 'clear') {
+        notes.push(doRemove('clear', ''));
+      } else if (op.op === 'rent') {
+        notes.push(grantRent(op.object, op.grants, op.minutes));
+      }
+    });
+    var line = notes.filter(Boolean).join(' ');
+    return line || null;
+  }
+
+  function shopBlock(low) {
+    var items = (st.shop && st.shop.items) || [];
+    var i;
+    for (i = 0; i < items.length; i++) {
+      var item = items[i];
+      var name = String(item.name || '').toLowerCase();
+      if (!name) continue;
+      if (low.indexOf(name) < 0 && low.indexOf(stem(name)) < 0) continue;
+      if (st.unlocks && st.unlocks[item.id]) return null;
+      return item.name + ' costs ' + item.price + ' ' + (item.currency || 'DAI') + '. Pay in the shop, then it unlocks.';
+    }
+    return null;
   }
 
   function nearestNamed(name) {
@@ -748,22 +1213,134 @@
     var sceneVerb = /\b(make|turn|change)\b/.test(low);
     var placeVerb = /\b(add|create|build|place|spawn|put|give)\b/.test(low);
     var removeVerb = /\b(remove|delete|clear|empty)\b/.test(low);
+    if (/\b(use|fly|ride|rent)\b/.test(low)) {
+      var blocked = shopBlock(low);
+      if (blocked) return blocked;
+      var granting = /\brent\b/.test(low) || /\b(for|minute|minutes)\b/.test(low);
+      var asked = subjectOf(raw);
+      var rented = asked && activeRent(asked, /\b(fly|ride)\b/.test(low) ? 'fly' : '');
+      if (!rented && !granting && /\b(fly|ride)\b/.test(low)) rented = activeRent('', 'fly');
+      if (!granting && rented && /\b(fly|ride)\b/.test(low)) return 'You can fly the ' + stem(rented.object) + '. Hold Space.';
+      if (!granting && st.flyUntil > Date.now() && /\b(fly|ride)\b/.test(low)) return 'You can fly. Hold Space.';
+      if (granting) return rentNamed(raw, low);
+    }
     if (!sceneVerb && !placeVerb && !removeVerb) return null;
     if (!st.gate.create) return denied();
-    if (removeVerb) return doRemove(low, raw);
+    if (removeVerb && !placeVerb) return doRemove(low, raw);
+    var audience = audienceOf(low);
+    var sky = applySky(low);
+    var adj = adjectiveMods(low);
+    if (sceneVerb && !placeVerb && adj.style === 'realistic' && adj.scale === 1) return restyleNamed(raw);
+    if (sceneVerb && !placeVerb && (adj.scale !== 1 || adj.style)) return modifyByAdjectives(raw, adj);
     if (/\b(forest|woods)\b/.test(low)) {
-      placePhrase('tree', 4);
-      return 'Trees are in front of you.';
+      st.mechanics = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+      placePhrase('tree', 3, audience, adj);
+      placePhrase('bush', 2, audience, adj);
+      placePhrase('grass', 2, audience, adj);
+      placePhrase('bird', 2, audience, adj);
+      var who = audience === 'owner' ? ' Only you can see it.' : '';
+      return 'A forest is in front of you: trees, bushes, grass, and birds.' + who;
     }
-    var names = nounPhrases(raw);
+    if (/\bminecraft\b/.test(low)) return makeMinecraft(raw, audience);
+    var names = objectPhrases(raw);
     var onlyLight = !names.length || names.every(function (p) { return /^(dark|darker|night|dim|bright|day|morning|lit)$/.test(p); });
-    if (sceneVerb && onlyLight && /\b(dark|night|dim)\b/.test(low)) { st.wall = 'night'; return 'The room is dark.'; }
-    if (sceneVerb && onlyLight && /\b(bright|day|morning)\b/.test(low)) { st.wall = 'stone'; return 'The room is lit.'; }
-    if (/\b(game|arena)\b/.test(low)) return makeGame(raw);
-    if (!names.length) return 'Name a thing and it is added.';
+    if (sceneVerb && onlyLight && /\b(dark|night|dim)\b/.test(low) && !sky) { st.wall = 'night'; st.sky = '#141c22'; return 'The room is dark.'; }
+    if (sceneVerb && onlyLight && /\b(bright|day|morning)\b/.test(low) && !/\bsky\b/.test(low)) { st.wall = 'stone'; st.sky = ''; return 'The room is lit.'; }
+    if (!names.length && sky) return skyLine() || 'The sky changed.';
+    if (/\b(game|arena)\b/.test(low)) return makeGame(raw, audience);
+    if (!names.length) return sky ? (skyLine() || 'The sky changed.') : 'Name a thing and it is added.';
     var n = howMany(raw);
-    names.forEach(function (phrase) { placePhrase(phrase, n); });
-    return names.map(function (phrase) { return placedLine(phrase, n); }).join(' ');
+    names.forEach(function (phrase) { placePhrase(phrase, n, audience, adj); });
+    var line = names.map(function (phrase) { return placedLine(phrase, n); }).join(' ');
+    if (audience === 'owner') line += ' Only you can see it.';
+    if (skyLine()) line += ' ' + skyLine();
+    return line;
+  }
+
+  function plainSprite(s) {
+    return {
+      kind: s.kind, name: s.name, x: s.x, z: s.z,
+      audience: s.audience || 'all',
+      modifiers: s.modifiers || {
+        audience: s.audience || 'all',
+        scale: 1,
+        style: s.realistic ? 'realistic' : '',
+        adjectives: [],
+      },
+      rent: s.rent || null,
+      sketch: s.sketch || null,
+      file: s.file || '',
+      realistic: !!s.realistic,
+    };
+  }
+
+  function exportState() {
+    if (!st) return null;
+    return {
+      space: spaceId,
+      x: st.x, z: st.z, yaw: st.yaw, pitch: st.pitch,
+      wall: st.wall, scene: st.scene, sky: st.sky || '', clouds: !!st.clouds,
+      theme: st.theme || '', mechanics: st.mechanics || '', flyUntil: st.flyUntil || 0,
+      rentals: (st.rentals || []).slice(),
+      sprites: st.sprites.filter(function (s) { return s.kind !== 'player'; }).map(plainSprite),
+      shop: st.shop || { accept: ['DAI'], items: [] },
+      unlocks: st.unlocks || {},
+      access: st.access || { move: true, talk: true, create: false, take: true },
+    };
+  }
+
+  function keep(id) {
+    if (st && spaceId) memory[spaceId] = exportState();
+    spaceId = id || '';
+  }
+
+  function importState(state, id) {
+    if (id) spaceId = id;
+    st = fresh();
+    var src = state || memory[spaceId] || null;
+    if (!src) {
+      if (spaceId) memory[spaceId] = exportState();
+      return;
+    }
+    st.x = Number(src.x) || st.x;
+    st.z = Number(src.z) || st.z;
+    st.yaw = Number(src.yaw) || 0;
+    st.pitch = Number(src.pitch) || 0;
+    st.wall = src.wall || 'stone';
+    st.scene = src.scene || '';
+    st.sky = src.sky || '';
+    st.clouds = !!src.clouds;
+    st.theme = src.theme || '';
+    st.mechanics = src.mechanics || '';
+    st.flyUntil = Number(src.flyUntil) || 0;
+    st.rentals = Array.isArray(src.rentals) ? src.rentals.map(function (rent) {
+      return {
+        object: String(rent.object || ''),
+        grants: Array.isArray(rent.grants) ? rent.grants.slice() : [],
+        until: Number(rent.until) || 0,
+        minutes: Number(rent.minutes) || 0,
+      };
+    }) : [];
+    st.shop = src.shop || { accept: ['DAI'], items: [] };
+    st.unlocks = src.unlocks || {};
+    st.access = src.access || st.access;
+    if (Array.isArray(src.sprites)) {
+      st.sprites = src.sprites.filter(function (s) { return s && s.kind !== 'player'; }).map(function (s) {
+        return {
+          kind: s.kind || 'thing',
+          name: s.name || 'thing',
+          x: Number(s.x) || 2,
+          z: Number(s.z) || 2,
+          audience: s.audience === 'owner' ? 'owner' : 'all',
+          modifiers: s.modifiers || null,
+          rent: s.rent || null,
+          sketch: s.sketch || null,
+          file: s.file || '',
+          realistic: !!s.realistic,
+        };
+      });
+    }
+    if (spaceId) memory[spaceId] = exportState();
   }
 
   var api = {
@@ -791,6 +1368,19 @@
       keys = {};
     },
     setGate: function (gate) { if (st) st.gate = gate; },
+    setAccess: function (access) { if (st && access) st.access = access; },
+    setAction: function (fn) { actionListener = typeof fn === 'function' ? fn : null; },
+    controlFor: controlFor,
+    sky: function () { return (st && st.sky) || ''; },
+    clouds: function () { return !!(st && st.clouds); },
+    seen: function () {
+      if (!st) return [];
+      return st.sprites.filter(function (s) {
+        if (s.kind === 'player') return false;
+        if (s.audience === 'owner' && !st.gate.owner) return false;
+        return true;
+      }).map(function (s) { return s.kind + ':' + s.name; });
+    },
     hold: function (code, on) { keys[code] = !!on; },
     jump: function () {
       if (!st || !st.gate.move || st.pose !== 'stand' || st.y > 0.05) return 'Stay standing to jump.';
@@ -841,6 +1431,9 @@
       return interpret(text) || 'Say what to put here: a tree, a house, a rock, or a game.';
     },
     interpret: function (text) { return interpret(text); },
+    applyOps: function (ops) { return applyOps(ops); },
+    rentals: function () { return st && st.rentals ? st.rentals.slice() : []; },
+    mechanics: function () { return (st && st.mechanics) || ''; },
     props: function () {
       if (!st) return [];
       return st.sprites.filter(function (s) { return s.kind !== 'player'; }).map(function (s) {
@@ -856,6 +1449,23 @@
       return hit ? sketchOf(hit) : null;
     },
     sceneName: function () { return (st && st.scene) || ''; },
+    exportState: function () { return exportState(); },
+    importState: function (state, id) { importState(state, id); },
+    keep: function (id) { keep(id); },
+    shop: function () { return st && st.shop ? st.shop : { accept: ['DAI'], items: [] }; },
+    unlocked: function (id) { return !!(st && st.unlocks && st.unlocks[id]); },
+    setShop: function (shop) { if (st) st.shop = shop || { accept: ['DAI'], items: [] }; },
+    unlock: function (id, minutes) {
+      if (!st || !id) return '';
+      st.unlocks[id] = Date.now();
+      var item = ((st.shop && st.shop.items) || []).filter(function (row) { return row.id === id; })[0];
+      var span = Number(minutes || (item && item.minutes) || 0);
+      if (item && span > 0) {
+        var grants = (item.grants && item.grants.length) ? item.grants : (item.mechanic ? [item.mechanic] : ['use']);
+        attachRent(item.name || id, grants, span);
+      }
+      return item ? (item.name + ' is unlocked.') : 'Unlocked.';
+    },
     place: function () {
       if (!st) return null;
       return { x: st.x, z: st.z, yaw: st.yaw, pitch: st.pitch };
@@ -885,9 +1495,12 @@
       if (!st.gate.create) return denied();
       if (!plan) return '';
       if (plan.intent === 'game') {
-        st.wall = 'game';
+        st.wall = /\bminecraft\b/i.test(plan.title || plan.prompt || '') ? 'minecraft' : 'game';
         if (plan.title) st.scene = plan.title;
       }
+      if (plan.sky === 'blue' || /\bblue\b/i.test(plan.sky || '')) st.sky = '#3d8fd4';
+      if (plan.sky === 'night' || plan.sky === 'dark') { st.sky = '#141c22'; st.wall = 'night'; }
+      if (plan.clouds) st.clouds = true;
       var notes = [];
       function put(list) {
         (list || []).forEach(function (card) {
@@ -898,7 +1511,7 @@
       put(plan.models);
       put(plan.sounds);
       put(plan.textures);
-      if (!notes.length && plan.intent === 'game' && plan.title) {
+      if (!notes.length && plan.intent === 'game' && plan.title && !/^minecraft$/i.test(plan.title) && !plan.sky && !plan.clouds) {
         placePhrase(plan.title, 1);
         notes.push(placedLine(plan.title, 1));
       }

@@ -25,6 +25,10 @@ export const QVAC_TASKS = [
   { id: 'music', chat: true, slash: '/music', hint: '/music <description> — generated music.' },
   { id: 'classify', chat: true, slash: '/classify', hint: '/classify with an image attached.' },
   { id: 'stereo', chat: true, slash: '/stereo', hint: '/stereo with two images (left view, then right). /depth is the same. Pass model as a BridgeDepth GGUF path — 0.25 ships no weights.' },
+  { id: 'pose', chat: true, slash: '/pose', hint: '/pose with a 224×224 RGB crop. Also send points (1024 XYZ) and pixels. Model is a CleanPose GGUF path.' },
+  { id: 'segment', chat: true, slash: '/segment', hint: '/segment with an image — instance masks (RTMDet-Ins).' },
+  { id: 'vla', chat: true, slash: '/vla', hint: '/vla with images, tokens, and noise. SmolVLA by default. MolmoAct2 or a Diffusion Policy GGUF path also works.' },
+  { id: 'world', chat: true, slash: '/world', hint: '/world <prompt> with a first-frame image. Optional payload.keys walks one block (WASD, IJKL).' },
 ];
 
 const TASK_IDS = new Set(QVAC_TASKS.map(t => t.id));
@@ -49,6 +53,16 @@ const TASK_ALIASES = {
   depth: 'stereo',
   disparity: 'stereo',
   'stereo-depth': 'stereo',
+  'object-pose': 'pose',
+  objectpose: 'pose',
+  cleanpose: 'pose',
+  'instance-segmentation': 'segment',
+  instances: 'segment',
+  masks: 'segment',
+  molmo: 'vla',
+  'diffusion-policy': 'vla',
+  world: 'world',
+  'abot-world': 'world',
 };
 
 // Spoken names and the codes the translate engine already accepts.
@@ -246,6 +260,24 @@ export function resolveQvacTask({ task, prompt, payload, files } = {}) {
     width: Number(body.width) || null,
     height: Number(body.height) || null,
     language: body.language || null,
+    points: body.points || null,
+    pixels: body.pixels || null,
+    category: Number.isFinite(Number(body.category)) ? Number(body.category) : null,
+    scoreThreshold: body.scoreThreshold ?? null,
+    maxInstances: body.maxInstances ?? null,
+    images: Array.isArray(body.images) ? body.images : null,
+    robotState: body.robotState ?? body.vlaState ?? null,
+    tokens: body.tokens || null,
+    mask: body.mask || null,
+    noise: body.noise || null,
+    keys: body.keys ?? null,
+    centerCrop: body.centerCrop,
+    embodiment: body.embodiment ?? null,
+    cleanMode: body.cleanMode === true,
+    referenceAudio: body.referenceAudio || body.referenceAudioSrc || null,
+    adaptiveDepth: body.adaptiveDepth,
+    imgWidth: Number(body.imgWidth) || null,
+    imgHeight: Number(body.imgHeight) || null,
     injectTranscript: false,
   };
 

@@ -205,6 +205,24 @@ function _answerFromSkillMemory(message, memory) {
   return null;
 }
 
+function qvacGenerationOpts(payload) {
+  const opts = {};
+  const top = Number(payload?.topLogprobs ?? payload?.top_logprobs);
+  if (Number.isFinite(top) && top > 0) {
+    opts.topLogprobs = top;
+    opts.withUsage = true;
+  }
+  if (payload?.continueFinalMessage === true || payload?.continue_final_message === true) {
+    opts.continueFinalMessage = true;
+  }
+  return opts;
+}
+
+function qvacReplyText(reply) {
+  if (reply && typeof reply === 'object') return reply.text;
+  return reply;
+}
+
 function _mergeHistoryWithChainTurns(history, chainTurns) {
   if (!chainTurns?.length) return history;
   const seen = new Set((history || []).map(h => `${h.role}:${(h.content || '').slice(0, 80)}`));
@@ -212,7 +230,11 @@ function _mergeHistoryWithChainTurns(history, chainTurns) {
   for (const t of chainTurns) {
     const key = `${t.role}:${(t.content || '').slice(0, 80)}`;
     if (!seen.has(key)) {
-      merged.push({ role: t.role, content: t.content });
+      merged.push({
+        role: t.role,
+        content: t.content,
+        ...(t.reasoning ? { reasoning: t.reasoning } : {}),
+      });
       seen.add(key);
     }
   }
@@ -3589,17 +3611,24 @@ export class DAIMinerNode {
                 // sent people looking at QVAC when the model had in fact
                 // generated for 90 seconds and been cut off.
                 let streamed = 0;
-                const reply = await qvac.chat(messages, {
-                  model, timeLimit: hasImages ? 180_000 : 90_000,
+                const gen = qvacGenerationOpts(payload);
+                const rawReply = await qvac.chat(messages, {
+                  model, timeLimit: hasImages ? 180_000 : 90_000, ...gen,
                   onToken: (t) => { streamed++; line({ model, message: { role: 'assistant', content: t }, done: false }); },
                 });
+                const reply = qvacReplyText(rawReply);
                 if (reply == null) {
                   line({ error: streamed > 0
                     ? `Model "${model}" started generating (${streamed} tokens) but did not finish — it was cut off by the time limit or the runtime stopped. Try a shorter prompt or a smaller model.`
                     : `Model "${model}" produced no output (QVAC unavailable)` });
                   return res.end();
                 }
-                line({ model, created_at: new Date().toISOString(), message: { role: 'assistant', content: '' }, done: true });
+                const detail = rawReply && typeof rawReply === 'object' ? rawReply : null;
+                line({
+                  model, created_at: new Date().toISOString(), message: { role: 'assistant', content: '' }, done: true,
+                  ...(detail?.logprobs ? { logprobs: detail.logprobs } : {}),
+                  ...(detail?.assistantReasoning ? { reasoning: detail.assistantReasoning } : {}),
+                });
                 return res.end();
               }
               // Non-stream callers get the routed answer too, or the two
@@ -3607,16 +3636,30 @@ export class DAIMinerNode {
               if (routed?.reply) {
                 return sendJson(200, { model, created_at: new Date().toISOString(), message: { role: 'assistant', content: routed.reply }, done: true, skillId: routed.skillId || null });
               }
-              const reply = await qvac.chat(messages, { model, timeLimit: hasImages ? 180_000 : 90_000 });
+              const gen = qvacGenerationOpts(payload);
+              const rawReply = await qvac.chat(messages, { model, timeLimit: hasImages ? 180_000 : 90_000, ...gen });
+              const reply = qvacReplyText(rawReply);
               if (reply == null) return sendJson(503, { error: `Model "${model}" produced no output (QVAC unavailable)` });
               const shown = presentChatReply(typeof lastUser?.content === 'string' ? lastUser.content : '', reply);
-              return sendJson(200, { model, created_at: new Date().toISOString(), message: { role: 'assistant', content: shown }, done: true });
+              const detail = rawReply && typeof rawReply === 'object' ? rawReply : null;
+              return sendJson(200, {
+                model, created_at: new Date().toISOString(), message: { role: 'assistant', content: shown }, done: true,
+                ...(detail?.logprobs ? { logprobs: detail.logprobs } : {}),
+                ...(detail?.assistantReasoning ? { reasoning: detail.assistantReasoning } : {}),
+              });
             }
 
             // /api/generate
-            const reply = await qvac.complete(String(payload.prompt || ''), { model, timeLimit: 90_000, systemPrompt: payload.system });
+            const gen = qvacGenerationOpts(payload);
+            const rawReply = await qvac.complete(String(payload.prompt || ''), { model, timeLimit: 90_000, systemPrompt: payload.system, ...gen });
+            const reply = qvacReplyText(rawReply);
             if (reply == null) return sendJson(503, { error: `Model "${model}" produced no output (QVAC unavailable)` });
-            return sendJson(200, { model, created_at: new Date().toISOString(), response: reply, done: true });
+            const detail = rawReply && typeof rawReply === 'object' ? rawReply : null;
+            return sendJson(200, {
+              model, created_at: new Date().toISOString(), response: reply, done: true,
+              ...(detail?.logprobs ? { logprobs: detail.logprobs } : {}),
+              ...(detail?.assistantReasoning ? { reasoning: detail.assistantReasoning } : {}),
+            });
           } catch (e) {
             return sendJson(400, { error: e.message });
           }
@@ -4607,8 +4650,25 @@ export class DAIMinerNode {
       if (handleSpaceHttp(req, res, url, {
         dataDir: this.chainStore?.dataDir,
         isLocal: isTrulyLocalRequest(req),
+        wallet: this.config.daiWallet || this.config.wallet,
         root: getBrainDataDir(),
         peers: () => this._getComputePeers().catch(() => []),
+        price: (tokens, currency) => {
+          const quoted = feeForLive(tokens, currency, { orderStore: this.p2pOrderStore, config: this.config });
+          if (quoted.unavailable) return quoted;
+          return { raw: quoted.raw, display: quoted.display };
+        },
+        findTx: (hash) => {
+          const pending = (this.txMempool?.getPending?.(1000) || []).find(tx => tx.txHash === hash);
+          if (pending) return pending;
+          return this.txIndex?.get?.(hash) || null;
+        },
+        notifyTask: (peer, task) => fetch(`${String(peer).replace(/\/$/, '')}/api/space/task`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ task }),
+          signal: AbortSignal.timeout(1500),
+        }).then(r => r.ok).catch(() => false),
         complete: (prompt) => this._llmChat(
           [{ role: 'user', content: prompt }],
           { timeoutMs: 8000 },

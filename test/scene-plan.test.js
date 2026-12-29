@@ -140,6 +140,25 @@ describe('shared files become a scene plan', () => {
     expect(bridge).toContain('dai-space-plan');
   });
 
+  it('treats a minecraft sky sentence as a scene, not a clouds animation', () => {
+    const plan = buildPlan({
+      prompt: 'build a minecraft game. make sky blue with clouds',
+      files: [],
+      unity: unityStatus(),
+    });
+    expect(plan.title).toBe('Minecraft');
+    expect(plan.sky).toBe('blue');
+    expect(plan.clouds).toBe(true);
+    expect(plan.models).toEqual([]);
+    expect(plan.animation).not.toBe('clouds');
+    const reasoned = applyReason(plan, '{"scene":"Minecraft","animation":"clouds","mechanics":"sky blue"}');
+    expect(reasoned.title).toBe('Minecraft');
+    expect(reasoned.animation).toBe(plan.animation);
+    expect(reasoned.mechanics).toBe(plan.mechanics);
+    expect(reasoned.lines.join('\n')).toMatch(/Sky blue/);
+    expect(reasoned.lines.join('\n')).toMatch(/Clouds/);
+  });
+
   it('searches this node and a peer, then asks the model before placing', async () => {
     const root = tempRoot();
     const file = path.join(root, 'dragon.glb');

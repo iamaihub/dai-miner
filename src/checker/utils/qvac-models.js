@@ -73,12 +73,16 @@ const RESIDENT_CAPS = {
   'ggml-classification': 1,
   'ggml-image-embedding': 1,
   'ggml-stereo-depth': 1,
+  'ggml-object-pose': 1,
+  'ggml-instance-segmentation': 1,
+  'ggml-vla': 1,
 };
 // These engines are large. Loading one drops the others so a chat model can
 // stay resident while image, video, speech, and music take turns.
 const HEAVY_TYPES = new Set([
   'sdcpp-generation', 'audiogen-ggml', 'tts-ggml',
   'whispercpp-transcription', 'parakeet-transcription',
+  'ggml-vla', 'ggml-object-pose',
 ]);
 function residentCapFor(type) {
   return RESIDENT_CAPS[type] ?? 1;
@@ -210,8 +214,11 @@ const ALIASES = {
   'laya-decision-322m':  'LAYA_MULTILINGUAL_322M_Q8_0',
   'whisper-tiny':        'WHISPER_TINY',
   'parakeet-tdt':        'PARAKEET_TDT_0_6B_V3_Q8_0',
+  'transcribepsy2':      'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0',
+  'transcribepsy2-clean': 'PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q5_0',
   'ocr-latin':           'OCR_LATIN',
   'tts-supertonic':      'TTS_MULTILINGUAL_SUPERTONIC3_Q8_0',
+  'qwen3-tts':           'TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M',
   'bergamot-en-fr':      'BERGAMOT_EN_FR',
   'sd-2.1':              'SD_V2_1_1B_Q8_0',
   'flux-klein-4b':       'FLUX_2_KLEIN_4B_Q4_0',
@@ -219,6 +226,9 @@ const ALIASES = {
   'realesrgan-x4':       'REALESRGAN_X4PLUS_ANIME_6B',
   'mobilenet-3class':    'MOBILENETV3_3CLASS_V3_FP16',
   'megaloc':             'MEGALOC_F16',
+  'rtmdet-ins':          'RTMDET_INS_M_COCO_F16',
+  'smolvla':             'SMOLVLA_LIBERO_VISION_Q8',
+  'abot-world':          'ABOT_WORLD_0_5B_Q8_0',
   'music-acestep':       'AUDIOGEN_ACESTEP_V15_TURBO_Q4_K_M',
   'jina-reranker':       'https://huggingface.co/ggml-org/models/resolve/499bc8821c6b12b4e53c5bffcb21ec206f212d81/jina-reranker-v1-tiny-en/ggml-model-f16.gguf',
   // legacy Ollama names → default so old configs keep working
@@ -270,8 +280,11 @@ const BUILTIN_MODELS = [
   { name: 'jina-reranker',    label: 'Jina reranker tiny',        constant: 'jina-reranker', type: 'llamacpp-rerank' },
   { name: 'whisper-tiny',     label: 'Whisper Tiny (speech)',     constant: 'WHISPER_TINY', type: 'whispercpp-transcription' },
   { name: 'parakeet-tdt',     label: 'Parakeet TDT (speech)',     constant: 'PARAKEET_TDT_0_6B_V3_Q8_0', type: 'parakeet-transcription' },
+  { name: 'transcribepsy2',   label: 'TranscribePsy 2 0.6B',      constant: 'PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0', type: 'parakeet-transcription' },
+  { name: 'transcribepsy2-clean', label: 'TranscribePsy 2 clean', constant: 'PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q5_0', type: 'parakeet-transcription' },
   { name: 'ocr-latin',        label: 'OCR Latin',                 constant: 'OCR_LATIN', type: 'ggml-ocr' },
   { name: 'tts-supertonic',   label: 'Supertonic TTS',            constant: 'TTS_MULTILINGUAL_SUPERTONIC3_Q8_0', type: 'tts-ggml' },
+  { name: 'qwen3-tts',        label: 'Qwen3-TTS 1.7B',            constant: 'TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M', type: 'tts-ggml' },
   { name: 'bergamot-en-fr',   label: 'Bergamot EN→FR',            constant: 'BERGAMOT_EN_FR', type: 'nmtcpp-translation' },
   { name: 'sd-2.1',           label: 'Stable Diffusion 2.1',      constant: 'SD_V2_1_1B_Q8_0', type: 'sdcpp-generation' },
   { name: 'flux-klein-4b',    label: 'FLUX.2 Klein 4B',           constant: 'FLUX_2_KLEIN_4B_Q4_0', type: 'sdcpp-generation' },
@@ -280,6 +293,9 @@ const BUILTIN_MODELS = [
   { name: 'mobilenet-3class', label: 'MobileNet classifier',      constant: 'MOBILENETV3_3CLASS_V3_FP16', type: 'ggml-classification' },
   { name: 'megaloc',          label: 'MegaLoc (image embeddings)', constant: 'MEGALOC_F16', type: 'ggml-image-embedding' },
   { name: 'music-acestep',    label: 'ACE-Step music',            constant: 'AUDIOGEN_ACESTEP_V15_TURBO_Q4_K_M', type: 'audiogen-ggml' },
+  { name: 'rtmdet-ins',       label: 'RTMDet instance masks',     constant: 'RTMDET_INS_M_COCO_F16', type: 'ggml-instance-segmentation' },
+  { name: 'smolvla',          label: 'SmolVLA (actions)',         constant: 'SMOLVLA_LIBERO_VISION_Q8', type: 'ggml-vla' },
+  { name: 'abot-world',       label: 'ABot World 0.5B',           constant: 'ABOT_WORLD_0_5B_Q8_0', type: 'sdcpp-generation' },
 ];
 
 // Extra loadModel config for engines that need a companion file or a mode.
@@ -287,6 +303,18 @@ const BUILTIN_MODELS = [
 const LOAD_CONFIG = {
   'tts-supertonic': () => ({ ttsEngine: 'supertonic', language: 'en', voice: 'F1', ttsSpeed: 1.05 }),
   'TTS_MULTILINGUAL_SUPERTONIC3_Q8_0': () => ({ ttsEngine: 'supertonic', language: 'en', voice: 'F1', ttsSpeed: 1.05 }),
+  'qwen3-tts': (sdk) => ({
+    ttsEngine: 'qwen3-tts',
+    language: 'en',
+    qwen3TtsCodecModelSrc: sdk.TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0,
+  }),
+  'TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M': (sdk) => ({
+    ttsEngine: 'qwen3-tts',
+    language: 'en',
+    qwen3TtsCodecModelSrc: sdk.TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0,
+  }),
+  'transcribepsy2-clean': () => ({ cleanMode: true }),
+  'PARAKEET_TRANSCRIBEPSY2_0_6B_CLEAN_MODE_Q5_0': () => ({ cleanMode: true }),
   'bergamot-en-fr': () => ({ engine: 'Bergamot', from: 'en', to: 'fr', beamsize: 1 }),
   'BERGAMOT_EN_FR': () => ({ engine: 'Bergamot', from: 'en', to: 'fr', beamsize: 1 }),
   'sd-2.1': () => ({ prediction: 'v' }),
@@ -306,16 +334,32 @@ const LOAD_CONFIG = {
     device: 'gpu',
     t5XxlModelSrc: sdk.UMT5_XXL_FP16,
     vaeModelSrc: sdk.WAN_2_1_COMFYUI_REPACKAGED_VAE,
-    offload_to_cpu: true,
-    vae_tiling: true,
+    offloadToCpu: true,
+    vaeTiling: true,
   }),
   'WAN2_1_T2V_1_3B_FP16': (sdk) => ({
     mode: 'video',
     device: 'gpu',
     t5XxlModelSrc: sdk.UMT5_XXL_FP16,
     vaeModelSrc: sdk.WAN_2_1_COMFYUI_REPACKAGED_VAE,
-    offload_to_cpu: true,
-    vae_tiling: true,
+    offloadToCpu: true,
+    vaeTiling: true,
+  }),
+  'abot-world': (sdk) => ({
+    mode: 'world',
+    device: 'gpu',
+    taehvModelSrc: sdk.ABOT_WORLD_0_5B_LF_TAEHV_VAE,
+    t5XxlModelSrc: sdk.UMT5_XXL_ENC_Q8_0,
+    vaeModelSrc: sdk.ABOT_WORLD_0_5B_LF_WAN_VAE,
+    world: { kvCache: true },
+  }),
+  'ABOT_WORLD_0_5B_Q8_0': (sdk) => ({
+    mode: 'world',
+    device: 'gpu',
+    taehvModelSrc: sdk.ABOT_WORLD_0_5B_LF_TAEHV_VAE,
+    t5XxlModelSrc: sdk.UMT5_XXL_ENC_Q8_0,
+    vaeModelSrc: sdk.ABOT_WORLD_0_5B_LF_WAN_VAE,
+    world: { kvCache: true },
   }),
   'realesrgan-x4': () => ({ mode: 'upscale' }),
   'REALESRGAN_X4PLUS_ANIME_6B': () => ({ mode: 'upscale' }),
@@ -542,9 +586,18 @@ function circuitOpen() {
   return false;
 }
 
+let _hfTokenApplied = null;
+
 async function getSdk() {
   if (_sdk) return _sdk;
   _sdk = await import('@qvac/sdk');
+  const token = process.env.HF_TOKEN || process.env.HUGGING_FACE_HUB_TOKEN || '';
+  if (token && token !== _hfTokenApplied && typeof _sdk.setHuggingFaceToken === 'function') {
+    try {
+      await _sdk.setHuggingFaceToken(token);
+      _hfTokenApplied = token;
+    } catch { /* the runtime owner is the only caller; a refused token stays unset */ }
+  }
   return _sdk;
 }
 
@@ -559,17 +612,17 @@ function buildClusterModelConfig(peerUrls, deviceAliases) {
   if (!peerUrls?.length || peerUrls.length !== deviceAliases?.length) return null;
   return {
     device: 'gpu',
-    'rpc-servers': peerUrls.join(','),
+    rpcServers: peerUrls.join(','),
     devices: deviceAliases.join(','),
-    'split-mode': 'layer',
-    'tensor-split': deviceAliases.map(() => '1').join(','),
+    splitMode: 'layer',
+    tensorSplit: deviceAliases.map(() => '1').join(','),
   };
 }
 
 // The hardware row stores gpu_layers, ctx_size, and parallel as strings.
-// @qvac/sdk's llm modelConfig schema is z.number() for those three fields
-// and rejects the strings ("expected number, received string"), so the
-// model never loads and chat reports no output. device stays a string.
+// @qvac/sdk 0.28's llm modelConfig schema is z.number() for gpuLayers,
+// ctxSize, and parallel, and it no longer accepts the snake_case names.
+// device stays a string. The row itself keeps its own field names.
 // whisper, parakeet, tts, nmt, ocr, and the other non-llama load schemas are
 // .strict() and do not list verbosity. Putting verbosity: 0 on those loads
 // is rejected as Unrecognized key "verbosity" at modelConfig, which is what
@@ -603,8 +656,8 @@ function llmHardwareNumbers(row = {}) {
   const parallel = num(row.parallel, 1);
   return {
     device: row.device != null && String(row.device) !== '' ? String(row.device) : 'cpu',
-    gpu_layers: num(row.gpu_layers, 0),
-    ctx_size: num(row.ctx_size, 2048),
+    gpuLayers: num(row.gpu_layers, 0),
+    ctxSize: num(row.ctx_size, 2048),
     parallel: parallel >= 1 ? parallel : 1,
   };
 }
@@ -881,8 +934,8 @@ async function getModelId(requested, loadOpts = {}) {
       ...(clusterModelConfig || {}),
       ...extra,
       device: clusterModelConfig?.device || row.device,
-      gpu_layers: row.gpu_layers,
-      ctx_size: visionContextSize(row.ctx_size, !!extra.projectionModelSrc),
+      gpuLayers: row.gpuLayers,
+      ctxSize: visionContextSize(row.ctxSize, !!extra.projectionModelSrc),
       parallel: row.parallel,
     };
     const modelId = await sdk.loadModel({
@@ -898,7 +951,7 @@ async function getModelId(requested, loadOpts = {}) {
         }
       },
     });
-    if (type === 'llm') publishLoadedContext(llmConfig.ctx_size);
+    if (type === 'llm') publishLoadedContext(llmConfig.ctxSize);
     return modelId;
   };
 
@@ -1022,11 +1075,20 @@ function historyEntry(m) {
     .filter(a => a && typeof a.path === 'string' && a.path.length)
     .map(a => a.path);
   const text = m.content == null ? '' : String(m.content);
-  if (!paths.length) return { role: m.role, content: text };
+  const reasoning = m.role === 'assistant' && typeof m.reasoning === 'string' && m.reasoning
+    ? m.reasoning
+    : '';
+  if (!paths.length) {
+    const entry = { role: m.role, content: text };
+    if (reasoning) entry.reasoning = reasoning;
+    return entry;
+  }
   const content = [];
   if (text) content.push({ type: 'text', text });
   for (const p of paths) content.push({ type: 'media', path: p });
-  return { role: m.role, content };
+  const entry = { role: m.role, content };
+  if (reasoning) entry.reasoning = reasoning;
+  return entry;
 }
 
 function appendNoThink(content) {
@@ -1060,6 +1122,8 @@ async function chat(messages, opts = {}) {
     hardTokenCap = 0,         // stop generation after this many OUTPUT tokens (0 = uncapped)
     onToken = null,           // optional callback(token) for live streaming to a client
     shouldStop = null,        // optional () => bool, checked per token: true → cancel early
+    topLogprobs = 0,          // QVAC 0.28: per-token log-probabilities on contentDelta
+    continueFinalMessage = false, // continue the last assistant turn instead of a new one
   } = opts;
 
   // Grammar-constrained output (QVAC SDK 0.21+): the engine itself refuses to
@@ -1113,17 +1177,37 @@ async function chat(messages, opts = {}) {
       const caps = [maxTokens, hardTokenCap].filter(n => Number(n) > 0);
       const effectiveCap = caps.length ? Math.min(...caps) : 0;
 
+      const generationParams = {};
+      const topN = Number(topLogprobs);
+      const wantLogprobs = Number.isFinite(topN) && topN > 0;
+      if (wantLogprobs) generationParams.topLogprobs = Math.min(20, Math.trunc(topN));
+      if (continueFinalMessage) generationParams.continueFinalMessage = true;
       const run = sdk.completion({
         modelId, history, stream: true,
         ...(effectiveResponseFormat ? { responseFormat: effectiveResponseFormat } : {}),
+        ...(Object.keys(generationParams).length ? { generationParams } : {}),
       });
       let text = '';
       let truncated = false;
       let completionTokens = 0;           // exact: one stream chunk == one output token
-      for await (const token of run.tokenStream) {
-        text += token;
+      const logprobs = [];
+      // Log-probabilities live on contentDelta events. The token stream only
+      // yields the text, so a request that asked for them reads events.
+      const pull = async function* () {
+        if (wantLogprobs) {
+          for await (const event of run.events) {
+            if (!event || event.type !== 'contentDelta') continue;
+            yield { token: event.text || '', logprobs: event.logprobs };
+          }
+          return;
+        }
+        for await (const token of run.tokenStream) yield { token };
+      };
+      for await (const piece of pull()) {
+        text += piece.token;
         completionTokens++;
-        if (onToken) { try { onToken(token); } catch { /* client hung up — keep counting */ } }
+        if (piece.logprobs) logprobs.push(piece.logprobs);
+        if (onToken) { try { onToken(piece.token); } catch { /* client hung up — keep counting */ } }
         // Cooperative cancel: a peer already published the winning result, so stop
         // burning compute on a job we've lost (see miner-node first-result-wins).
         if (shouldStop) { let stop = false; try { stop = !!shouldStop(); } catch { /* ignore */ } if (stop) { try { run.cancel?.(); } catch { /* */ } break; } }
@@ -1141,6 +1225,13 @@ async function chat(messages, opts = {}) {
           break;
         }
       }
+      let assistantReasoning = '';
+      if (!truncated && withUsage) {
+        try {
+          const final = await run.final;
+          if (typeof final?.assistantReasoning === 'string') assistantReasoning = final.assistantReasoning;
+        } catch { /* a cancel rejects final; the text already collected still stands */ }
+      }
 
       // A closed block first, then a dangling one: if generation was cut off
       // mid-thought there is no </think>, the non-greedy match fails, and the
@@ -1150,7 +1241,10 @@ async function chat(messages, opts = {}) {
       _backendFault = null;
       if (withUsage) {
         const promptTokens = estimatePromptTokens(history);
-        return { text, promptTokens, completionTokens, totalTokens: promptTokens + completionTokens };
+        const usage = { text, promptTokens, completionTokens, totalTokens: promptTokens + completionTokens };
+        if (logprobs.length) usage.logprobs = logprobs;
+        if (assistantReasoning) usage.assistantReasoning = assistantReasoning;
+        return usage;
       }
       return text;
     } catch (err) {
@@ -1341,6 +1435,11 @@ const TASK_MODELS = {
   classify: 'mobilenet-3class',
   // No SDK constant. The caller must pass a BridgeDepth GGUF path.
   stereo: '',
+  // No SDK constant. The caller must pass a CleanPose GGUF path.
+  pose: '',
+  segment: 'rtmdet-ins',
+  vla: 'smolvla',
+  world: 'abot-world',
 };
 
 const TASK_TYPES = {
@@ -1357,9 +1456,13 @@ const TASK_TYPES = {
   music: 'audiogen-ggml',
   classify: 'ggml-classification',
   stereo: 'ggml-stereo-depth',
+  pose: 'ggml-object-pose',
+  segment: 'ggml-instance-segmentation',
+  vla: 'ggml-vla',
+  world: 'sdcpp-generation',
 };
 
-const LONG_TASKS = new Set(['image', 'video', 'music', 'upscale']);
+const LONG_TASKS = new Set(['image', 'video', 'music', 'upscale', 'world']);
 
 function taskFile(files, kind) {
   return (files || []).find(f => f && f.kind === kind && typeof f.path === 'string' && f.path) || null;
@@ -1451,6 +1554,25 @@ function saveMedia(kind, mime, buf, caption) {
     media: [{ kind, mime, path: filePath, dataUrl }],
     tokensUsed: Math.max(64, Math.ceil(body.length / 1024)),
   };
+}
+
+function asFloat32(value, label) {
+  if (value instanceof Float32Array) return value;
+  if (!Array.isArray(value)) throw new Error(`${label} must be a list of numbers`);
+  if (value.length && Array.isArray(value[0])) return Float32Array.from(value.flat());
+  return Float32Array.from(value);
+}
+
+function asInt32(value, label) {
+  if (value instanceof Int32Array) return value;
+  if (!Array.isArray(value)) throw new Error(`${label} must be a list of numbers`);
+  return Int32Array.from(value);
+}
+
+function asUint8(value, label) {
+  if (value instanceof Uint8Array) return value;
+  if (!Array.isArray(value)) throw new Error(`${label} must be a list of numbers`);
+  return Uint8Array.from(value);
 }
 
 function vectorText(label, vec) {
@@ -1569,13 +1691,13 @@ async function dispatchTask(sdk, modelId, spec, model) {
       prompt: text,
       width: spec.width || 480,
       height: spec.height || 832,
-      video_frames: 17,
+      videoFrames: 17,
       fps: 16,
       steps: 20,
-      cfg_scale: 6,
-      flow_shift: 3,
+      cfgScale: 6,
+      flowShift: 3,
       seed: -1,
-      vae_tiling: true,
+      vaeTiling: true,
     });
     const buffers = await outputs;
     if (!buffers?.[0]) throw new Error('Video generation produced no output');
@@ -1645,6 +1767,107 @@ async function dispatchTask(sdk, modelId, spec, model) {
     return saved;
   }
 
+  if (task === 'pose') {
+    const image = taskFile(spec.files, 'image');
+    if (!image) throw new Error('/pose needs a 224×224 RGB crop');
+    const points = asFloat32(spec.points, '/pose points');
+    const pixels = asInt32(spec.pixels, '/pose pixels');
+    if (!points.length || !pixels.length) throw new Error('/pose needs points (camera-space XYZ) and pixels (crop indices)');
+    const pose = await sdk.estimateObjectPose({
+      modelId,
+      image: readBytes(image.path),
+      points,
+      pixels,
+      category: Number.isFinite(Number(spec.category)) ? Number(spec.category) : 0,
+    });
+    const pack = (arr) => Array.from(arr || []);
+    return {
+      text: JSON.stringify({
+        rotation: pack(pose?.rotation),
+        translation: pack(pose?.translation),
+        size: pack(pose?.size),
+      }),
+      model,
+      tokensUsed: 64,
+    };
+  }
+
+  if (task === 'segment') {
+    const image = taskFile(spec.files, 'image');
+    if (!image) throw new Error('/segment needs an image attachment');
+    const args = { modelId, image: readBytes(image.path) };
+    const threshold = Number(spec.scoreThreshold);
+    if (Number.isFinite(threshold)) args.scoreThreshold = threshold;
+    const cap = Number(spec.maxInstances);
+    if (Number.isFinite(cap) && cap > 0) args.maxInstances = Math.min(100, Math.trunc(cap));
+    const { instances, width, height } = await sdk.segmentImage(args);
+    const lines = (instances || []).map((inst) => {
+      const score = Number(inst?.score);
+      const pct = Number.isFinite(score) ? `${(score * 100).toFixed(1)}%` : '';
+      const maskBytes = inst?.mask?.byteLength || 0;
+      return `#${inst?.classId} ${pct} box ${JSON.stringify(inst?.box || null)} mask ${maskBytes} bytes`.trim();
+    });
+    const head = `Instances ${width || '?'}×${height || '?'} (${lines.length})`;
+    return { text: lines.length ? `${head}\n${lines.join('\n')}` : `${head}\n(no instances)`, model, tokensUsed: 32 };
+  }
+
+  if (task === 'vla') {
+    const frames = spec.images;
+    if (!Array.isArray(frames) || !frames.length) {
+      throw new Error('/vla needs images: one preprocessed float list per camera');
+    }
+    const images = frames.map((frame, i) => asFloat32(frame, `/vla images[${i}]`));
+    const robot = spec.robotState != null ? spec.robotState : (Array.isArray(spec.state) ? spec.state : []);
+    const state = asFloat32(robot, '/vla state');
+    const tokens = asInt32(spec.tokens || [], '/vla tokens');
+    const mask = asUint8(spec.mask || [], '/vla mask');
+    if (spec.embodiment != null && typeof sdk.vlaSetEmbodiment === 'function') {
+      await sdk.vlaSetEmbodiment({ modelId, embodiment: spec.embodiment });
+    }
+    const { hparams } = await sdk.vlaHparams({ modelId });
+    const size = Number(spec.imgWidth) || hparams?.visionImageSize;
+    const noise = spec.noise != null ? asFloat32(spec.noise, '/vla noise') : undefined;
+    const run = await sdk.vla({
+      modelId,
+      images,
+      imgWidth: size,
+      imgHeight: Number(spec.imgHeight) || size,
+      state,
+      tokens,
+      mask,
+      ...(noise ? { noise } : {}),
+      ...(spec.adaptiveDepth === false ? { adaptiveDepth: false } : {}),
+    });
+    const actions = Array.from(run?.actions || []);
+    return {
+      text: JSON.stringify({
+        actionDim: run?.actionDim,
+        chunkSize: run?.chunkSize,
+        actions,
+      }),
+      model,
+      tokensUsed: Math.max(32, actions.length),
+    };
+  }
+
+  if (task === 'world') {
+    const image = taskFile(spec.files, 'image');
+    if (!image) throw new Error('/world needs a first-frame image');
+    if (!text) throw new Error('/world needs a scene prompt');
+    const created = sdk.worldCreateScene({ modelId, prompt: text, image: readBytes(image.path) });
+    await created.stats;
+    const keys = spec.keys;
+    if (keys == null || keys === '') {
+      return { text: 'World scene is ready.', model, tokensUsed: 64 };
+    }
+    const stepped = sdk.worldStep({ modelId, keys });
+    const frames = await stepped.frames;
+    if (!frames?.[0]) throw new Error('World step produced no frames');
+    const saved = saveMedia('image', 'image/png', frames[0], 'World frame.');
+    saved.model = model;
+    return saved;
+  }
+
   throw new Error(`QVAC task "${task}" is not available`);
 }
 
@@ -1659,13 +1882,33 @@ async function runTask(spec, opts = {}) {
   }
   const model = spec?.model || TASK_MODELS[task];
   if (!model) {
-    throw new Error('Stereo depth has no bundled model. Set model to a bridgedepth-vits-f32.gguf path.');
+    const need = {
+      stereo: 'Stereo depth has no bundled model. Set model to a bridgedepth-vits-f32.gguf path.',
+      pose: 'Object pose has no bundled model. Set model to a CleanPose GGUF path.',
+    };
+    throw new Error(need[task] || `QVAC task "${task}" needs a model.`);
   }
   const timeLimit = Math.max(opts.timeLimit || 0, LONG_TASKS.has(task) ? 600_000 : 180_000);
   const loadOpts = {};
   if (TASK_TYPES[task]) loadOpts.type = TASK_TYPES[task];
-  if (task === 'tts' && spec.language) loadOpts.modelConfig = { language: spec.language };
-  if (task === 'transcribe' && /parakeet/i.test(String(model))) loadOpts.type = 'parakeet-transcription';
+  if (task === 'tts') {
+    const cfg = {};
+    if (spec.language) cfg.language = spec.language;
+    if (spec.referenceAudio) cfg.referenceAudioSrc = spec.referenceAudio;
+    const clip = taskFile(spec.files, 'audio');
+    if (clip && /qwen3/i.test(String(model))) cfg.referenceAudioSrc = clip.path;
+    if (Object.keys(cfg).length) loadOpts.modelConfig = cfg;
+  }
+  if (task === 'transcribe' && /parakeet|transcribepsy/i.test(String(model))) loadOpts.type = 'parakeet-transcription';
+  if (task === 'transcribe' && /parakeet|transcribepsy/i.test(String(model)) && (spec.cleanMode || /clean[_-]?mode/i.test(String(model)))) {
+    loadOpts.modelConfig = { ...(loadOpts.modelConfig || {}), cleanMode: true };
+  }
+  if (task === 'vla') {
+    const cfg = {};
+    if (spec.centerCrop === false) cfg.centerCrop = false;
+    if (spec.embodiment != null) cfg.embodiment = spec.embodiment;
+    if (Object.keys(cfg).length) loadOpts.modelConfig = cfg;
+  }
 
   return enqueue(async () => {
     try {

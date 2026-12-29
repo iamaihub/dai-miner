@@ -16,7 +16,9 @@
     "@qvac/sdk/sdcpp-generation/plugin",
     "@qvac/sdk/audiogen-ggml/plugin",
     "@qvac/sdk/ggml-vla/plugin",
-    "@qvac/sdk/ggml-classification/plugin"
+    "@qvac/sdk/ggml-classification/plugin",
+    "@qvac/sdk/ggml-object-pose/plugin",
+    "@qvac/sdk/ggml-instance-segmentation/plugin"
   ],
   "rpcServerProvider": "@qvac/sdk/ggml-rpc-server/provider"
 }

@@ -882,7 +882,7 @@
   function downloadHref() {
     var ua = navigator.userAgent || '';
     var platform = navigator.platform || '';
-    if (/Android/i.test(ua)) return { href: 'https://iamai.kg/binaries/dai-miner-wallet.apk?v=0.5.1.17', name: 'dai-miner-wallet.apk' };
+    if (/Android/i.test(ua)) return { href: 'https://iamai.kg/binaries/dai-miner-wallet.apk?v=0.5.1.18', name: 'dai-miner-wallet.apk' };
     if (/iPhone|iPad|iPod/i.test(ua)) return { href: 'https://iamai.kg/wallet/', name: 'DAI Wallet' };
     if (/Win/i.test(platform) || /Windows/i.test(ua)) return { href: 'https://github.com/iamaihub/dai-miner/releases/latest/download/dai-miner-windows-x64.exe', name: 'dai-miner-windows-x64.exe' };
     if (/Mac/i.test(platform)) {
@@ -1027,19 +1027,97 @@
     });
   }
 
+  function shopState() {
+    if (window.DaiSpace && DaiSpace.shop) return DaiSpace.shop();
+    return { accept: ['DAI'], items: [] };
+  }
+
+  function renderShop() {
+    var hold = $('exp-shop-hold');
+    var list = $('exp-shop-items');
+    var form = $('exp-shop-form');
+    var accept = $('exp-shop-accept');
+    var shop = shopState();
+    if (form) form.hidden = !spaceMine;
+    if (accept) {
+      accept.hidden = !spaceMine;
+      if (!accept.value) accept.value = (shop.accept || []).filter(function (item) { return item !== 'DAI'; }).join(', ');
+    }
+    if (hold) {
+      var keys = Object.keys(spaceAssets || {});
+      hold.textContent = keys.length
+        ? keys.map(function (ticker) {
+            var row = spaceAssets[ticker];
+            return (row && row.display ? row.display : '0') + ' ' + ticker;
+          }).join(' · ')
+        : t('exp.shop.empty', 'This wallet is not holding a stablecoin yet.');
+    }
+    if (!list) return;
+    var items = shop.items || [];
+    list.innerHTML = items.length ? items.map(function (item) {
+      var unlocked = window.DaiSpace && DaiSpace.unlocked && DaiSpace.unlocked(item.id);
+      return '<div class="exp-shop-row"><div><strong>' + esc(item.name) + '</strong><p>'
+        + esc(item.price) + ' ' + esc(item.currency || 'DAI')
+        + (item.prompt ? ' · ' + esc(item.prompt) : '')
+        + (item.mechanic === 'fly' ? ' · ' + esc(String(item.minutes || 0)) + ' min' : '')
+        + '</p></div>' + (unlocked
+          ? '<button type="button" class="exp-view" disabled>Unlocked</button>'
+          : '<button type="button" class="exp-home-btn" data-buy="' + esc(item.id) + '">Buy</button>')
+        + '</div>';
+    }).join('') : '<p>' + esc(t('exp.shop.none', 'Nothing is for sale yet.')) + '</p>';
+  }
+
+  function saveShop(shop) {
+    if (window.DaiSpace && DaiSpace.setShop) DaiSpace.setShop(shop);
+    fillPayCurrencies(shop.accept);
+    return fetch(API + '/api/space/scene', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ space: spaceAddress, shop: shop }),
+    }).catch(function () {});
+  }
+
   function openShop() {
     var modal = $('exp-shop-modal');
-    var hold = $('exp-shop-hold');
     if (!modal) return;
     modal.hidden = false;
-    if (!hold) return;
-    var keys = Object.keys(spaceAssets || {});
-    hold.textContent = keys.length
-      ? keys.map(function (ticker) {
-          var row = spaceAssets[ticker];
-          return (row && row.display ? row.display : '0') + ' ' + ticker;
-        }).join(' · ')
-      : t('exp.shop.empty', 'This wallet is not holding a stablecoin yet.');
+    renderShop();
+  }
+
+  function buyShopItem(id) {
+    var shop = shopState();
+    var item = (shop.items || []).filter(function (row) { return row.id === id; })[0];
+    if (!item) return;
+    var payer = myAddress() || nodeWallet;
+    fetch(API + '/api/wallet/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        from: payer,
+        to: spaceAddress,
+        amount: item.price,
+        currency: item.currency || 'DAI',
+        memo: ('shop ' + item.name).slice(0, 120),
+        idempotencyKey: 'shop:' + payer + ':' + item.id + ':' + Date.now(),
+      }),
+    }).then(function (r) {
+      return r.json().then(function (data) {
+        if (!r.ok || !data.txHash) throw new Error((data && data.error) || 'payment failed');
+        return fetch(API + '/api/space/shop', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ space: spaceAddress, item: item.id, payer: payer, txHash: data.txHash }),
+        }).then(function (res) {
+          return res.json().then(function (body) {
+            if (!res.ok) throw new Error((body && body.error) || 'shop failed');
+            if (window.DaiSpace && body.scene) DaiSpace.importState(body.scene, spaceAddress);
+            if (window.DaiSpace && DaiSpace.unlock) DaiSpace.unlock(item.id, item.minutes);
+            appendSpaceLog((item.name || 'Item') + ' unlocked. ' + data.txHash);
+            renderShop();
+          });
+        });
+      });
+    }).catch(function (e) { appendSpaceLog(e.message || 'payment failed'); });
   }
 
   function publishBar() {
@@ -1047,7 +1125,75 @@
     try { parent.postMessage({ type: 'dai-bar', address: addr }, '*'); } catch (e) {}
   }
 
+  var nodeWallet = '';
+  var spaceHosted = false;
+  var worldTicket = 0;
+  var lastPayment = null;
+
+  function applyAccess(access) {
+    if (!access) return;
+    if ($('ac-move')) $('ac-move').checked = access.move !== false;
+    if ($('ac-talk')) $('ac-talk').checked = access.talk !== false;
+    if ($('ac-create')) $('ac-create').checked = access.create === true;
+    if ($('ac-take')) $('ac-take').checked = access.take !== false;
+    if (window.DaiSpace) DaiSpace.setAccess({
+      move: access.move !== false,
+      talk: access.talk !== false,
+      create: access.create === true,
+      take: access.take !== false,
+    });
+  }
+
+  function fillPayCurrencies(accept) {
+    var sel = $('exp-pay');
+    if (!sel) return;
+    var cur = sel.value || 'DAI';
+    var list = ['DAI'].concat((accept || []).filter(function (item) { return item && item !== 'DAI'; }));
+    sel.innerHTML = list.map(function (item) { return '<option value="' + esc(item) + '">' + esc(item) + '</option>'; }).join('');
+    if (list.indexOf(cur) >= 0) sel.value = cur;
+  }
+
+  function showUnhosted() {
+    spaceHosted = false;
+    var note = $('exp-unhosted');
+    if (note) {
+      note.hidden = false;
+      note.textContent = t('exp.space.unhosted', 'This address has no space. A space runs only on the node that holds the wallet. This computer is a client for every other address.');
+    }
+    var world = $('exp-world');
+    if (world) world.hidden = true;
+    var unity = $('exp-unity');
+    if (unity) { unity.hidden = true; unity.removeAttribute('src'); }
+    var ui = document.querySelector('#exp-space .exp-space-ui');
+    if (ui) ui.hidden = true;
+    var box = $('exp-compute');
+    if (box) box.hidden = true;
+    if (window.DaiSpace) DaiSpace.stop();
+  }
+
+  function showHosted(scene) {
+    spaceHosted = true;
+    var note = $('exp-unhosted');
+    if (note) note.hidden = true;
+    var ui = document.querySelector('#exp-space .exp-space-ui');
+    if (ui) ui.hidden = false;
+    var world = $('exp-world');
+    if (world) world.hidden = false;
+    if (window.DaiSpace) {
+      DaiSpace.mount($('exp-world'));
+      DaiSpace.importState((scene && (scene.sprites || scene.wall)) ? scene : {}, spaceAddress);
+      if (scene && scene.access) applyAccess(scene.access);
+      if (scene && scene.shop) fillPayCurrencies(scene.shop.accept);
+      DaiSpace.setAction(act);
+      DaiSpace.start();
+      pushGate();
+    }
+    showComputeCode();
+    mountUnity();
+  }
+
   function openWorld(address) {
+    var ticket = ++worldTicket;
     var requested = validSpaceAddress(address);
     var me = myAddress();
     spaceAddress = requested || me || '';
@@ -1056,18 +1202,35 @@
     $('exp-space').hidden = false;
     viewAsVisitor = !spaceMine;
     paintSpace();
-    if (window.DaiSpace) {
-      DaiSpace.mount($('exp-world'));
-      DaiSpace.start();
-      pushGate();
-    }
+    spaceHosted = false;
+    if ($('ac-move')) $('ac-move').checked = true;
+    if ($('ac-talk')) $('ac-talk').checked = true;
+    if ($('ac-create')) $('ac-create').checked = false;
+    if ($('ac-take')) $('ac-take').checked = true;
+    if (window.DaiSpace) DaiSpace.keep(spaceAddress);
+    var world = $('exp-world');
+    if (world) world.hidden = true;
+    var unityFrame = $('exp-unity');
+    if (unityFrame) { unityFrame.hidden = true; unityFrame.removeAttribute('src'); }
+    var unhosted = $('exp-unhosted');
+    if (unhosted) unhosted.hidden = true;
     loadBalance(myAddress());
-    showComputeCode();
     startPresence();
     publishBar();
     maybeLease();
-    mountUnity();
     refreshVerified();
+    api('/api/space/host?space=' + encodeURIComponent(spaceAddress)).then(function (host) {
+      if (ticket !== worldTicket) return null;
+      nodeWallet = (host && host.wallet) || '';
+      if (!host || !host.hosted) { showUnhosted(); return null; }
+      return api('/api/space/scene?space=' + encodeURIComponent(spaceAddress));
+    }).then(function (data) {
+      if (!data || ticket !== worldTicket) return;
+      showHosted(data.scene || data);
+    }).catch(function () {
+      if (ticket !== worldTicket) return;
+      showUnhosted();
+    });
   }
 
   function rememberMe(raw) {
@@ -1128,9 +1291,11 @@
   function mountUnity() {
     var frame = $('exp-unity');
     var world = $('exp-world');
-    if (!frame) return;
-    api('/api/space/unity').then(function (d) {
-      if (!d || !d.url) return;
+    if (!frame || !spaceHosted) return;
+    var ticket = worldTicket;
+    var address = spaceAddress;
+    api('/api/space/unity?space=' + encodeURIComponent(address)).then(function (d) {
+      if (ticket !== worldTicket || !spaceHosted || !d || !d.url) return;
       frame.hidden = false;
       if (frame.getAttribute('src') !== d.url) frame.src = d.url;
       if (world) world.hidden = true;
@@ -1615,6 +1780,7 @@
     var log = $('exp-space-log');
     if (!log) return;
     log.textContent = (log.textContent ? log.textContent + '\n\n' : '') + line;
+    log.scrollTop = log.scrollHeight;
   }
 
   function act(name) {
@@ -1633,6 +1799,7 @@
   }
 
   var pendingPlan = null;
+  var pendingPay = null;
 
   function isSceneAsk(say) {
     return /\b(make|turn|change|add|create|build|place|spawn|put|give)\b/i.test(say);
@@ -1648,8 +1815,7 @@
 
   function planNeedsPreview(plan) {
     if (!plan) return false;
-    if ((plan.models && plan.models.length) || (plan.sounds && plan.sounds.length) || (plan.textures && plan.textures.length)) return true;
-    return plan.intent === 'game';
+    return !!((plan.models && plan.models.length) || (plan.sounds && plan.sounds.length) || (plan.textures && plan.textures.length));
   }
 
   function hideMedia() {
@@ -1794,7 +1960,13 @@
     add.type = 'button';
     add.className = 'exp-home-btn';
     add.textContent = t('exp.model.add', 'Add to this space');
-    add.addEventListener('click', function () { commitPlan(plan); });
+    add.addEventListener('click', function () {
+      var pay = pendingPay;
+      var prompt = plan.prompt || 'scene';
+      pendingPay = null;
+      commitPlan(plan);
+      if (pay) savePaidScene(prompt, pay);
+    });
     var skip = document.createElement('button');
     skip.type = 'button';
     skip.className = 'exp-view';
@@ -1845,43 +2017,177 @@
     sendSpaceChat(say);
   }
 
-  function sendSpace(text) {
-    var say = String(text || '').trim();
-    if (!say) return;
-    pushGate();
-    appendSpaceLog(say);
-    recordSay(say, 'player');
-    $('exp-say').value = '';
+  function payCurrency() {
+    var sel = $('exp-pay');
+    return (sel && sel.value) || 'DAI';
+  }
+
+  function payForSpace(say) {
+    var payer = myAddress() || nodeWallet;
+    return fetch(API + '/api/space/quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        space: spaceAddress,
+        prompt: say,
+        currency: payCurrency(),
+        mode: spacePrivate ? 'private' : 'public',
+        payer: payer,
+      }),
+    }).then(function (r) {
+      return r.json().then(function (data) {
+        if (!r.ok) throw new Error((data && (data.error || (data.quote && data.quote.error))) || ('HTTP ' + r.status));
+        return data.quote;
+      });
+    }).then(function (quote) {
+      if (!quote || quote.error) throw new Error((quote && quote.error) || 'no quote');
+      if (quote.tasks && quote.tasks.length > 1) {
+        appendSpaceLog(quote.tasks.map(function (row) {
+          return row.task + ' → ' + (row.peer || 'this node');
+        }).join('\n'));
+      }
+      return fetch(API + '/api/wallet/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          from: quote.payer,
+          to: quote.payTo,
+          amount: quote.fee.display,
+          currency: quote.currency,
+          memo: ('space ' + say).slice(0, 120),
+          idempotencyKey: 'space:' + quote.payer + ':' + Date.now() + ':' + say.slice(0, 48),
+        }),
+      }).then(function (r) {
+        return r.json().then(function (data) {
+          if (!r.ok || !data || !data.txHash) throw new Error((data && data.error) || 'payment failed');
+          appendSpaceLog('Paid ' + quote.fee.display + ' ' + quote.currency + '. ' + data.txHash);
+          lastPayment = { txHash: data.txHash, payer: quote.payer, currency: quote.currency, mode: quote.mode, prompt: say };
+          return lastPayment;
+        });
+      });
+    });
+  }
+
+  function rememberReceipt(say, paid) {
+    return fetch(API + '/api/space/receipt', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ space: spaceAddress, prompt: say, payment: paid }),
+    }).catch(function () {});
+  }
+
+  function serverApply(say, paid) {
+    return fetch(API + '/api/space/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ space: spaceAddress, prompt: say, payment: paid }),
+    }).then(function (r) {
+      return r.json().then(function (data) {
+        if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+        if (window.DaiSpace && data.scene) DaiSpace.importState(data.scene, spaceAddress);
+        if (data.line) {
+          appendSpaceLog(data.line);
+          recordSay(data.line, 'space');
+        }
+      });
+    });
+  }
+
+  function savePaidScene(say, paid) {
+    if (!window.DaiSpace || !DaiSpace.exportState || !paid) return Promise.resolve();
+    return fetch(API + '/api/space/scene', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        space: spaceAddress,
+        prompt: say,
+        payment: paid,
+        state: DaiSpace.exportState(),
+      }),
+    }).then(function (r) {
+      return r.json().then(function (data) {
+        if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+      });
+    });
+  }
+
+  function afterPaid(say, paid) {
     if (pendingPlan && isConfirm(say)) {
+      var prompt = pendingPlan.prompt || say;
+      var earlier = pendingPay;
+      pendingPay = null;
       commitPlan(pendingPlan);
-      setSpeak('exp.space.speak', 'Speak');
-      return;
+      return savePaidScene(say, paid).then(function () {
+        if (earlier && earlier.txHash !== paid.txHash) return rememberReceipt(prompt, earlier);
+      });
     }
     if (pendingPlan && isDismiss(say)) {
+      var earlierNo = pendingPay;
+      var promptNo = pendingPlan.prompt || say;
+      pendingPay = null;
       pendingPlan = null;
       hideMedia();
       var skipped = 'Left it out of the scene.';
       appendSpaceLog(skipped);
       recordSay(skipped, 'space');
-      setSpeak('exp.space.speak', 'Speak');
-      return;
+      return rememberReceipt(say, paid).then(function () {
+        if (earlierNo && earlierNo.txHash !== paid.txHash) return rememberReceipt(promptNo, earlierNo);
+      });
     }
-    if (window.DaiSpace && isSceneAsk(say) && gate().create) {
-      askScene(say).then(function (plan) {
+    var mutates = isSceneAsk(say) || /\b(remove|delete|clear|empty)\b/i.test(say);
+    if (window.DaiSpace && isSceneAsk(say) && (gate().create || gate().owner)) {
+      return askScene(say).then(function (plan) {
         if (planNeedsPreview(plan)) {
           pendingPlan = plan;
+          pendingPay = paid;
           showMedia(plan);
           var line = (plan.lines && plan.lines[0]) || 'Preview is ready. Say yes to add it.';
           appendSpaceLog(line);
           recordSay(line, 'space');
-          setSpeak('exp.space.speak', 'Speak');
           return;
         }
-        finishLocal(say);
+        return serverApply(say, paid);
       });
+    }
+    if (mutates) return serverApply(say, paid);
+    sendSpaceChat(say);
+    return rememberReceipt(say, paid);
+  }
+
+  function sendSpace(text) {
+    var say = String(text || '').trim();
+    if (!say) return;
+    if (!spaceHosted) {
+      appendSpaceLog(t('exp.space.unhosted', 'This address has no space. A space runs only on the node that holds the wallet.'));
       return;
     }
-    finishLocal(say);
+    pushGate();
+    appendSpaceLog(say);
+    recordSay(say, 'player');
+    $('exp-say').value = '';
+    var mutates = isSceneAsk(say) || /\b(remove|delete|clear|empty)\b/i.test(say);
+    var confirmsEdit = pendingPlan && isConfirm(say);
+    if ((mutates || confirmsEdit) && !gate().owner && !gate().create) {
+      if (confirmsEdit) {
+        appendSpaceLog('Visitors cannot create here. You can look and use what is already here.');
+        setSpeak('exp.space.speak', 'Speak');
+        return;
+      }
+      finishLocal(say);
+      return;
+    }
+    if (!mutates && !gate().owner && !gate().talk) {
+      sendSpaceChat(say);
+      return;
+    }
+    setSpeak('exp.space.sending', 'Asking…');
+    payForSpace(say).then(function (paid) {
+      return afterPaid(say, paid);
+    }).catch(function (e) {
+      appendSpaceLog(e.message || 'payment failed');
+    }).then(function () {
+      setSpeak('exp.space.speak', 'Speak');
+    });
   }
 
   function sendSpaceChat(say) {
@@ -2226,6 +2532,31 @@
     if ($('exp-chest-close')) $('exp-chest-close').addEventListener('click', function () { $('exp-chest-modal').hidden = true; });
     if ($('exp-shop')) $('exp-shop').addEventListener('click', openShop);
     if ($('exp-shop-close')) $('exp-shop-close').addEventListener('click', function () { $('exp-shop-modal').hidden = true; });
+    if ($('exp-shop-save')) $('exp-shop-save').addEventListener('click', function () {
+      var shop = shopState();
+      var extra = String(($('exp-shop-accept') && $('exp-shop-accept').value) || '')
+        .split(/[^A-Za-z0-9]+/).filter(Boolean);
+      var name = ($('exp-shop-name') && $('exp-shop-name').value || '').trim();
+      var items = (shop.items || []).slice();
+      if (name) {
+        items.push({
+          id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+          name: name,
+          price: Number($('exp-shop-price') && $('exp-shop-price').value) || 0,
+          currency: ($('exp-shop-currency') && $('exp-shop-currency').value) || 'DAI',
+          prompt: ($('exp-shop-prompt') && $('exp-shop-prompt').value) || '',
+          mechanic: ($('exp-shop-mechanic') && $('exp-shop-mechanic').value) || '',
+          minutes: Number($('exp-shop-minutes') && $('exp-shop-minutes').value) || 0,
+        });
+      }
+      saveShop({ accept: ['DAI'].concat(extra), items: items }).then(function () { renderShop(); });
+    });
+    var shopList = $('exp-shop-items');
+    if (shopList) shopList.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('[data-buy]') : null;
+      if (!btn) return;
+      buyShopItem(btn.getAttribute('data-buy'));
+    });
     if ($('exp-compute-hide')) $('exp-compute-hide').addEventListener('click', function () { $('exp-compute').hidden = true; });
     $('view-cards').addEventListener('click', function () { setProgramView('cards'); });
     $('view-table').addEventListener('click', function () { setProgramView('table'); });
@@ -2235,17 +2566,21 @@
     ['ac-move', 'ac-talk', 'ac-create', 'ac-take'].forEach(function (id) {
       var box = $(id);
       if (!box) return;
-      var saved = {};
-      try { saved = JSON.parse(localStorage.getItem('dai.space.access') || '{}'); } catch (e) { saved = {}; }
-      var key = id.slice(3);
-      if (typeof saved[key] === 'boolean') box.checked = saved[key];
       box.addEventListener('change', function () {
         var next = {
           move: $('ac-move').checked, talk: $('ac-talk').checked,
           create: $('ac-create').checked, take: $('ac-take').checked,
         };
-        try { localStorage.setItem('dai.space.access', JSON.stringify(next)); } catch (e) {}
+        try { localStorage.setItem('dai.space.access.' + (spaceAddress || ''), JSON.stringify(next)); } catch (e) {}
+        if (window.DaiSpace) DaiSpace.setAccess(next);
         pushGate();
+        if (spaceHosted && spaceAddress) {
+          fetch(API + '/api/space/scene', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify({ space: spaceAddress, access: next }),
+          }).catch(function () {});
+        }
       });
     });
     if ($('exp-as-visitor')) $('exp-as-visitor').addEventListener('click', function () {
@@ -2262,6 +2597,17 @@
     });
     Array.prototype.forEach.call(document.querySelectorAll('#exp-pad [data-act]'), function (btn) {
       btn.addEventListener('click', function () { act(btn.getAttribute('data-act')); });
+    });
+    ['exp-space-log', 'exp-log-body'].forEach(function (id) {
+      var log = $(id);
+      if (!log) return;
+      log.addEventListener('wheel', function (e) {
+        var max = log.scrollHeight - log.clientHeight;
+        if (max <= 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        log.scrollTop = Math.max(0, Math.min(max, log.scrollTop + e.deltaY));
+      }, { passive: false });
     });
     $('exp-say').addEventListener('keydown', function (e) { if (e.key === 'Enter') sendSpace($('exp-say').value); });
     $('exp-priv').addEventListener('click', function () {

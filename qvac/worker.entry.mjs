@@ -16,6 +16,8 @@ import { diffusionPlugin } from "@qvac/sdk/sdcpp-generation/plugin"
 import { audioGenPlugin } from "@qvac/sdk/audiogen-ggml/plugin"
 import { vlaPlugin } from "@qvac/sdk/ggml-vla/plugin"
 import { classificationPlugin } from "@qvac/sdk/ggml-classification/plugin"
+import { objectPosePlugin } from "@qvac/sdk/ggml-object-pose/plugin"
+import { instanceSegmentationPlugin } from "@qvac/sdk/ggml-instance-segmentation/plugin"
 import rpcServerProvider from "@qvac/sdk/ggml-rpc-server/provider"
 
 // Every built-in plugin. `qvac/worker/` (from `npm run bundle:qvac`) wins
@@ -40,6 +42,8 @@ export default function start(ipc, ready) {
       audioGenPlugin,
       vlaPlugin,
       classificationPlugin,
+      objectPosePlugin,
+      instanceSegmentationPlugin,
     ],
     rpcServerProvider,
   })

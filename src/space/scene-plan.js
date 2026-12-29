@@ -142,6 +142,23 @@ export function titleFrom(prompt) {
   return words.map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 }
 
+/* "make the sky blue with clouds" is a sky, not the title and not an animation name. */
+export function sceneTitle(prompt) {
+  const stripped = String(prompt || '')
+    .replace(/\bmake\s+(the\s+)?sky\b[^.]*/ig, ' ')
+    .replace(/\bwith\s+clouds?\b/ig, ' ');
+  return titleFrom(stripped);
+}
+
+export function scenicOf(prompt) {
+  const low = String(prompt || '').toLowerCase();
+  let sky = '';
+  if (/\bsky\b/.test(low) && /\b(dark|night|black)\b/.test(low)) sky = 'night';
+  else if (/\bsky\b/.test(low) && /\bblue\b/.test(low)) sky = 'blue';
+  else if (/\bsky\b/.test(low)) sky = 'sky';
+  return { sky, clouds: /\bclouds?\b/.test(low) };
+}
+
 function describe(plan) {
   const lines = [];
   lines.push(plan.title + ' · ' + plan.scene);
@@ -161,6 +178,9 @@ function describe(plan) {
     lines.push(bits.join(' · '));
   }
   if (!items.length) lines.push('No shared file matched. The connected scene and UPM packages are ready.');
+  if (plan.sky === 'blue') lines.push('Sky blue.');
+  else if (plan.sky === 'night') lines.push('Sky night.');
+  if (plan.clouds) lines.push('Clouds.');
   lines.push('Animation ' + plan.animation + '. ' + plan.mechanics);
   return lines;
 }
@@ -180,6 +200,7 @@ export function buildPlan({ prompt, files, unity }) {
     }
   }
   const game = /\b(game|arena)\b/i.test(text);
+  const scenic = scenicOf(text);
   const models = hits.filter(item => item.kind === 'model');
   const sounds = hits.filter(item => item.kind === 'sound');
   const textures = hits.filter(item => item.kind === 'texture');
@@ -187,7 +208,9 @@ export function buildPlan({ prompt, files, unity }) {
   const params = (lead && lead.parameters) || {};
   const plan = {
     prompt: text,
-    title: titleFrom(text) || 'Space',
+    title: sceneTitle(text) || 'Space',
+    sky: scenic.sky,
+    clouds: scenic.clouds,
     intent: game ? 'game' : (lead ? lead.kind : 'place'),
     preview: true,
     scene: (unity && unity.scene) || 'Assets/Scenes/Space.unity',
@@ -233,9 +256,9 @@ export function applyReason(plan, text) {
   const scene = clip(parsed.scene, 60);
   if (scene) next.title = scene;
   const animation = clip(parsed.animation, 40).replace(/[^a-z0-9 _-]/gi, '');
-  if (animation) next.animation = animation;
+  if (animation && !/^(clouds?|sky|blue|night)$/i.test(animation)) next.animation = animation;
   const mechanics = clip(parsed.mechanics, 160);
-  if (mechanics) next.mechanics = mechanics;
+  if (mechanics && !/^(sky\b|clouds?\b|blue sky\b)/i.test(mechanics)) next.mechanics = mechanics;
   const wanted = String(parsed.model || '').toLowerCase();
   if (wanted) {
     const pick = next.models.find(item => {

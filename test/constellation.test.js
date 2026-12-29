@@ -64,6 +64,65 @@ test('previous and next step one address and stop at the ends', () => {
   assert.equal(sky.stop.toString().includes('wheel'), false);
 });
 
+test('stepping to an address puts that constellation on the center of the screen', () => {
+  const sky = loadSky();
+  const addrs = [0, 1, 2].map(i => 'dai' + i.toString(16).repeat(40).slice(0, 40));
+  sky.setRows(addrs.map(address => ({ address, balance: 1 })));
+  function centered() {
+    const cam = sky.camera();
+    const at = sky.screenOf(cam.x, cam.y, 1280, 720, 2);
+    assert.ok(Math.abs(at.x - at.cx) < 0.01, 'x ' + at.x + ' vs ' + at.cx);
+    assert.ok(Math.abs(at.y - at.cy) < 0.01, 'y ' + at.y + ' vs ' + at.cy);
+    return cam;
+  }
+  const first = centered();
+  sky.step(1);
+  const second = centered();
+  assert.notEqual(second.x, first.x);
+  assert.notEqual(second.y, first.y);
+  sky.step(1);
+  centered();
+});
+
+test('draw puts the focused address on the canvas center', () => {
+  const sky = loadSky();
+  const addrs = [0, 1].map(i => 'dai' + i.toString(16).repeat(40).slice(0, 40));
+  sky.setRows(addrs.map(address => ({ address, balance: 1 })));
+  const calls = [];
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext() {
+      return new Proxy({
+        setTransform: (...args) => calls.push(args),
+        fillRect() {}, beginPath() {}, arc() {}, fill() {}, stroke() {},
+        moveTo() {}, lineTo() {}, fillText() {},
+      }, {
+        get(obj, prop) { return prop in obj ? obj[prop] : () => {}; },
+        set() { return true; },
+      });
+    },
+    getBoundingClientRect() { return { width: 1280, height: 720, left: 0, top: 0 }; },
+  };
+  sky.mount(canvas);
+  sky.redraw();
+  const camera = calls.find(args => args[0] !== 1);
+  assert.ok(camera, 'camera transform');
+  const cam = sky.camera();
+  const scale = camera[0];
+  const screenX = scale * cam.x + camera[4];
+  const screenY = scale * cam.y + camera[5];
+  assert.ok(Math.abs(screenX - canvas.width / 2) < 0.01, 'x ' + screenX);
+  assert.ok(Math.abs(screenY - canvas.height / 2) < 0.01, 'y ' + screenY);
+  sky.step(1);
+  calls.length = 0;
+  sky.redraw();
+  const next = calls.find(args => args[0] !== 1);
+  const moved = sky.camera();
+  assert.ok(Math.abs(next[0] * moved.x + next[4] - canvas.width / 2) < 0.01);
+  assert.ok(Math.abs(next[0] * moved.y + next[5] - canvas.height / 2) < 0.01);
+});
+
 test('zoom frames from one constellation to seven, and only those on screen are built', () => {
   const sky = loadSky();
   const frame = sky.frame();

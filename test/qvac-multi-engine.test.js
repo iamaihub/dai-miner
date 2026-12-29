@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
-const { typeForConstant, residentCapFor } = require('../src/checker/utils/qvac-models.js');
+const { typeForConstant, residentCapFor, loadConfigFor } = require('../src/checker/utils/qvac-models.js');
 
 describe('typeForConstant', () => {
   it('maps the pilot embedding/decision constants to their SDK modelType', () => {
@@ -33,6 +33,12 @@ describe('typeForConstant', () => {
     expect(typeForConstant('MOBILENETV3_3CLASS_V3_FP16')).toBe('ggml-classification');
     expect(typeForConstant('MEGALOC_F16')).toBe('ggml-image-embedding');
     expect(typeForConstant('jina-reranker')).toBe('llamacpp-rerank');
+    expect(typeForConstant('RTMDET_INS_M_COCO_F16')).toBe('ggml-instance-segmentation');
+    expect(typeForConstant('rtmdet-ins')).toBe('ggml-instance-segmentation');
+    expect(typeForConstant('SMOLVLA_LIBERO_VISION_Q8')).toBe('ggml-vla');
+    expect(typeForConstant('TTS_QWEN3_TTS_12HZ_1_7B_BASE_TALKER_Q4_K_M')).toBe('tts-ggml');
+    expect(typeForConstant('PARAKEET_TRANSCRIBEPSY2_0_6B_Q5_0')).toBe('parakeet-transcription');
+    expect(typeForConstant('ABOT_WORLD_0_5B_Q8_0')).toBe('sdcpp-generation');
   });
 
   it('defaults every completion model (and anything unknown) to llm', () => {
@@ -55,6 +61,31 @@ describe('residentCapFor', () => {
     expect(residentCapFor('audiogen-ggml')).toBe(1);
     expect(residentCapFor('tts-ggml')).toBe(1);
     expect(residentCapFor('ggml-stereo-depth')).toBe(1);
+    expect(residentCapFor('ggml-object-pose')).toBe(1);
+    expect(residentCapFor('ggml-instance-segmentation')).toBe(1);
+    expect(residentCapFor('ggml-vla')).toBe(1);
+  });
+
+  it('loads 0.28 engines with the camelCase config those schemas accept', () => {
+    const wan = loadConfigFor('wan-t2v-1.3b', {});
+    expect(wan.offloadToCpu).toBe(true);
+    expect(wan.vaeTiling).toBe(true);
+    expect(wan.offload_to_cpu).toBeUndefined();
+    expect(wan.vae_tiling).toBeUndefined();
+    const tts = loadConfigFor('qwen3-tts', { TTS_QWEN3_TTS_12HZ_1_7B_BASE_MMPROJ_Q8_0: 'codec' });
+    expect(tts).toMatchObject({ ttsEngine: 'qwen3-tts', language: 'en', qwen3TtsCodecModelSrc: 'codec' });
+    expect(loadConfigFor('transcribepsy2-clean', {}).cleanMode).toBe(true);
+    const world = loadConfigFor('abot-world', {
+      ABOT_WORLD_0_5B_LF_TAEHV_VAE: 'taehv',
+      UMT5_XXL_ENC_Q8_0: 'umt5',
+      ABOT_WORLD_0_5B_LF_WAN_VAE: 'vae',
+    });
+    expect(world).toMatchObject({
+      mode: 'world',
+      taehvModelSrc: 'taehv',
+      t5XxlModelSrc: 'umt5',
+      vaeModelSrc: 'vae',
+    });
   });
 
   it('falls back to 1 for an unrecognized type rather than throwing', () => {
